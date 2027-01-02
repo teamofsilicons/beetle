@@ -469,7 +469,8 @@ public class AccountsTests
         await feed.Send(Message("two", null));
         await feed.Send(Message("three", "c:nobody"));
         await feed.Send(Message("four", "c:ana.acme", ("chat", J.Obj(("key", "s:scout"), ("muted", true)))));
-        await Until.True(() => told.Count == 2);
+        // (The last one is told to nobody: it is there once it is counted.)
+        await Until.True(() => told.Count == 2 && work.Repo.Items.Single().Unread == 2);
         // Together they make one sound.
         Assert.Equal(["c:ana.acme s:scout one True", "c:ana s:scout two False"], told);
         Assert.Equal((2, 1), (work.Repo.Items.Single().Unread, ana.Repo.Items.Single().Unread));
