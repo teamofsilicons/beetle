@@ -215,7 +215,7 @@ Accounts calls it "date of birth" wherever it shows it, so these pages do too.
 | Title | **When were you born?** | **When were you born?** |
 | Text | Some apps have to check your age, and some wish you a happy birthday. The date stays in your account, and an app sees it only after you’ve said yes to that. | {app} asks for your date of birth. We keep it in your account, and {app} sees it if you continue. No other app does, unless you say yes there too. |
 | Link | Why do you ask? | Why do you ask? |
-| What it opens | The law has different rules for different ages, so many apps have to ask. With the date in your account, you don’t have to type it in each of them. You can see it under Personal Info, and which apps may see it. | the same |
+| What it opens | The law has different rules for different ages, so many apps have to ask. With the date in your account, you don’t have to type it in each of them. You’ll find it under Personal Info, and Connected Apps shows which apps may see it. | the same |
 | Button | Continue | Continue |
 | Something is missing, no such date, too many tries | as in Beetle | as in Beetle |
 | Screen reader: the fields | as in Beetle | as in Beetle |
@@ -240,12 +240,16 @@ tell people what to type.
 
 Never "We haven’t kept your date of birth" on the first of them: there it is kept.
 
-**Somebody invited to a work account** is asked as well, and there "an app sees it only after you’ve said yes" isn’t the whole
-truth: the date goes into the work account, by way of Silicon Organizations. So that page needs its own line, and which one is
-true has to be checked before it goes in:
+**A work account** has a date of its own, which stays in Silicon Accounts. What the organization gets about its people is id,
+name and photo.
 
-- nobody in the organization can see it: "It goes into your work account. Nobody at {organization} can see it."
-- its admins can: "It goes into your work account, and {organization}’s admins can see it."
+| | New |
+| --- | --- |
+| Invited, without an account so far; under the field | It goes into your work account. Nobody at {organization} can see it. |
+| Invited, with an account; the date is taken over and nobody is asked | Your date of birth goes along into your work account. Nobody at {organization} can see it. |
+
+"Write to [support]" only appears once there is an address to write to. The address should be there
+before anybody can be turned away: without it, whoever slipped on the year has no way back.
 
 ### The birthday, in Settings
 
