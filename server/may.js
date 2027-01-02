@@ -19,8 +19,6 @@ export const orgIn = (key) => (isOrg(key) ? String(key).slice(4) : null);
 // The Home this account works in.
 export const keyOf = (session) => keyFor(session.account.id);
 export const keyFor = (id) => { const org = orgs.orgOf(id); return org ? `org:${org}` : id; };
-// The Home a silicon runs in. A room (one kept apart from the rest) is a Home of its own: org:acme/<room>.
-export const homeKey = (spec) => (spec.room && isOrg(spec.owner) ? `${spec.owner}/${spec.room}` : spec.owner);
 // Whether this person is the one a silicon belongs to. Nobody is, for an organization's.
 export const isCustodian = (spec, id) => !isOrg(spec.owner) && spec.owner === id;
 // A Home's name as people read it.
