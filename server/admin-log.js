@@ -1,7 +1,8 @@
 // What was done in the admin panel, what was opened there, and who signed in to it: data/records/admin/log-<year>-<month>.jsonl, one line each,
 // only ever added to. No address of the panel changes or removes a line; a month of it goes after a year (trust-clean.js).
 //
-//   { id, at, type: 'change', by: { id, name, role }, action, title, home: { id, name }, target, reason, despite }
+//   { id, at, type: 'change', by: { id, name, role }, action, title, home: { id, name }, target, reason, despite, kept }
+//                                               `kept`: 'decision', 'report' or 'hold' when the reason is kept there instead, where not everybody reads it
 //   { id, at, type: 'end', ok, how }            how the change with that id ended
 //   { id, at, type: 'opened', by, title, home, target }       somebody looked at what not everybody may just look at, a report
 //   { id, at, type: 'in' | 'out' | 'refused', by: { id, name, role } }
@@ -30,9 +31,9 @@ function write(line) {
 }
 const who = (by) => ({ id: by.id, name: by.name, ...(by.role ? { role: by.role } : {}) });
 
-export function begin(by, { action, title, home, target = null, reason, despite = false }) {
+export function begin(by, { action, title, home, target = null, reason = '', kept = null, despite = false }) {
   const key = id(8);
-  write({ id: key, at: now(), type: 'change', by: who(by), action, title, home, ...(target ? { target } : {}), reason, ...(despite ? { despite: true } : {}) });
+  write({ id: key, at: now(), type: 'change', by: who(by), action, title, home, ...(target ? { target } : {}), reason, ...(kept ? { kept } : {}), ...(despite ? { despite: true } : {}) });
   going.add(key);
   return key;
 }
@@ -50,7 +51,7 @@ export function note(type, by) { try { write({ id: id(8), at: now(), type, by: w
 const files = () => { try { return fs.readdirSync(dir).filter((f) => /^log-\d{4}-\d{2}\.jsonl$/.test(f)).sort().reverse(); } catch { return []; } };
 const ABOUT = new Set(['change', 'opened']);
 const shown = (e, end) => ({
-  id: e.id, at: e.at, type: e.type, by: e.by, ...(ABOUT.has(e.type) ? { title: e.title, home: e.home || null, target: e.target || null } : {}), ...(e.type === 'change' ? { action: e.action, reason: e.reason, despite: !!e.despite } : {}),
+  id: e.id, at: e.at, type: e.type, by: e.by, ...(ABOUT.has(e.type) ? { title: e.title, home: e.home || null, target: e.target || null } : {}), ...(e.type === 'change' ? { action: e.action, reason: e.reason, kept: e.kept || null, despite: !!e.despite } : {}),
   ...(e.type === 'change' ? { state: end ? (end.ok ? 'done' : 'failed') : going.has(e.id) ? 'going' : 'cut_off', how: end?.how || '', ended: end?.at || null } : {}),
 });
 

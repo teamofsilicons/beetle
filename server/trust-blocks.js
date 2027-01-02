@@ -33,6 +33,8 @@ const is = (x, who) => x.id === who?.id || (!!x.uuid && x.uuid === who?.uuid);
 // Whether `carbon` (an id) blocked `who` ({ id, uuid? } or an id).
 export const has = (carbon, who) => { const w = typeof who === 'string' ? { id: who } : who; return !!carbon && !!w && itemsOf(carbon).some((x) => is(x, w)); };
 const shown = ({ id, uuid, kind, name, pfp, at, calls }) => ({ id, uuid, kind, name, pfp: pfp || null, at, calls });
+// Somebody has another id: whom they blocked stays blocked.
+export function renamed(was, id) { for (const who of [was, id]) kept.delete(who); const d = readJson(fileOf(id), null); if (d?.id === was) writeJson(fileOf(id), { ...d, id }); }
 export const forget = (carbon) => { kept.delete(carbon); fs.rmSync(fileOf(carbon), { force: true }); };
 
 // ---------- Silicon Ring ----------

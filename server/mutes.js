@@ -54,6 +54,9 @@ export function move(carbon, from, to) {
   store(carbon, keys);
 }
 
+// Nothing of theirs stays in memory: read from the file the next time.
+export const forgetAccount = (carbon) => files.delete(carbon);
+
 // Every key the carbon muted.
 export const all = (carbon) => [...stored(carbon).keys()];
 

@@ -14,7 +14,9 @@ import * as sup from './supervisor.js';
 import * as updates from './updates.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
+import * as decide from './admin-decide.js';
 import * as people from './admin-people.js';
+import * as trusted from './admin-trust.js';
 import * as watch from './admin-watch.js';
 import * as whose from './admin-whose.js';
 import { KINDS, Said, bad, kindOf, line, looksLikeKey, notFound, refOf } from './admin-safe.js';
@@ -23,6 +25,8 @@ import { now } from './util.js';
 const tell = (handle, text) => logbook.append(handle, { at: now(), level: 'stop', line: text });
 const nameOf = (s) => line(s.displayName || s.handle, 80);
 const deployed = (p) => p.silicons.filter((s) => s.stage === 'deployed');
+// What is meant to run: neither paused by its person nor stopped by us.
+const runs = (p) => { const not = trusted.stopped(p); return deployed(p).filter((s) => s.desired === 'running' && !not.has(s.id)); };
 
 function siliconOf(p, target) {
   const s = p.silicons.find((x) => x.handle === target);
@@ -30,7 +34,13 @@ function siliconOf(p, target) {
   if (s.stage !== 'deployed') throw new Said(409, 'not_deployed', `${nameOf(s)} was never deployed. Only they can do that, in its settings.`);
   return s;
 }
-const notHeld = (p) => { if (p.home?.held) throw new Said(409, 'home_paused', 'This Home is paused.', 'Lift the pause first.'); };
+// Nothing starts while the account, or this silicon, was stopped for breaking the rules (admin-decide.js), or is leaving.
+const notStopped = (p, s) => {
+  const at = trusted.stands(p)?.state;
+  if (at) throw new Said(409, 'account_stopped', at === 'leaving' ? 'This account is being deleted.' : `This account is ${at}.`, at === 'leaving' ? undefined : 'Look at “The account” on their page.');
+  if (s && trusted.stopped(p).has(s.id)) throw new Said(409, 'silicon_stopped', `We stopped ${nameOf(s)}.`, 'Look at “The account” on their page.');
+};
+const notHeld = (p, s) => { notStopped(p, s); if (p.home?.held) throw new Said(409, 'home_paused', 'This Home is paused.', 'Lift the pause first.'); };
 const settled = (handles, ms = 20000) => new Promise((resolve) => {
   const until = Date.now() + ms;
   const look = () => {
@@ -79,12 +89,12 @@ export const ACTIONS = {
   'silicon.restart': {
     title: (p, s) => `Restart ${nameOf(s)}`, of: siliconOf, breaks: (p, s) => [s.handle],
     says: (p, s) => `${nameOf(s)} stops and starts again. What it was told stays; what it was in the middle of is cut short.`,
-    async run(p, s) { notHeld(p); setDesired(s.handle, 'running'); tell(s.handle, 'Beetle’s team restarts it.'); await sup.restart(s.handle); return cameUp([s.handle], await settled([s.handle])); },
+    async run(p, s) { notHeld(p, s); setDesired(s.handle, 'running'); tell(s.handle, 'Beetle’s team restarts it.'); await sup.restart(s.handle); return cameUp([s.handle], await settled([s.handle])); },
   },
   'silicon.start': {
     title: (p, s) => `Start ${nameOf(s)}`, of: siliconOf,
     says: (p, s) => `${nameOf(s)} starts, and runs until somebody pauses it.${s.desired === 'paused' ? ' Its person had paused it.' : ''}`,
-    async run(p, s) { notHeld(p); setDesired(s.handle, 'running'); tell(s.handle, 'Beetle’s team starts it.'); sup.start(s.handle); return cameUp([s.handle], await settled([s.handle])); },
+    async run(p, s) { notHeld(p, s); setDesired(s.handle, 'running'); tell(s.handle, 'Beetle’s team starts it.'); sup.start(s.handle); return cameUp([s.handle], await settled([s.handle])); },
   },
   'silicon.stop': {
     title: (p, s) => `Stop ${nameOf(s)}`, of: siliconOf, breaks: (p, s) => [s.handle],
@@ -96,7 +106,7 @@ export const ACTIONS = {
     says: (p) => `Everything in this Home stops and starts again: ${deployed(p).filter((s) => s.desired === 'running').length} running silicons and what they use.`,
     async run(p) {
       notHeld(p);
-      const on = deployed(p).filter((s) => s.desired === 'running').map((s) => s.handle);
+      const on = runs(p).map((s) => s.handle);
       for (const h of on) tell(h, 'Beetle’s team restarts its Home.');
       await stopHome(p);
       if (!on.length) { await sandbox.agent(p.id).catch((e) => { throw new Said(502, 'did_not_start', `The Home did not come up: ${KINDS[kindOf(e.message)] || KINDS.other}.`); }); return 'The Home is running. None of its silicons is meant to run.'; }
@@ -106,7 +116,7 @@ export const ACTIONS = {
   },
   'home.pause': {
     title: () => 'Pause the Home', heavy: true, breaks: () => null,
-    says: () => 'All of its silicons stop, and nobody can start them, not even their person, until the pause is lifted here. Nothing is removed. Their person sees that Beetle’s team paused it.',
+    says: () => 'For trouble with the machine: all of its silicons stop, and nobody can start them, not even their person, until the pause is lifted here. Nothing is removed, and they can still use Beetle. Somebody who breaks the rules is stopped with “Pause the account” instead: there they read why, and can answer.',
     async run(p, s, { by, reason }) {
       if (p.home?.held) throw new Said(409, 'home_paused', 'This Home is paused already.');
       if (!p.home) throw notFound('They have no Home.');
@@ -122,7 +132,7 @@ export const ACTIONS = {
     async run(p) {
       if (!p.home?.held) throw new Said(409, 'not_paused', 'This Home is not paused.');
       records.changeHome(p.id, (h) => { const { held, ...rest } = h; return rest; });
-      const on = deployed(p).filter((s) => s.desired === 'running').map((s) => s.handle);
+      const on = trusted.stands(p) ? [] : runs(p).map((s) => s.handle);
       for (const h of on) { tell(h, 'Beetle’s team lifted the pause of this Home.'); await sup.restart(h); }
       return on.length ? cameUp(on, await settled(on, 40000)) : 'The pause is lifted. None of its silicons is meant to run.';
     },
@@ -217,25 +227,29 @@ async function prepared(body) {
 }
 
 // What a change would do, and what it would interrupt: for the page that asks.
-export async function check(body) {
+export async function check(body, me) {
+  if (decide.is(body.action)) return { action: body.action, ...decide.shown(decide.prepared(me, body)) };
   const { a, p, target, value, warnings, title } = await prepared(body);
   return { action: body.action, title, person: { id: p.id, name: p.name, kind: p.kind }, says: a.says(p, target, value), warnings, typed: !!a.heavy, light: !!a.light };
 }
 
-const going = new Set();                   // one change at a time for a Home
-export async function act(by, body) {
+function reasonOf(body) {
   const reason = line(body.reason, 500);
   if (reason.length < 3) throw bad('Say why. It goes in the log.', undefined, 'reason_missing');
   if (looksLikeKey(reason)) throw bad('That looks like a key. Leave it out: everyone here can read the log.', undefined, 'reason_key');
-  const { a, p, target, value, warnings, title } = await prepared(body);
-  if (body.confirm !== p.id) throw bad(`Confirm with the id of whom it is about: ${p.id}.`, undefined, 'not_confirmed');
+  return reason;
+}
+// Every change goes this way: confirmed, warned, one at a time for whom it is about, and in the log before and after.
+const going = new Set();
+async function carry(by, body, { on, confirm, warnings, title, entry }, run) {
+  if (body.confirm !== confirm) throw bad(`Confirm with the id of what it is about: ${confirm}.`, undefined, 'not_confirmed');
   if (warnings.length && body.despite !== true) throw new Said(409, 'in_the_middle', warnings.join(' '), 'Confirm once more to do it all the same.', { warnings });
-  if (going.has(p.id)) throw new Said(409, 'busy', 'Somebody is changing something for them right now.', 'Look at the log, and try again in a moment.');
-  going.add(p.id);
+  if (going.has(on)) throw new Said(409, 'busy', 'Somebody is changing something here right now.', 'Look at the log, and try again in a moment.');
+  going.add(on);
   try {
-    const key = log.begin(by, { action: body.action, title, home: { id: p.id, name: p.name }, target: target?.handle ? `si:${target.handle}` : target?.what || target?.provider || null, reason, despite: warnings.length > 0 });
+    const key = log.begin(by, { action: body.action, ...entry, despite: warnings.length > 0 });
     try {
-      const how = await a.run(p, target, { by, reason, value });
+      const how = await run();
       log.end(key, true, how);
       return { ok: true, title, how };
     } catch (e) {
@@ -245,5 +259,14 @@ export async function act(by, body) {
       log.end(key, false, how);
       throw new Said(known ? e.status : 502, known ? e.code : 'failed', how, known ? e.hint : undefined);
     }
-  } finally { going.delete(p.id); }
+  } finally { going.delete(on); }
+}
+export async function act(by, body) {
+  if (decide.is(body.action)) {
+    const x = decide.prepared(by, body);
+    return carry(by, body, { on: x.key, confirm: x.confirm, warnings: x.warnings, title: x.title, entry: { title: x.line, home: x.home, target: x.target?.handle ? `si:${x.target.handle}` : null, ...(x.kept ? { kept: x.kept } : { reason: reasonOf(body) }) } }, () => decide.run(by, x));
+  }
+  const reason = reasonOf(body);
+  const { a, p, target, value, warnings, title } = await prepared(body);
+  return carry(by, body, { on: p.id, confirm: p.id, warnings, title, entry: { title, home: { id: p.id, name: p.name }, target: target?.handle ? `si:${target.handle}` : target?.what || target?.provider || null, reason } }, () => a.run(p, target, { by, reason, value }));
 }

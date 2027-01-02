@@ -93,6 +93,7 @@ test('nothing but may.js decides by who owns a silicon', () => {
     'making.js': 'the Home’s key', 'minds.js': 'the silicons of one Home, by its key', 'blocked.js': 'asks may.js for an organization’s',
     'phone.js': 'nothing of a phone is open to an organization’s by itself: comparing says no', 'silicon-requests.js': 'whom a silicon may ask', 'explored.js': 'what one person uses', 'index.js': 'photos, by the Home’s key',
     'supervisor.js': 'which Home a runner was started in', 'computer.js': 'after an organization’s has said whose', 'org-settings.js': 'the setting, not a silicon’s list', 'people.js': 'who was here before, once', 'routes-orgs.js': 'the silicons of one organization, by its key', 'admin-people.js': 'Beetle’s own team sees how many people a silicon was shared with',
+    'measure-people.js': 'counting: one’s own silicon or not', 'my-data.js': 'a person’s copy of their own things',
   };
   const found = new Set();
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
