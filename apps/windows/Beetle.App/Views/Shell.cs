@@ -302,6 +302,7 @@ public sealed class Shell : Window
         LeavePage();
         At = "chat";
         var v = new ChatView(Here.Hub.Chats.Of(key));
+        Views.Count.Opens(v.Chat);
         _page.Child = v;
         Here.Hub.Prefs["chat"] = key;
         Toasts.Clear(Here.Hub, key);
@@ -421,12 +422,12 @@ public sealed class Shell : Window
         return s;
     }
 
-    public Task<bool> Confirm(string title, string words, string yes, bool danger = false)
+    public Task<bool> Confirm(string title, string words, string yes, bool danger = false, string no = "Cancel")
     {
         var done = new TaskCompletionSource<bool>();
         ISheet s = null!;
         var go = Btn(yes, danger ? Kind.Danger : Kind.Primary, null, () => { done.TrySetResult(true); s.Close(); }).Id("confirm-yes");
-        s = Sheet(title, Col(18, Text(words, 14.5, Skin.Second), Row(8, Btn("Cancel", Kind.Second, null, () => s.Close()), go).Right()), 400, () => done.TrySetResult(false));
+        s = Sheet(title, Col(18, words.Length == 0 ? null : Text(words, 14.5, Skin.Second), Row(8, Btn(no, Kind.Second, null, () => s.Close()), go).Right()), 400, () => done.TrySetResult(false));
         this.Later(() => go.Focus(), DispatcherPriority.Input);
         return done.Task;
     }

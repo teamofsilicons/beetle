@@ -255,7 +255,7 @@ public class OrgPageTests : InAcme
         await Until(() => Words(a.Shell).Contains("Scout at home"), "the chats");
         a.Shell.Go("settings");
         await Until(() => Sections(a).Count > 0, "the parts");
-        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "devices", "updates", "help"], Sections(a));
+        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "privacy", "devices", "updates", "help"], Sections(a));
         a.Shell.Go("silicon/scout/share");
         await Comes<Box>(a, "share-to");
         Assert.NotNull(Find<Press>(a.Shell, "tab-share"));

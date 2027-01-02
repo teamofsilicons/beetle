@@ -8,12 +8,16 @@ public sealed class ProfilePart : OrgPart
 {
     private readonly Profile _m;
 
-    public ProfilePart() : base("Profile") { _m = new(Hub); Shows(_m.Read, Draw); }
+    private readonly CountForAll? _all;
+
+    public ProfilePart() : base("Profile") { _m = new(Hub); _all = Can.Owners ? new() : null; Shows(_m.Read, Draw); }
     public override void Dispose() { base.Dispose(); _m.Dispose(); }
 
     private FrameworkElement Draw()
     {
         var (space, may) = (_m.Space, _m.May);
+        // (It stays as it is while the rest is drawn again.)
+        (_all?.Parent as Panel)?.Children.Remove(_all);
         FrameworkElement words;
         if (may)
         {
@@ -26,7 +30,7 @@ public sealed class ProfilePart : OrgPart
             may && space.Logo is not null ? OrgBits.Act("Take the photo away", _m.NoPhoto, null, Kind.Quiet).Left().Pad(0, 8, 0, 0).Id("no-logo") : null,
             Card(ListRow("Organization id", "It can’t be changed.", null, null, Row(4, new Selectable { Text = space.OrgId, FontFamily = Skin.Mono, FontSize = 13, Foreground = Skin.Second }.At(v: VerticalAlignment.Center), IconBtn("copy", "Copy the id", () => { if (Pasteboard.Put(space.OrgId!)) Say.Line("Copied."); }, 30, Skin.Second).Id("copy-id"))),
                 _m.Made is { } at ? ListRow("Made on", null, null, null, Small($"{at.ToLocalTime():d MMMM yyyy}", Skin.Second, false)) : null).Pad(0, 20, 0, 0),
-            may ? null : OrgBits.Foot("Owners and admins can change the name and the photo."));
+            may ? null : OrgBits.Foot("Owners and admins can change the name and the photo."), _all);
     }
 }
 

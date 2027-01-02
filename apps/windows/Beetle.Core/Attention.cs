@@ -9,6 +9,8 @@ public interface IDesk
     bool Away { get; }
     /// <summary>Beetle may show a notification here now: Windows lets it, and nothing fills the whole screen.</summary>
     bool Speaks { get; }
+    /// <summary>Whether Windows lets Beetle show notifications at all. Null: it isn't known.</summary>
+    bool? Notices => null;
 }
 
 /// <summary>Where nobody can say: somebody is taken to be there.</summary>
@@ -120,7 +122,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         try
         {
             var r = await hub.Api.Request("POST", $"/api/feed/{hub.Repo.Tab}/here",
-                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true), ("rings", rings)), default, 10);
+                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true), ("rings", rings), ("notices", hub.Desk.Notices is { } n ? n && hub.Prefs.On("notify", true) ? "on" : "off" : null)), default, 10);
             _failed = false;
             if (r.So("how") is { } how) How = how;
         }

@@ -320,7 +320,7 @@ public sealed class Composer : Grid
     public static (Border Row, Border Dot, TextBlock Time, Levels Bars, Press Send) Recording(Action away, Action listen, Action send)
     {
         var (dot, time, bars, go) = (Round(null, Skin.Bad, 5).Wide(10).Tall(10), Text("0:00", 15, Skin.Ink, FontWeights.Medium), new Levels(), Go("Send", send).Id("voice-send"));
-        return (Round(Row(10, Tool("trash", "Throw away", away), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, listen)), go), Skin.White, Around, new(Edge), Skin.Line), dot, time, bars, go);
+        return (Round(Row(10, Tool("trash", "Throw away", away).Counts("composer.voice_discard"), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, listen)), go), Skin.White, Around, new(Edge), Skin.Line), dot, time, bars, go);
     }
 
     public async void Record()

@@ -809,6 +809,7 @@ public sealed class Chat
         Out.AddRange(list);
         if (!SaveOut()) { Out.RemoveRange(Out.Count - list.Count, list.Count); return false; }
         LastSent = list[^1].Nonce;
+        foreach (var f in list.SelectMany(Counted.In).Distinct()) _hub.Measure.Feature(f);
         if (!Silicon) TypingOut(false);
         Tell(Part.Thread);
         foreach (var o in list) Deliver(o.Nonce);

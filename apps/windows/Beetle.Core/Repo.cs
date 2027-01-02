@@ -32,6 +32,9 @@ public sealed class Hub : IDisposable
     /// <summary>Its mute and its quiet hours, which hold on all its devices.</summary>
     public Loudness Loudness { get; }
 
+    /// <summary>Whether it may be counted how this account uses Beetle, and what is.</summary>
+    public Measure Measure { get; }
+
     /// <summary>All that are signed in on this PC, this one among them. Null: it stands alone.</summary>
     public Accounts? Accounts { get; }
 
@@ -49,6 +52,7 @@ public sealed class Hub : IDisposable
         Drafts = new Drafts(places, Session);
         Attention = new Attention(this, clock);
         Loudness = new Loudness(this);
+        Measure = new Measure(this, clock);
         Repo = new Repo(this);
         Chats = new Chats(this);
         Outbox = new Outbox(this);

@@ -33,9 +33,10 @@ public sealed class SideBar : Grid
             else if (e.Key == Key.Enter && _order.Count > 0) { e.Handled = true; var to = _order[0]; _find.Text = ""; _shell.OpenChat(to); }
             else if (e.Key == Key.Down) { e.Handled = true; _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
         };
+        _find.GotKeyboardFocus += (_, _) => _hub.Measure.Control("list.search");
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
-        Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
+        Children.Add(Col(0, _head, _find.Pad(12, 0), new ScrollViewer { Content = _chips.Pad(12, 8, 12, 8), HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false }.With(SideWheel), _scroll.Grow(), new CountCard(), new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 1, 0, 0), Child = new FootPanel { Padding = new(6) } }));
         Loaded += (_, _) => { Off(); _hub.Repo.RailChanged += Draw; Here.Calls.Changed += Going; _hub.Repo.DoingChanged += Does; _hub.Repo.InvitationsChanged += Draw; _hub.Repo.MeChanged += Head; _hub.Asks.Changed += Draw; Head(); Draw(); };
         Unloaded += (_, _) => Off();
         // "3 min" goes on by itself.
@@ -77,7 +78,7 @@ public sealed class SideBar : Grid
         _named = space.ToString();
         _head.Children.Clear();
         Press add = null!;
-        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
+        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open).Counts("list.new_chat"), Item("New group", "users-three", () => NewChat.Open(true)).Counts("list.new_group"), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new")).Counts("list.new_silicon")).Open(add), 36).Id("new");
         _head.Children.Add(space.IsOrg ? Row(9, AccountsHere.Mark(space, 26), Text(space.Name, 18, null, FontWeights.SemiBold, false).Grow()).Called($"Chats in {space.Name}").Id("where").Pad(3, 0, 0, 0).Grow() : Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
         _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
         _head.Children.Add(add);
@@ -187,10 +188,10 @@ public sealed class SideBar : Grid
 
     private ContextMenu MenuOf(RailItem i) => new BeetleMenu().Group([
         Item("Open in its own window", "arrow-square-out", () => ChatWindow.Open(i.Key)),
-        Item(i.Pin is null ? "Pin to the top" : "Unpin", i.Pin is null ? "push-pin" : "push-pin-slash", () => _ = Here.Repo.Pin(i, i.Pin is null)),
-        Item(i.Muted ? "Unmute" : "Mute", i.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(i, !i.Muted))])
+        Item(i.Pin is null ? "Pin to the top" : "Unpin", i.Pin is null ? "push-pin" : "push-pin-slash", () => _ = Here.Repo.Pin(i, i.Pin is null)).Counts("list.pin"),
+        Item(i.Muted ? "Unmute" : "Mute", i.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(i, !i.Muted)).Counts("list.mute")])
         .Group([i is { IsSilicon: true, Role: "custodian", Handle: { } h } ? Item("Settings", "gear-six", () => _shell.Go("silicon/" + h)) : null])
-        .Group([Item("Hide", "eye-slash", () => { _ = Here.Repo.Hide(i, true); Say.Line($"{i.Name} is hidden.", "Undo", () => _ = Here.Repo.Hide(i, false)); }),
+        .Group([Item("Hide", "eye-slash", () => { _ = Here.Repo.Hide(i, true); Say.Line($"{i.Name} is hidden.", "Undo", () => _ = Here.Repo.Hide(i, false)); }).Counts("list.hide"),
         i.IsSilicon ? null : Item("Remove", "trash", () => Here.Do(async () => { if (await _shell.Confirm($"Remove {i.Name}?", i.IsGroup ? "You leave its messages behind in your list. You stay in the group." : "The chat leaves your list. It comes back when one of you writes.", "Remove", true) && await Here.Repo.Remove(i.Key)) _shell.LeaveChat(i.Key); }), true)]);
 
     /// <summary>Pinned chats are put in order by dragging one onto another; files dropped on a chat go to it.</summary>

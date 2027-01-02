@@ -129,7 +129,7 @@ public sealed class SettingsHub : Grid, IDisposable
         {
             "org" => new OverviewPart(), "org-profile" => new ProfilePart(), "org-members" => inside is { Length: > 0 } who ? new PersonPart(who) : new MembersPart(), "org-teams" => inside is { Length: > 0 } team ? new TeamPart(team) : new TeamsPart(),
             "org-invites" => new LettingInPart(), "org-silicons" => new OrgSiliconsPart(), "org-home" => new RightsPart(), "org-guests" => new GuestsPart(), "org-activity" => new ActivityPart(inside.OrNull()), "org-security" => new SecurityPart(), "org-owners" => new OwnersPart(), "org-leave" => new LeavePart(),
-            "privacy" => new OwnPart(),
+            "privacy" => Me?.Org is null ? new CountRows().Pad(0, 14, 0, 0) : new OwnPart(),
             "notifications" => new NotificationsPart(), "calls" => new CallsPart(), "storage" => new StoragePart(), "home" => new HomePage(inside), "silicons" => inside is { Length: > 0 } h ? new SiliconPage(h, p.ElementAtOrDefault(2)) : new SiliconsPart(),
             "widgets" => new WidgetsPart(), "computer" => new PcPage(inside), "account" => new AccountPart(), "devices" => new DevicesPart(inside), "updates" => new UpdatesPart(), "help" => new HelpPart(), _ => new GeneralPart(),
         };

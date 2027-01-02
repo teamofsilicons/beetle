@@ -96,10 +96,10 @@ public sealed class Bubble : Grid
     {
         if (_acts.Children.Count > 0) return;
         Press more = null!;
-        more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft);
+        more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft).Counts("message.more");
         Press face = null!;
-        face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft);
-        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more]);
+        face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft).Counts("message.react");
+        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft).Counts("message.reply"), more]);
     }
 
     /// <summary>The quick reactions, and a way to all of them.</summary>
@@ -137,7 +137,7 @@ public sealed class Bubble : Grid
             }
             m.Face(Icon("plus", 17, Skin.Soft), "More reactions", () => _t.PickEmoji(_e, this));
         }
-        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete); }
+        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete).Counts(Counted.Of(a)); }
         var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features));
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
@@ -210,7 +210,7 @@ public static class Lines
 
     /// <summary>Under an answer that failed: ask the same again, and what was said about it.</summary>
     public static FrameworkElement Failed(Chat chat, FailedTurn x) => Row(8,
-        x.Asked is null ? null : Btn("Ask again", Kind.Second, "arrow-clockwise", chat.AskAgain).Id("ask-again"),
+        x.Asked is null ? null : Btn("Ask again", Kind.Second, "arrow-clockwise", chat.AskAgain).Id("message-again"),
         x.Turn.Detail is { } d ? Btn("What happened", Kind.Quiet, null, () => Here.Shell.Sheet("What happened", Rich.Code(Words.Clip(d, 20_000)), 560)).Id("what-happened") : null).Left().Pad(0, 6, 0, 2);
 
     /// <summary>

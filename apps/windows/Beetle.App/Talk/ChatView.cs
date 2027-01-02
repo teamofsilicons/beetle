@@ -154,7 +154,7 @@ public sealed partial class ChatView : Grid, IThread
         foreach (var a in own.Take(room)) acts.Children.Add(ActionButton(a, () => Run(a)));
         // A column the window has no room for gets a button, so that nobody loses it.
         if (_wide == 1) foreach (var p in custom.Panels.Where(p => p.Place == "sidebar" && own.Take(room).All(a => a.Opens != p.Id))) acts.Children.Add(IconBtn(Skin.HasIcon(p.Icon) ? p.Icon! : "squares-four", p.Title, () => OpenPanel(p), 36));
-        if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36));
+        if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36).Counts("composer.stop"));
         if (Can("call") && (c.Cid is not null || c.Silicon))
         {
             acts.Children.Add(IconBtn("phone", "Call", () => Call(), 36).Id("call"));
@@ -179,11 +179,11 @@ public sealed partial class ChatView : Grid, IThread
     {
         var (c, f) = (Chat, Here.Repo.Features);
         foreach (var a in own) yield return Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => Run(a));
-        if (f.Search) yield return Item("Search", "magnifying-glass", () => Side("search"), keys: "Ctrl+F");
-        if (f.Shared) yield return Item("Shared files", "files", () => Side("shared"));
-        if (f.Pins) yield return Item("Pinned messages", "push-pin", () => Side("pins"));
+        if (f.Search) yield return Item("Search", "magnifying-glass", () => Side("search"), keys: "Ctrl+F").Counts("chat.search");
+        if (f.Shared) yield return Item("Shared files", "files", () => Side("shared")).Counts("chat.shared");
+        if (f.Pins) yield return Item("Pinned messages", "push-pin", () => Side("pins")).Counts("chat.pinned");
         if (c.Item is { } it) yield return Item(it.Muted ? "Unmute" : "Mute", it.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(it, !it.Muted));
-        yield return Item("Chat info", "info", () => Side("info"));
+        yield return Item("Chat info", "info", () => Side("info")).Counts("chat.info");
         yield return new Separator();
         yield return More("More", "dots-three", [.. Rarer().OfType<object>()]);
     }
@@ -195,16 +195,16 @@ public sealed partial class ChatView : Grid, IThread
         if (c is { Silicon: true, Guest: false })
         {
             if (Can("settings")) yield return Item("Settings", "gear-six", () => Here.Shell.Go("silicon/" + c.Handle));
-            if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle));
-            yield return Item("Start fresh", "note-pencil", Fresh);
+            if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle)).Counts("silicon.share");
+            yield return Item("Start fresh", "note-pencil", Fresh).Counts("composer.fresh");
         }
-        else if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle));
+        else if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle)).Counts("silicon.share");
         var item = c.Item;
         if (item is not null)
         {
             yield return Item(item.Pin is null ? "Pin to the top" : "Unpin", "push-pin", () => _ = Here.Repo.Pin(item, item.Pin is null));
         }
-        yield return Item("Open in its own window", "arrow-square-out", () => Views.ChatWindow.Open(c.Key));
+        yield return Item("Open in its own window", "arrow-square-out", () => Views.ChatWindow.Open(c.Key)).Counts("chat.window");
     }
 
     public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }

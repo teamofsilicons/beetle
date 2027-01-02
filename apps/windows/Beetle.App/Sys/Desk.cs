@@ -32,6 +32,8 @@ public sealed class Desk : IDesk
         }
     }
 
+    public bool? Notices => !Toasts.None && !Toasts.Off;
+
     /// <summary>A game or a film fills the screen, or somebody presents: Windows shows no notification then.</summary>
     private static bool Filled => SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4;
 

@@ -85,6 +85,17 @@ What they are and what each address answers is in docs/organizations.md. What is
 - **Trying it out.** `npm run dev:orgs` at the top of the repository starts Beetle with stand-ins and an organization with people in it.
   `BEETLE_ORGS=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter OrgLiveTests` runs this app's own code against it.
 
+## Counting how Beetle is used
+
+What may be counted, when it is asked and every name are in docs/analytics.md. `Beetle.Core/Measure.cs` is this app's side, one for each account.
+
+- **Nothing is kept or sent until the server says `counting`**, and what wasn't sent is only in memory: switching, signing out and a no let go of it.
+- **Names come from `server/measure-names.json`** by `Counted.cs`: a place in the window to a screen, an automation id to a control (`.Counts("name")`
+  where there is none). `MeasureTests` reads that file, so a name that isn't in it fails there. No record has words, names or ids of anybody in it.
+- **A crash** is known by a mark in this PC's folder (`OpenMark`) that says how far Beetle came. Beetle takes it away when it is closed.
+- **The card** in the list of chats and the rows in Settings → Privacy (`Views/Counting.cs`) say what the server sends them. Both answers look the same, and nothing moves the keyboard to them.
+- **Trying it out.** `node test/standins/measure.js --port <port>`, then `BEETLE_MEASURE=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter MeasureLiveTests`.
+
 ## What floats
 
 A menu, a submenu, a picker, a tip: each goes through `Ui/Float.cs`, which gives it the side with room, moves it until all of it is on

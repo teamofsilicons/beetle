@@ -93,7 +93,7 @@ public sealed class OwnPart : OrgPart
     {
         _m = new(Hub, own: true);
         Shows(_m.Read, () => Col(0, [.. ActivityBits.Of(_m), OrgBits.Foot(OrgWords.NotYourMessages)]),
-            top: Col(0, Section(OrgWords.SeenOfYou(Org.Name)), Small(OrgWords.SamePage).Pad(4, 0, 4, 12), ActivityBits.Spans(_m)));
+            top: Col(0, new CountRows().Pad(0, 14, 0, 0), Section(OrgWords.SeenOfYou(Org.Name)), Small(OrgWords.SamePage).Pad(4, 0, 4, 12), ActivityBits.Spans(_m)));
     }
     public override void Dispose() { base.Dispose(); _m.Dispose(); }
 }

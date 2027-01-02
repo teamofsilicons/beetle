@@ -97,7 +97,7 @@ public sealed class App(Places places, string[] args) : Application
     private void Start()
     {
         ShutdownMode = ShutdownMode.OnMainWindowClose;
-        DispatcherUnhandledException += (_, x) => { Broke.Add(x.Exception); Write(x.Exception); x.Handled = true; if (Shots is null) Say.Line("Something in Beetle went wrong. It goes on."); };
+        DispatcherUnhandledException += (_, x) => { Broke.Add(x.Exception); Write(x.Exception); if (Here.Accounts is { } on) on.Now.Measure.Broke("error", "running"); x.Handled = true; if (Shots is null) Say.Line("Something in Beetle went wrong. It goes on."); };
         AppDomain.CurrentDomain.UnhandledException += (_, x) => Write(x.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, x) => { Write(x.Exception); x.SetObserved(); };
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Beetle;component/Ui/Styles.xaml", UriKind.Relative) });
@@ -114,6 +114,8 @@ public sealed class App(Places places, string[] args) : Application
         var facts = new PcFacts();
         var pcs = Here.Pcs = new Computers(all, (h, may) => new PcLink(h, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code, may));
         Here.Calls = new Calls(all.Now, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
+        if (Shots is null) _mark.Starts();
+        Count.Start(Shots is null ? _mark : null);
         Here.Updates = new Updates(() => Here.Hub, Here.Code, Environment.OSVersion.Version, Here.Version);
         Toasts.Start();
         Look.Reached("notifications");
@@ -123,7 +125,7 @@ public sealed class App(Places places, string[] args) : Application
         all.Went += Ended;
         all.Over += AccountsHere.Over;
         all.Blocked += h => { Toasts.ClearAll(h); Here.Calls.Silence(h); };
-        all.Leaving += _ => Here.Shell.Leave();
+        all.Leaving += h => { _ = h.Measure.Leave(); Here.Shell.Leave(); };
         all.Switched += Switched;
         SigningIn.Renewed += Talk.OpenWindow.Renewed;
         Here.Calls.Rang += r => { if (!(r.By ?? Here.Hub).Foreground) Toasts.Ringing(r); };
@@ -143,16 +145,23 @@ public sealed class App(Places places, string[] args) : Application
         var shell = Here.Shell = new Shell(quiet);
         MainWindow = shell;
         shell.Closed += (_, _) => { _over = true; Program.Ends(); };
-        shell.ContentRendered += (_, _) => { Program.Unsign(); _up.TrySetResult(); };
+        shell.ContentRendered += (_, _) => { Program.Unsign(); _up.TrySetResult(); if (Shots is null && !_over) _mark.Runs(); };
         shell.Show();
         if (quiet) _up.TrySetResult();
         Desk.Watch(shell, () => Here.Hub.Attention.Look());
         Look.Reached("its window");
         if (all.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
         _ = Here.Updates.Keep(_ends.Token);
-        if (Here.Repo.SignedIn) { all.Begin(); pcs.Start(); Opened(); shell.SignedIn(); _ = Here.Repo.Load(); }
+        if (Here.Repo.SignedIn) { all.Begin(); pcs.Start(); Opened(); shell.SignedIn(); _ = First(); }
         Take(args);
         if (Shots is { } to) _ = Look.Take(to, this);
+    }
+
+    private readonly OpenMark _mark = new(Path.Combine(places.Private, "open"));
+    private static async Task First()
+    {
+        var h = Here.Hub;
+        if (await h.Repo.Load()) h.Measure.Time("start", DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime);
     }
 
     /// <summary>One account more: what comes for it is told of as its own, whichever is in use.</summary>
@@ -204,6 +213,7 @@ public sealed class App(Places places, string[] args) : Application
     private static void Opened()
     {
         var h = Here.Hub;
+        Count.Begin(h);
         _ = h.Access.Load(true);
         // Once the chat that was open is open again: that one sends its own.
         Here.Shell.Dispatcher.BeginInvoke(() => h.Outbox.Start(), DispatcherPriority.Background);
@@ -298,9 +308,10 @@ public sealed class App(Places places, string[] args) : Application
         Here.Pcs.Stop();
         // A call that is on is left, and its camera is off, and Beetle knows that nobody is here, before it is gone; not for longer than two seconds.
         var f = new DispatcherFrame();
-        Task.WhenAny(Task.WhenAll(Here.Calls.Close(), Here.Repo.SignedIn ? Here.Hub.Attention.Leave() : Task.CompletedTask), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
+        Task.WhenAny(Task.WhenAll(Here.Calls.Close(), Here.Repo.SignedIn ? Here.Hub.Attention.Leave() : Task.CompletedTask, Here.Hub.Measure.Leave()), Task.Delay(2000)).ContinueWith(_ => f.Continue = false, TaskScheduler.Default);
         Dispatcher.PushFrame(f);
         Here.Accounts.Dispose();
+        if (Shots is null) _mark.Ends();
         if (Shots is not null) e.ApplicationExitCode = Look.Failed || Broke.Count > 0 ? 1 : 0;
         base.OnExit(e);
     }

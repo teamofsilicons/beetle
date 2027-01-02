@@ -15,7 +15,7 @@ public static class SettingsAt
         new("general", "", "General", "sliders-horizontal", "look writing keyboard startup"), new("notifications", "", "Notifications", "bell", "alerts sounds mute quiet"), new("calls", "", "Calls", "phone", "ring video camera recording"), new("storage", "", "Storage", "hard-drives", "space files export save"),
         new("home", "Silicons", "Home", "house-simple", "ai accounts usage limits claude chatgpt models"), new("silicons", "Silicons", "Your silicons", "sparkle", "agents ais"), new("widgets", "Silicons", "Widgets", "squares-four", "desktop"),
         new("computer", "This PC", "Computer use", "desktop", "permissions rules terminals commands screen files control pc"),
-        new("account", "Account", "Account", "user-circle", "profile sign out name photo"), new("privacy", "Account", "Privacy", "lock-simple", "what admins see about me activity"), new("devices", "Account", "Devices", "devices", "phone tablet computer"), new("updates", "Account", "Updates and apps", "arrow-circle-down", "version download install mac windows iphone android"), new("help", "Account", "Help", "question", "guide docs support shortcuts"),
+        new("account", "Account", "Account", "user-circle", "profile sign out name photo"), new("privacy", "Account", "Privacy", "lock-simple", "what admins see about me activity share usage statistics analytics counted copy delete my data"), new("devices", "Account", "Devices", "devices", "phone tablet computer"), new("updates", "Account", "Updates and apps", "arrow-circle-down", "version download install mac windows iphone android"), new("help", "Account", "Help", "question", "guide docs support shortcuts"),
     ];
 
     /// <summary>The parts of an organization, for the account that is in it. They stand together under its name, after the first ones.</summary>
@@ -46,8 +46,6 @@ public static class SettingsAt
         // (Nothing was said of them yet: what most people have.)
         "home" => me?.SeesHome ?? true,
         "silicons" => me?.Org is null,
-        // What an organization sees of its members they can look at themselves.
-        "privacy" => me?.Org is not null,
         "org-home" or "org-guests" => me is { Org: not null, Can.Settings: true },
         "org-invites" => me is { Org: not null, Can.Invite: true },
         "org-activity" => me is { Org: not null, Can.Activity: "all" or "teams" },

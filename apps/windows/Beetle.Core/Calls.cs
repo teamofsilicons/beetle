@@ -782,6 +782,7 @@ public sealed class Calls
         var was = Now!;
         Now = was with { Phase = CallPhase.Over, Words = words, Note = null, Joined = false, Sending = null, Films = false, Shares = false, Trouble = null };
         Voice = false;
+        if (was is { Joined: true, AnsweredAt: { } since }) _hub.Measure.Call(was.Films && _camera?.Wanted == true, DateTimeOffset.UtcNow - since, byOthers ? "over" : "left", was.People.Count);
         // The camera first: its light goes off as the call does, whatever the room still has to do.
         _sight = null;
         _ending = Task.WhenAll(_ending, _camera?.End() ?? Task.CompletedTask, _screen?.End() ?? Task.CompletedTask);

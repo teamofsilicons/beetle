@@ -112,6 +112,7 @@ public static class Toasts
         if (!Here.Accounts.Prefs.On("notify_sound", true)) how = how with { Sound = false };
         if (Still) how = new(false, false);
         Show(b, key, Group("chat", of), DateTimeOffset.Now.AddDays(2), how);
+        of.Measure.Notification("message", false);
     }
 
     /// <summary>Someone's face as a file, which is the only way Windows takes one.</summary>
@@ -149,6 +150,7 @@ public static class Toasts
         if (r.Video) b.AddButton(new ToastButton().SetContent("Video").AddArgument("do", "answer").AddArgument("video", "1").AddArgument("ring", r.RingId));
         b.AddButton(new ToastButton().SetContent(r.Video ? "Sound only" : "Answer").AddArgument("do", "answer").AddArgument("ring", r.RingId));
         Show(b, r.RingId, "call", DateTimeOffset.Now.AddMinutes(2));
+        by.Measure.Notification("call", false);
     }
     public static void RingGone(string id) => Gone(id, "call");
 
@@ -200,7 +202,9 @@ public static class Toasts
         if (!Here.Accounts.Prefs.On("notify_sound", true)) how = how with { Sound = false };
         if (i.S("kind") == "notify" && (Still || of.Repo.Quiet.Muted)) how = new(false, false);
         Show(t, id, "item", null, how);
+        of.Measure.Notification(KindOf(i.S("kind")), false);
     }
+    private static string KindOf(string kind) => kind is "access" or "setup" or "permit" ? "permission" : "silicon";
     /// <summary>Answered on another device, or gone.</summary>
     public static void ItemGone(string id) { _items.Remove(id); Gone(id, "item"); }
 
@@ -217,6 +221,7 @@ public static class Toasts
         var pc = Here.Pcs.Of(of);
         void Up() { Here.Shell.Raise(); Here.Accounts.Use(of); }
         var id = Of("item") ?? "";
+        of.Measure.Notification(id.Length > 0 ? KindOf(ItemOf(id).S("kind")) : Of("ring") is not null ? "call" : Of("chat") is not null ? "message" : "other", true);
         switch (Of("do"))
         {
             case "reply" when Of("chat") is { } key:
