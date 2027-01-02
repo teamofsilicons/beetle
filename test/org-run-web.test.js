@@ -188,7 +188,13 @@ test('what people did is there for who may see it, by person and by days; everyb
     assert.ok(was, 'the days can be read out');
     await win.run(() => document.querySelector('[role="slider"]').focus());
     await win.press('ArrowLeft');
-    assert.notEqual(await win.run(() => document.querySelector('[role="slider"]').getAttribute('aria-valuetext')), was);
+    const day = await win.run(() => document.querySelector('[role="slider"]').getAttribute('aria-valuetext'));
+    assert.notEqual(day, was);
+    // Something changes in Acme and the page draws itself again: who steps through the days stays where they were.
+    await win.run(() => { document.querySelector('[role="slider"]').dataset.before = '1'; });
+    await world.ok('c:dev.acme', 'POST', '/api/org/teams', { name: 'Night shift' });
+    await win.until(() => !document.querySelector('[role="slider"]').dataset.before);
+    assert.deepEqual(await win.run(() => { const n = document.querySelector('[role="slider"]'); return [document.activeElement === n, n.getAttribute('aria-valuetext')]; }), [true, day]);
     await shows(theo, '.hub-body', 'What Acme’s admins see about you');
     await shows(theo, '.hub-body', 'By silicon');
     // The list of changes is there where the server gives it to them. Where it doesn't, the page says that there is one.
