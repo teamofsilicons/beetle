@@ -1046,6 +1046,25 @@ public sealed class Chat
         Tell(Part.Composer);
     }
 
+    /// <summary>Takes out all that was about to be sent with the message. What it answers is what <see cref="PutBack"/> brings again.</summary>
+    public IReadOnlyList<Attachment> DetachAll()
+    {
+        var all = Attachments.ToList();
+        foreach (var a in all) Detach(a);
+        return all;
+    }
+
+    public void PutBack(IReadOnlyList<Attachment> all)
+    {
+        foreach (var a in all.Where(a => !Attachments.Contains(a)))
+        {
+            Attachments.Add(a);
+            if (a.Ref is null) Send(a);
+        }
+        SaveDraft();
+        Tell(Part.Composer);
+    }
+
     public void Voice(string file, int ms, bool send)
     {
         var a = new Attachment { Kind = "audio", Name = "voice-note" + Path.GetExtension(file), Mime = Mimes.Of(file), Size = new FileInfo(file).Length, Voice = true, Duration = Math.Max(1, ms), Local = file };

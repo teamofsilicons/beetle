@@ -25,6 +25,8 @@ public sealed class Hub : IDisposable
     public event Action<string>? Said;
     /// <summary>Whether Beetle's window is in front now.</summary>
     public bool Foreground { get; set; }
+    /// <summary>Something lies over the chat in it: Settings, a question, a page that fills the window. What comes for it then isn't read.</summary>
+    public bool Covered { get; set; }
     /// <summary>What this computer knows of who is in front of it.</summary>
     public IDesk Desk { get; set; } = new AnyDesk();
     /// <summary>Who is here, what there is to tell them of, and how loudly.</summary>

@@ -49,7 +49,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     /// <summary>This Beetle says of each message whether it was seen. An older one leaves that to the app.</summary>
     public bool Knows { get; private set; }
     /// <summary>Beetle is in front, and the screen can be looked at.</summary>
-    public bool InFront => hub.Foreground && !hub.Desk.Away;
+    public bool InFront => hub is { Foreground: true, Covered: false } && !hub.Desk.Away;
 
     /// <summary>A message to tell of: its chat, what it is, and how loud.</summary>
     public event Action<string, Entry, Loud>? Tell;

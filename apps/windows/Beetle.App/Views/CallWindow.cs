@@ -65,6 +65,8 @@ public sealed class CallWindow : Window
             if (_adding.IsVisible) { if (e.Key == Key.Escape) { NoAdding(); e.Handled = true; } return; }
             if (Here.Calls.Now is not { } n) return;
             if (e.Key == Key.Escape && n.Over) { Close(); return; }
+            // It goes on: only its window gets small.
+            if (e.Key == Key.Escape && _as == As.Large) { Shrink(true); e.Handled = true; return; }
             if (n.Over || Keyboard.Modifiers != ModifierKeys.None) return;
             if (e.Key == Key.M) Here.Calls.Mute(!n.Muted);
             else if (e.Key == Key.V && n.Films) Here.Calls.Film(Here.Calls.Camera?.Wanted != true);

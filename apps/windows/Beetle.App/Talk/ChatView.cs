@@ -465,12 +465,22 @@ public sealed partial class ChatView : Grid, IThread
         else if (a.Tells) _ = Chat.Interface.Tap(a, about);
     }
 
+    /// <summary>Esc: closes what is on top in this chat, one thing at a time. False when there is nothing but the chat.</summary>
+    public bool Back()
+    {
+        if (Chat.Suggestions.Count > 0) Chat.CloseSuggestions();
+        else if (Selecting) Select(false);
+        else if (_open == "search") Side(null);
+        else if (Composer.Back()) { }
+        else if (_open is not null) Side(null);
+        else return false;
+        return true;
+    }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && Here.Repo.Features.Search) { e.Handled = true; Side("search"); }
         else if (e.Key == Key.I && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Side("info"); }
-        else if (e.Key == Key.Escape && Selecting) { e.Handled = true; Select(false); }
-        else if (e.Key == Key.Escape && _open is not null && Chat.Suggestions.Count == 0 && Chat.Editing is null && Chat.Reply is null) { e.Handled = true; Side(null); }
     }
 }

@@ -398,7 +398,47 @@ public class AttentionTests
         c.Stop();
     });
 
-    /// <summary>As after a start with Windows: the last chat is open, in a window that nobody has looked at.</summary>
+    [Fact]
+    public void What_comes_behind_settings_or_a_question_is_not_read() => With(async h =>
+    {
+        h.B.On("GET", "/api/chats/k1/chat", J.Obj(("entries", J.Arr()), ("older", J.Null)));
+        h.Item("c:k1", 2, T1, "Hi");
+        await h.Open();
+        (h.Hub.Foreground, h.Hub.Covered) = (true, true);
+        var c = h.Hub.Chats.Of("c:k1");
+        c.Start();
+        await Until.True(() => !c.Loading);
+        await h.Hello();
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.Equal(2, h.Hub.Repo.Item("c:k1")!.Unread);
+        h.Hub.Covered = false;
+        c.Resumed();
+        await Until.True(() => h.Focus[^1].Body.So("cid") == "k1", "Beetle never heard that they look at it.");
+        Assert.Equal(0, h.Hub.Repo.Item("c:k1")!.Unread);
+        c.Stop();
+    });
+
+    [Fact]
+    public void Starting_marks_nothing_as_read() => With(async h =>
+    {
+        h.Item("c:k1", 2, T1, "Hi");
+        await h.Open();
+        h.Hub.Foreground = true;
+        await h.Hello();
+        Assert.Equal(2, h.Hub.Repo.Item("c:k1")!.Unread);
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.DoesNotContain(h.B.Heard, a => a.Path.StartsWith("/api/chats/", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Only_an_update_leads_back_to_the_chat()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(20000);
+        var kept = Stay.At("c:k1", now);
+        Assert.Equal(new[] { "c:k1", null, null, null }, new[] { Stay.Where(kept, now.AddMinutes(1)), Stay.Where(kept, now.AddMinutes(6)), Stay.Where(kept, now.AddMinutes(-1)), Stay.Where(J.Null, now) });
+    }
+
+    /// <summary>As after a start with Windows: a chat is open in a window that nobody has looked at.</summary>
     [Fact]
     public void A_chat_in_a_window_nobody_sees_is_not_on_screen() => With(async h =>
     {

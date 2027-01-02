@@ -500,6 +500,32 @@ public class AccountsTests
         Assert.Equal("c:k9 Hello", told[0]);
     });
 
+    /// <summary>It got another id a moment ago, and a message comes for it under that one before this PC was told.</summary>
+    [Fact]
+    public void What_comes_before_the_account_is_known_waits_for_it_and_is_heard_in_order() => Town.With(async t =>
+    {
+        var a = t.Open();
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        await Town.In(a, "c:ana");
+        var told = new List<string>();
+        work.Attention.Tell += (_, e, _) => told.Add(e.Text);
+        t.Lists["c:ana.acme"] = [Town.Chat("c:k9", "Bea")];
+        await work.Repo.LoadRail();
+        J Said(string id, string whose) => J.Obj(("type", "message"), ("for", whose), ("key", "c:k9"), ("entry", J.Obj(("id", id), ("role", "other"), ("text", id), ("at", $"2026-12-25T11:00:0{id[1]}Z"))));
+        await Until.True(() => t.Feeds.ContainsKey("c:ana"));
+        t.Device = J.Obj(("accounts", J.Arr(J.Obj(("account", J.Obj(("id", "c:ana-ruiz.acme"), ("uuid", "u-ana.acme"))), ("state", "ok")))));
+        await t.Feeds["c:ana"].Send(Said("m1", "c:ana-ruiz.acme"));
+        await t.Feeds["c:ana"].Send(Said("m2", "c:ana-ruiz.acme"));
+        await Until.True(() => told.Count == 2);
+        Assert.Equal(["m1", "m2"], told);
+        // Somebody who isn't signed in here is asked about once, and holds up nobody.
+        var n = t.Of("/api/device/accounts").Count();
+        foreach (var id in new[] { "m3", "m4" }) { await t.Feeds["c:ana"].Send(Said(id, "c:stranger")); await Task.Delay(50); }
+        await t.Feeds["c:ana"].Send(Said("m5", "c:ana-ruiz.acme"));
+        await Until.True(() => told.Count == 3);
+        Assert.Equal(("m5", n + 1), (told[2], t.Of("/api/device/accounts").Count()));
+    });
+
     [Fact]
     public void How_they_stand_is_read_for_all_of_them() => Town.With(async t =>
     {

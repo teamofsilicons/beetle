@@ -29,10 +29,11 @@ public sealed class SideBar : Grid
         _find.Changes(q => { Draw(); LookEverywhere(q.Trim()); });
         _find.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) { _find.Text = ""; e.Handled = true; _shell.Chat?.Composer.Focus_(); }
+            if (e.Key == Key.Escape && _find.Text.Length > 0) { _find.Text = ""; e.Handled = true; _shell.Chat?.Composer.Focus_(); }
             else if (e.Key == Key.Enter && _order.Count > 0) { e.Handled = true; var to = _order[0]; _find.Text = ""; _shell.OpenChat(to); }
             else if (e.Key == Key.Down) { e.Handled = true; _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }
         };
+        _list.PreviewKeyDown += Arrows;
         _find.GotKeyboardFocus += (_, _) => _hub.Measure.Control("list.search");
         _head = Row(4).Pad(12, 11, 9, 8);
         _scroll = Scroll(_list.Pad(7, 0, 7, 10));
@@ -61,6 +62,16 @@ public sealed class SideBar : Grid
 
     public void Find() { _find.Focus(); _find.SelectAll(); }
     public void Mark() => Draw();
+
+    /// <summary>The keyboard goes to a chat in the list: the one that was just closed. From there the arrows go up and down, and Return opens.</summary>
+    public void To(string key) => this.Later(() => { if (_faces.TryGetValue(key, out var f) && f.Row.IsVisible) f.Row.Focus(); else if (_order.Count > 0) _faces[_order[0]].Row.Focus(); else _find.Focus(); }, DispatcherPriority.Input);
+    private string? Held() => _faces.FirstOrDefault(f => f.Value.Row.IsKeyboardFocused).Key;
+    private void Arrows(object s, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Up or Key.Down) || Keyboard.Modifiers != ModifierKeys.None || Held() is not { } key) return;
+        e.Handled = true;
+        if (_order.ElementAtOrDefault(_order.IndexOf(key) + (e.Key == Key.Down ? 1 : -1)) is { } to && _faces.TryGetValue(to, out var f)) f.Row.Focus();
+    }
     public void Nth(int n) { if (n < _order.Count) _shell.OpenChat(_order[n]); }
     public void Step(int by)
     {
@@ -118,6 +129,7 @@ public sealed class SideBar : Grid
     private void Draw()
     {
         Chips();
+        var held = Held();
         var repo = Here.Repo;
         var q = _find.Text.Trim();
         var items = Repo.Shown(repo.Items, _filters, q);
@@ -154,6 +166,7 @@ public sealed class SideBar : Grid
             _list.Children.Insert(Math.Min(n, _list.Children.Count), rows[n]);
         }
         while (_list.Children.Count > rows.Count) _list.Children.RemoveAt(_list.Children.Count - 1);
+        if (held is not null && Held() != held && _faces.TryGetValue(held, out var again)) again.Row.Focus();
         foreach (var gone in _rows.Keys.Except(items.Select(i => i.Key).Concat(repo.Invitations.Select(i => "i:" + i.Key)).Concat(asks.Select(a => a.Key)).Append("away")).ToList()) { _rows.Remove(gone); _faces.Remove(gone); }
     }
 

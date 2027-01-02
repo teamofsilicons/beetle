@@ -58,7 +58,7 @@ public sealed class Shell : Window
         Here.Updates.Changed += Strips_;
         Here.Pcs.Changed += Strips_;
         Here.Calls.Changed += CallNow;
-        Activated += (_, _) => { Here.Hub.Foreground = true; _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(Here.Hub, c.Chat.Key); } };
+        Activated += (_, _) => { Here.Hub.Foreground = true; Covers(); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); if (Here.Hub.Attention.InFront) Toasts.Clear(Here.Hub, c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
         void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new((_side.IsVisible ? _side.Width : 0) + 12, 68, 12, 0); }
@@ -67,6 +67,7 @@ public sealed class Shell : Window
         Closing += Closes;
         StateChanged += (_, _) => Sized();
         PreviewKeyDown += Shortcuts;
+        KeyDown += (_, e) => { if (Escapes(this, e) && Settings is null && Begun is null && _over.Children.Count == 0 && Chat is { } c) { e.Handled = true; if (!c.Back()) CloseChat(); } };
         Shown();
     }
 
@@ -163,15 +164,27 @@ public sealed class Shell : Window
     // The chat another account is switched to for.
     private string? _to;
 
-    /// <summary>The account in use is shown: its chats, and the one that was open in it last. Nobody signed in: the way to sign in.</summary>
+    /// <summary>
+    /// The account in use is shown: its chats, and none of them open, so that nothing is read by starting Beetle or by changing
+    /// accounts. Only after an update that they pressed are they where they were. Nobody signed in: the way to sign in.
+    /// </summary>
     public void SignedIn()
     {
         Shown();
         Counted();
         if (_to is { } wanted) OpenChat(wanted);
-        else if (Here.Hub.Prefs["chat"].Text is { Length: > 0 } key && Here.Repo.Item(key) is not null) OpenChat(key);
+        else if (Here.Repo.SignedIn)
+        {
+            var p = Here.Hub.Prefs;
+            if (Stay.Where(p["stays"], DateTimeOffset.UtcNow) is { } key && Here.Repo.Item(key) is not null) OpenChat(key);
+            // (Until now the last chat was kept here.)
+            foreach (var old in new[] { "stays", "chat" }) if (!p[old].IsNull) p[old] = J.Null;
+        }
         if (Here.Repo.Space.IsOrg) _ = InNote.Show(false);
     }
+
+    /// <summary>Beetle is about to put a newer one in its place, which opens the same chat.</summary>
+    internal void Stays() { if (Here.Repo.SignedIn && Chat is { } c) Here.Hub.Prefs["stays"] = Stay.At(c.Chat.Key, DateTimeOffset.UtcNow); }
 
     private void Counted()
     {
@@ -225,6 +238,7 @@ public sealed class Shell : Window
         _begin.Children.Add(new Begin(where, page, (!Chooses || Must) && where is not ("blocked" or "trust"), then ?? was?.Then));
         // Nothing under it is read out, or reached with the keyboard.
         foreach (UIElement e in _fills.Children) if (e != _begin) e.Visibility = Visibility.Hidden;
+        Covers();
         return true;
     }
 
@@ -234,6 +248,7 @@ public sealed class Shell : Window
         b.Dispose();
         _begin.Children.Clear();
         foreach (UIElement e in _fills.Children) e.Visibility = Visibility.Visible;
+        Covers();
     }
 
     /// <summary>Back to what was under it.</summary>
@@ -326,7 +341,6 @@ public sealed class Shell : Window
         var v = new ChatView(Here.Hub.Chats.Of(key));
         Views.Count.Opens(v.Chat);
         _page.Child = v;
-        Here.Hub.Prefs["chat"] = key;
         Toasts.Clear(Here.Hub, key);
         _bar?.Mark();
         v.Start();
@@ -341,8 +355,37 @@ public sealed class Shell : Window
     {
         if (Settings is { } open) open.Show(at);
         else _hub.Children.Add(new SettingsHub(at, CloseSettings));
+        Covers();
     }
-    public void CloseSettings() { if (Settings is not { } s) return; _hub.Children.Remove(s); s.Dispose(); }
+    public void CloseSettings() { if (Settings is not { } s) return; _hub.Children.Remove(s); s.Dispose(); Covers(); }
+
+    /// <summary>Whether something lies over the chat in front of them: what comes for it meanwhile is not read, and is when they are back at it.</summary>
+    private void Covers()
+    {
+        var w = ChatWindow.Active;
+        var now = w is not null ? w.Over.Children.Count > 0 : _over.Children.Count > 0 || Settings is not null || Begun is not null;
+        if (Here.Hub.Covered == now) return;
+        Here.Hub.Covered = now;
+        if (now) _ = Here.Repo.Refocus();
+        else if (Here.Hub.Foreground && (w is not null ? w.View.Chat : Chat?.Chat) is { } c)
+        {
+            // Only what came meanwhile is read anew.
+            if (Here.Repo.Item(c.Key)?.Unread > 0) c.Resumed(); else Here.Repo.Focus(c.Key, c.Cid);
+        }
+    }
+    internal void Looks() => Covers();
+
+    /// <summary>Esc in the end: no chat is open, and the keyboard is in the list on the one that was. What was typed stays as its draft.</summary>
+    public void CloseChat()
+    {
+        if (Chat?.Chat.Key is not { } key) return;
+        Place_("");
+        _bar?.To(key);
+    }
+
+    /// <summary>A press on Esc that nothing in this window took for itself. (In a menu or a picker it is theirs, and held down it is still one press.)</summary>
+    internal static bool Escapes(Window w, KeyEventArgs e) => e is { Handled: false, IsRepeat: false, Key: Key.Escape } && Keyboard.Modifiers == ModifierKeys.None && In(w, e);
+    private static bool In(Window w, KeyEventArgs e) => e.OriginalSource is not DependencyObject o || PresentationSource.FromDependencyObject(o) is not { } at || at == PresentationSource.FromVisual(w);
 
     /// <summary>The chat that is open, drawn anew: its words have another size now. What is being written is kept.</summary>
     public void Again()
@@ -425,11 +468,12 @@ public sealed class Shell : Window
         s = new Sheet_
         {
             Box = box, On = on, After = closed, Was = Keyboard.FocusedElement,
-            Closes = () => { if (!_sheets.Remove(s)) return; on.Children.Remove(box); s.After?.Invoke(); if (on.Children.Count == 0) (s.Was as UIElement)?.Focus(); },
+            Closes = () => { if (!_sheets.Remove(s)) return; on.Children.Remove(box); Covers(); s.After?.Invoke(); if (on.Children.Count == 0) (s.Was as UIElement)?.Focus(); },
         };
         box.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == box) s.Close(); };
         _sheets.Add(s);
         on.Children.Add(box);
+        Covers();
         this.Later(() => { if (!box.IsKeyboardFocusWithin) card.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }, DispatcherPriority.Input);
         return s;
     }
@@ -522,6 +566,7 @@ public sealed class Shell : Window
     private void Shortcuts(object s, KeyEventArgs e)
     {
         var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        if (key == Key.Escape && !In(this, e)) return;
         if (key == Key.Escape && (CloseTop(_over) || Begun is { Closable: true } && Ends())) { e.Handled = true; return; }
         // (The other Alt writes characters with Ctrl on many keyboards.)
         if (key is >= Key.D1 and <= Key.D9 && mods == (ModifierKeys.Control | ModifierKeys.Alt) && !Keyboard.IsKeyDown(Key.RightAlt) && AccountsHere.Open(key - Key.D0)) { e.Handled = true; return; }
@@ -563,6 +608,8 @@ public sealed class ChatWindow : Window
     /// <summary>What comes over this chat: its panels, and what is asked in it.</summary>
     public Grid Over { get; } = new();
 
+    public required ChatView View { get; init; }
+
     public static bool Raise(string key) { if (!All.TryGetValue(key, out var w)) return false; if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); return true; }
     public static bool Shows(string key) => All.ContainsKey(key);
     public static void Close(string key) { if (All.TryGetValue(key, out var w)) w.Close(); }
@@ -576,13 +623,14 @@ public sealed class ChatWindow : Window
         var v = new ChatView(chat);
         var w = new ChatWindow
         {
-            Title = chat.Title, Icon = Here.Shell.Icon, Width = 560, Height = 720, MinWidth = 400, MinHeight = 380, Background = Skin.White, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true,
+            View = v, Title = chat.Title, Icon = Here.Shell.Icon, Width = 560, Height = 720, MinWidth = 400, MinHeight = 380, Background = Skin.White, FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true,
         };
         w.Content = Fill(new Grid(), [v, w.Over]);
         w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && Here.Shell.CloseTop(w.Over)) e.Handled = true; };
+        w.KeyDown += (_, e) => { if (Shell.Escapes(w, e) && w.Over.Children.Count == 0) { e.Handled = true; if (!v.Back()) w.Close(); } };
         All[key] = w;
         w.SourceInitialized += (_, _) => Native.Frame(w, 0xFFFFFF);
-        w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Repo.Focus(key, chat.Cid); Toasts.Clear(Here.Hub, key); };
+        w.Activated += (_, _) => { Here.Hub.Foreground = true; Here.Shell.Looks(); chat.Resumed(); Here.Repo.Focus(key, chat.Cid); Toasts.Clear(Here.Hub, key); };
         w.Deactivated += (_, _) => { Here.Hub.Foreground = Here.Shell.IsActive || AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         w.Closed += (_, _) => { All.Remove(key); Here.Shell.CloseSheets(w.Over); v.Close(); };
         w.Show();

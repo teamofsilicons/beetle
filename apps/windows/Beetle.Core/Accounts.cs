@@ -149,7 +149,7 @@ public sealed class Accounts : IDisposable
         was.Repo.Rest();
         if (hub.Session.Current is { } s) SignIns.Use(s);
         Now = hub;
-        (hub.Foreground, was.Foreground) = (was.Foreground, false);
+        (hub.Foreground, was.Foreground, hub.Covered, was.Covered) = (was.Foreground, false, was.Covered, false);
         hub.Repo.Counted = null;
         // What came for either while the feed changes hands was missed by both.
         Dropped();
@@ -220,10 +220,31 @@ public sealed class Accounts : IDisposable
 
     // ---------- what the feed brings for the others ----------
 
-    /// <summary>One event of the feed that says which account it is for. Not one that is signed in here: nobody hears it.</summary>
+    // What came for an account under an id nobody here has: it may have got another one a moment ago.
+    private readonly List<(J Event, string Whose)> _unplaced = [];
+    private readonly HashSet<string> _strangers = [];
+
+    /// <summary>
+    /// One event of the feed that says which account it is for. One that can't be placed waits until the list of accounts was read, and
+    /// what comes after it waits with it, so that all of it is heard in order. Not one that is signed in here: nobody hears it.
+    /// </summary>
     internal void Heard(J ev, string whose)
     {
-        if (Find(whose) is not { } hub) return;
+        if (_unplaced.Count == 0 && Find(whose) is { } hub) { Heard(ev, hub); return; }
+        if (_strangers.Contains(whose) && Find(whose) is null) return;
+        _unplaced.Add((ev, whose));
+        if (_unplaced.Count == 1) _ = Place();
+    }
+    private async Task Place()
+    {
+        await Read(true);
+        var all = _unplaced.ToList();
+        _unplaced.Clear();
+        foreach (var (ev, whose) in all) if (Find(whose) is { } hub) Heard(ev, hub); else _strangers.Add(whose);
+    }
+
+    private void Heard(J ev, Hub hub)
+    {
         switch (ev.Type)
         {
             case "account.gone" when ev.S("why") == "blocked": hub.Repo.Blocks(""); _ = Read(true); break;

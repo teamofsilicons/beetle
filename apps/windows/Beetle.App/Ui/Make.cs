@@ -122,7 +122,9 @@ public static class Make
             if (col.Children.Count > 0) col.Children.Add(new Border { Height = 1, Background = Skin.Line, Margin = new(14, 0, 0, 0) });
             col.Children.Add(r!);
         }
-        return Round(col, Skin.White, 14, null, Skin.Line).With(b => b.ClipToBounds = true);
+        // A row under the pointer keeps to the round corners.
+        col.SizeChanged += (_, e) => col.Clip = new RectangleGeometry(new(e.NewSize), 13, 13);
+        return Round(col, Skin.White, 14, null, Skin.Line);
     }
 
     public static FrameworkElement ListRow(string title, string? detail = null, string? icon = null, UIElement? leading = null, UIElement? trailing = null, Action? click = null, bool danger = false)

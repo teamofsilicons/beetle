@@ -273,7 +273,7 @@ internal static class Look
             shell.Go("settings");
             await Settle(1200);
             await Shot("settings");
-            foreach (var s in SettingsAt.Sections) { shell.Go("settings/" + s.Id); await Settle(700); await Shot("settings-" + s.Id); }
+            foreach (var s in SettingsAt.For(Here.Repo.Me).Where(s => s.Id != "privacy" || !SettingsThings.NoPrivacy)) { shell.Go("settings/" + s.Id); await Settle(700); await Shot("settings-" + s.Id); }
             Must(shell.Settings?.At == "help", "every part of Settings opens", log);
             shell.Settings!.Find();
             if (Keyboard.FocusedElement is Box find) find.Text = "quiet";

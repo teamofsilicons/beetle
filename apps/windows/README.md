@@ -137,6 +137,13 @@ what the page says of itself.
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
 
+## Esc, starting, and what counts as read
+
+- **Esc closes one thing at a time**: what lies over the window (`Shell.Shortcuts`), then in the chat (`ChatView.Back`) suggestions, selecting, what is half done in the message
+  box, the page beside it, and in the end the chat. Whatever can take Esc for itself is asked first: the last steps hang on `KeyDown`, which comes after it.
+- **Beetle opens with the list and no chat**, also after changing accounts. Only an update that they pressed leads back to the chat (`Stay`).
+- **Read is only what is in front of them** (`Attention.InFront`): Beetle is the window in front, the screen is on, and nothing lies over the chat (`Shell.Covers`).
+
 ## Opening it
 
 `Beetle.Core/OnlyOne.cs`, and `Program` in `App.cs`. One Beetle runs at a time, and one click on its button always brings its window.

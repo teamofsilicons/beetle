@@ -54,6 +54,34 @@ public class ChatTests
     private static List<FakeBeetle.Asked> Posts(FakeBeetle b, string path) => b.Heard.Where(a => a.Method == "POST" && a.Path.StartsWith(path, StringComparison.Ordinal)).ToList();
 
     [Fact]
+    public void Files_taken_out_come_back_and_what_was_typed_stays()
+    {
+        var (t, b, hub) = Scout();
+        using var _t = t;
+        b.On("POST", "/api/silicons/scout/chat/upload*", a => J.Obj(("attachment", J.Obj(("kind", "file"), ("name", "a.txt"), ("url", "/f/1"), ("ref", "f1")))));
+        var file = Path.Combine(t["beetle"], "a.txt");
+        Directory.CreateDirectory(t["beetle"]);
+        File.WriteAllText(file, "Hi");
+        Pump.Run(async () =>
+        {
+            var c = hub.Chats.Of("s:scout");
+            c.Start();
+            await Until.True(() => !c.Loading);
+            c.Typed("Look", 4);
+            c.Attach(file);
+            var all = c.DetachAll();
+            Assert.Equal((0, 1, "Look"), (c.Attachments.Count, all.Count, c.Input));
+            c.PutBack(all);
+            c.PutBack(all);
+            Assert.Equal("a.txt", Assert.Single(c.Attachments).Name);
+            await Until.True(() => c.Attachments[0].Ref == "f1", "it was never sent up again");
+            // The chat is closed with it half written: all of it is there when it is opened again.
+            c.Stop();
+            Assert.Equal(("Look", 1), (c.Input, c.Attachments.Count));
+        });
+    }
+
+    [Fact]
     public void A_message_shows_at_once_and_arrives_once()
     {
         var (t, b, hub) = Scout();
