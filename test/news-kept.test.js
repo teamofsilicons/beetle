@@ -91,4 +91,8 @@ test('behind a reply: a stopped reply, a new session or a crash does not lose it
     await cut();
     await once(word);
   }
+  // The person whose answer was cut off hears whose doing it was.
+  const cutOff = (await ok('GET', '/api/silicons/scout/chat')).entries.find((e) => e.cause);
+  assert.match(cutOff.error, /^\S+ stopped before it was done\. That wasn’t you\. Please ask it again\.$/);
+  assert.equal(cutOff.cause, 'stopped');
 });

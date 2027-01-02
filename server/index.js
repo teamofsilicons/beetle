@@ -26,6 +26,9 @@ import registerOrgs from './routes-orgs.js';
 import * as activity from './org-activity.js';
 import './org-news.js';                     // what open pages hear of an organization
 import './org-pushes.js';                   // and what the phones of its people are told
+import * as taken from './org-taken.js';     // what ends when a silicon isn't for somebody any more
+import './renames.js';                      // and what follows when somebody is given another handle
+import './org-listen.js';                   // what changes at Silicon Organizations, while somebody has Beetle open
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
@@ -933,8 +936,9 @@ function serveHealth(req, res, ready) {
 // can be given to, as a stream's, says it by naming its account.
 const knowsOrgs = (req, url) => /\borgs\b/.test(String(req.headers['beetle-knows'] || '')) || url.searchParams.has('as') || url.searchParams.has('beside');
 // Someone who isn't in their organization any more is signed out of it here.
-orgs.watch(({ change, sid }) => { if (change === 'gone' && sid) auth.end(sid, 'removed').catch(() => {}); });
+orgs.watch(({ change, uuid }) => { if (change === 'gone' && uuid) for (const s of auth.signIns()) if (s.account.uuid === uuid) auth.end(s.sid, 'removed').catch(() => {}); });
 
+const OURS = 'That didn’t work, and it’s on our side. Please try again.';
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
@@ -994,7 +998,7 @@ async function handle(req, res) {
     if (res.headersSent) return res.end();
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     // `details`: what an app said beyond its message (Ring: the state a call invitation is in).
-    return res.end(JSON.stringify({ error: { code: e?.code || 'internal', message: status === 500 ? 'Something went wrong on the Beetle host.' : e.message, hint: e?.hint, details: status === 500 ? undefined : e?.details } }));     // anything can be thrown, even null
+    return res.end(JSON.stringify({ error: { code: e?.code || 'internal', message: status === 500 ? OURS : e.message, hint: e?.hint, details: status === 500 ? undefined : e?.details } }));     // anything can be thrown, even null
   }
 }
 
@@ -1009,7 +1013,7 @@ const server = http.createServer({ requestTimeout: TRANSFER_TIMEOUT }, (req, res
     console.error(`[beetle] ${req.method} ${req.url}:`, e);
     if (res.headersSent) return res.destroy();
     res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    return res.end(JSON.stringify({ error: { code: 'internal', message: 'Something went wrong on the Beetle host.' } }));
+    return res.end(JSON.stringify({ error: { code: 'internal', message: OURS } }));
   });
 });
 
@@ -1021,6 +1025,7 @@ server.listen(config.port, config.bind, () => {
   people.begin();                 // everybody who is here already is written down
   startTrust();                   // who was here before there were terms, and what is cleaned up each hour
   activity.begin();               // what an organization keeps, for as long as it keeps it
+  taken.begin();                  // who can use which of its silicons, so losing one is noticed
   admin.start();
   phone.boot();                   // pushes to the carbons' phones, for what comes while no page is open
 });

@@ -200,6 +200,9 @@ export function answer(session, deviceId, actionId, body) {
   return { state: a.state };
 }
 
+// Somebody has another id: what their phone was asked to do is theirs under it.
+export function renamed(was, id) { for (const a of items.values()) if (a.carbon === was) { const { result } = readJson(fileOf({ ...a, carbon: id }), {}) || {}; a.carbon = id; save(a, result); } }
+
 // Taken back, or the phone is gone: what it has not done yet it never does.
 phone.onAccess((carbon) => {
   for (const a of items.values()) if (a.carbon === carbon && !over(a) && !allowed(a)) finish(a, 'refused', { error: `${carbon} took back ${a.part}.` });

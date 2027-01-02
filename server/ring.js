@@ -33,8 +33,8 @@ const { tokenFor } = auth;
 // is shown whether they are seen (Ring's guide, "Let silicons see video"). So it is each request's own word, from
 // the app that asks: an older Beetle, and a person who agreed to the older notice, never say it.
 // `opus`: the app plays Opus in MP4, as Ring keeps a recording; for one that can't, Ring makes a WAV of it.
-async function ring(session, method, path, { json, key, fresh = true, sees = false, opus = false } = {}) {
-  let token = await tokenFor(session, 'ring');
+async function ring(session, method, path, { json, key, fresh = true, sees = false, opus = false, token: inHand = null } = {}) {
+  let token = inHand || await tokenFor(session, 'ring');
   if (!token) throw NO_RING();
   const supports = [sees === true && 'silicon_video', opus === true && 'opus_audio'].filter(Boolean).join(', ');
   const ask = () => api(`${config.ringApiUrl}${path}`, {
@@ -42,7 +42,7 @@ async function ring(session, method, path, { json, key, fresh = true, sees = fal
     headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': auth.ringDevice(session), ...(key ? { 'Idempotency-Key': key } : {}), ...(supports ? { 'X-Ring-Supports': supports } : {}) },
   });
   let r = await ask();
-  if (fresh && r.status === 401 && r.error?.code === 'session_expired') {   // the token ran out between refreshes
+  if (fresh && !inHand && r.status === 401 && r.error?.code === 'session_expired') {   // the token ran out between refreshes
     token = await tokenFor(session, 'ring', { fresh: true });
     if (!token) throw NO_RING();
     r = await ask();
@@ -95,7 +95,8 @@ export async function goodbye(session, token) {
   if (device && token) await api(`${config.ringApiUrl}/v1/session`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}`, 'X-Ring-Device': device }, timeout: 5000 });
 }
 export const read = (session, ringid) => ring(session, 'GET', at(ringid));
-export const leave = (session, ringid) => ring(session, 'POST', `${at(ringid)}/leave`);
+// `token`: the one in hand, for a sign-in that is ending: there is no other for it then.
+export const leave = (session, ringid, token) => ring(session, 'POST', `${at(ringid)}/leave`, { token });
 export const media = (session, ringid, sees = false) => ring(session, 'POST', `${at(ringid)}/media`, { sees });
 // Anyone on a call may ask Ring to ring one more account into it.
 export const invite = (session, ringid, to, key) => ring(session, 'POST', `${at(ringid)}/invite`, { json: { to }, key });

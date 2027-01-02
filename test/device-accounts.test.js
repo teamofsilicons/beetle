@@ -74,23 +74,7 @@ test('an app’s web view goes over to the account the app is in, and holds no o
 
 // ---------- what open pages hear ----------
 
-// A page that is open: its events so far, and one to wait for.
-async function page(who, { old = false, beside = false, agent = 'BeetleMac/1.5.0 (macOS 26.2)', tab = `t${Math.random().toString(36).slice(2)}` } = {}) {
-  const stop = new AbortController();
-  const r = await fetch(`${w.url}/api/feed?tab=${tab}&says=1${beside ? '&beside=1' : ''}`, { headers: { cookie: w.jar(who), 'User-Agent': agent, ...(old ? {} : { 'Beetle-Knows': 'orgs' }) }, signal: stop.signal });
-  const events = [];
-  const waiting = new Set();
-  let over = false;
-  (async () => {
-    let text = '';
-    try { for await (const part of r.body) { text += Buffer.from(part).toString(); const all = text.split('\n\n'); text = all.pop(); for (const x of all) if (x.startsWith('data: ')) { events.push(JSON.parse(x.slice(6))); for (const f of waiting) f(); } } } catch { /* closed */ }
-    over = true;
-    for (const f of waiting) f();
-  })();
-  const until = (fn, ms = 4000) => new Promise((yes, no) => { const t = setTimeout(() => { waiting.delete(look); no(new Error(`not heard; heard: ${JSON.stringify(events).slice(0, 600)}`)); }, ms); const look = () => { const got = fn(events, over); if (got) { clearTimeout(t); waiting.delete(look); yes(got); } }; waiting.add(look); look(); });
-  await until((e) => e.some((x) => x.type === 'hello'));
-  return { tab, events, until, over: () => over, heard: (type, more = () => true) => until((e) => e.find((x) => x.type === type && more(x))), close: () => stop.abort() };
-}
+const { page } = w;
 test('open pages hear that something of the organization changed, and that they themselves are another', async () => {
   const [theo, ana, old, sam] = await Promise.all([page('c:theo.acme'), page('c:ana.acme'), page('c:theo.acme', { old: true }), page('c:sam')]);
   await ok('c:dev.acme', 'PATCH', '/api/org', { name: 'Acme Labs' });

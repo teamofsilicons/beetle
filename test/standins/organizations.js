@@ -8,6 +8,7 @@
 //   orgs.team(acme, 'Design', [ana.uuid]);  orgs.silicon(acme, 'pebble', 'Pebble');
 //   orgs.remove(acme, uuid);  orgs.note(acme, 'member.removed', by, { member })
 //   orgs.away = true                                                       it doesn't answer
+//   orgs.live, orgs.say('reconnect')                                       the open streams of changes; one event to all of them
 //   orgs.handle(req, res, path)
 import crypto from 'node:crypto';
 import { bodyOf, refuse, send } from './accounts.js';
@@ -30,7 +31,23 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
   const made = new Map();                  // idempotency key -> the answer it got
   const asked = [];
 
-  const note = (o, kind, actor, { member = null, team = null, at = secs(), ...data } = {}) => { o.events.push({ id: String(o.events.length + 1).padStart(8, '0'), occurred_at: at, kind, actor, member, team, app: null, data }); };
+  // The streams of changes (GET /orgs/:org/events): each says `refresh` when something changed that its person may see, `closed` when
+  // they are out. Silicon Organizations looks at who may see what again before each; here it is enough that they are still in.
+  const live = new Set();                  // { o, uuid, res, due }
+  function hint(o) {
+    for (const s of live) if (s.o === o && !s.due) s.due = setImmediate(() => { s.due = null; if (o.members.has(s.uuid)) s.say('refresh'); else { s.say('closed'); s.res.end(); } });
+  }
+  function listen(req, res, o, me) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform' });
+    const s = { o, uuid: me.uuid, id: me.id, res, due: null, say: (event, data = {}) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) };
+    live.add(s);
+    const beat = setInterval(() => res.write(':\n\n'), 10000);
+    res.on('close', () => { clearInterval(beat); clearImmediate(s.due); live.delete(s); });
+    s.say('ready', { session_id: hex(8), account_uuid: me.uuid, org_id: o.org_id });
+    return true;
+  }
+
+  const note = (o, kind, actor, { member = null, team = null, at = secs(), ...data } = {}) => { o.events.push({ id: String(o.events.length + 1).padStart(8, '0'), occurred_at: at, kind, actor, member, team, app: null, data }); hint(o); };
   const mail = (m) => { const a = accounts.get(m.uuid); return { uuid: m.uuid, id: a?.id || m.id, kind: m.kind, display_name: a?.display_name || m.id, pfp_url: a?.pfp_url || null, timezone: a?.timezone || null }; };
   const inTeams = (o, uuid) => [...o.teams.values()].filter((t) => t.members.includes(uuid));
   const isAdmin = (o, m) => !!m && (m.owner || m.admin || inTeams(o, m.uuid).some((t) => t.admin_team));
@@ -84,6 +101,7 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
     if (m) o.kept.set(m.handle, secs() + 10 * DAY);
     for (const t of o.teams.values()) { t.members = t.members.filter((x) => x !== uuid); t.admins = t.admins.filter((x) => x !== uuid); }
     accounts.remove(uuid);
+    hint(o);
   }
 
   // ---------- what somebody does in it ----------
@@ -341,7 +359,8 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
   }
 
   const self = {
-    all, asked, logos, base: '', away: false, denied: null, make, join, silicon, team, remove, note, view, member,
+    live, hint, say(event) { for (const s of [...live]) { s.say(event); if (event !== 'refresh') s.res.end(); } },
+    all, asked, logos, base: '', away: false, denied: null, most: 128, make, join, silicon, team, remove, note, view, member,
     get: (id) => all.get(id),
     async handle(req, res, route) {
       const at = route.split('?')[0];
@@ -355,6 +374,13 @@ export function createOrganizations({ accounts, url = 'https://organizations.tes
       const token = (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1];
       const me = accounts.who(token, viaDm ? 'dm' : 'silicon-organizations');
       if (!me) return refuse(res, 401, 'unauthenticated', 'Sign in again.');
+      const stream = !viaDm && /^\/v1\/orgs\/([^/]+)\/events$/.exec(at);
+      if (stream) {
+        const o = all.get(stream[1]);
+        if (!o?.members.has(me.uuid)) return o ? refuse(res, 403, 'permission_denied', NOT_A_MEMBER) : refuse(res, 404, 'not_found', 'This organization does not exist.');
+        if (live.size >= self.most) return refuse(res, 429, 'live_session_limit', 'Too many live views are open.');
+        return listen(req, res, o, me);
+      }
       try { return send(res, 200, await answer(req, route.replace(/^\/v1(\/integrations\/dm)?/, ''), me, viaDm)); } catch (e) {
         if (!(e instanceof No)) throw e;
         return refuse(res, e.status, e.code, e.message);

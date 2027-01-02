@@ -128,8 +128,16 @@ test('a link to one silicon asks first, ends and is for so many people', async (
   assert.equal((await jon.ok('POST', `/api/invites/${t}/accept`, {})).role, 'guest');
   assert.deepEqual((await kai.ask('POST', `/api/invites/${t}/accept`, {})).body.error.code, 'link_over');
   assert.equal((await ok('c:mila.acme', 'POST', at, { action: 'link', off: true })).invites[0].state, 'off');
+  // A no, and the link taken away: both are in the organization's log too.
+  const asks = await ok('c:mila.acme', 'POST', at, { action: 'link', off: false, ask: true, max: null });
+  const lou = await person('lou');
+  await lou.ok('POST', `/api/invites/${asks.link.split('/').pop()}/accept`, {});
+  const wait = (await ok('c:mila.acme', 'GET', at)).asked[0];
+  await ok('c:mila.acme', 'POST', `${at}/asked/${wait.id}`, { answer: 'no' });
+  assert.equal((await lou.ask('GET', '/api/silicons/quill.acme')).status, 403);
+  await ok('c:mila.acme', 'DELETE', `${at}/invites/${asks.invites[0].id}`);
   const text = (await ok('c:dev.acme', 'GET', '/api/org/log')).items.map((e) => e.text);
-  assert.ok(text.includes('Jon came in by Mila Novak’s link, to Quill.'), text.slice(0, 8).join('\n'));
+  for (const line of ['Jon came in by Mila Novak’s link, to Quill.', 'Mila Novak said no to Lou, who asked to talk to Quill.', 'Mila Novak removed a link that lets people in to Quill.']) assert.ok(text.includes(line), `${line}\n${text.slice(0, 8).join('\n')}`);
 });
 test('who may let guests in is the organization’s choice', async () => {
   const at = '/api/silicons/pebble.acme/share';
