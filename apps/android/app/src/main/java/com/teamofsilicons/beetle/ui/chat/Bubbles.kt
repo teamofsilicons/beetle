@@ -119,7 +119,7 @@ fun srcOf(a: Attachment, preview: Boolean = false): String {
     return Beetle.api.url(u)
 }
 
-private fun cookieFor(url: String): Map<String, String> {
+internal fun cookieFor(url: String): Map<String, String> {
     val sid = Beetle.store.current?.sid ?: return emptyMap()
     return if (OpenLinks.sameOrigin(url, Beetle.api.base)) mapOf("Cookie" to "beetle_sid=$sid") else emptyMap()
 }

@@ -120,6 +120,8 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   `CallNotice.kt`: what everybody agrees to before a first call, with its number, kept per account. Only with a yes to
   today's do the requests that hand back a grant say `silicon_video`, which lets silicons see the carbon's camera; the
   grant says whether they do, and the call says it on the screen while a camera is on.
+  The calls a chat had are in `ui/chat/`: `ChatCalls.kt` has them, `CallRow.kt` draws each where it happened, and
+  `CallPastSheet.kt` is one opened, with its recording and what was said.
 - `notify/`, `push/`: notifications, replies from them, and push.
 - `phone/`: phone tools: places (geofences), time, Bluetooth and Wi-Fi rules, questions answered
   from the notification, photo requests (the camera, then the chat), alarms and timers offered for

@@ -131,6 +131,8 @@ public sealed class Chat
     public SignIn? Owner { get; }
     /// <summary>What a silicon added to this chat: buttons, panels and colours.</summary>
     public Interface Interface { get; }
+    /// <summary>The calls of this chat, among the messages held.</summary>
+    public ChatCalls Calls { get; }
 
     /// <summary>What of the chat changed. Always raised on the thread that made the chat.</summary>
     public event Action<Part>? Changed;
@@ -200,6 +202,7 @@ public sealed class Chat
         Base = PathOf(key);
         Interface = new Interface(hub.Api, Base) { NameOf = id => Named(id) };
         Interface.Changed += () => Tell(Part.Custom);
+        Calls = new ChatCalls(hub, key, Base, () => TopKnown && Older is null ? "" : Entries.FirstOrDefault()?.At, () => Tell(Part.Thread));
         Owner = hub.Session.Current;
         Item = Repo.Item(key);
         State = Item?.State;
@@ -251,6 +254,7 @@ public sealed class Chat
         _typingWatch?.Cancel();
         Typing.Clear();
         Suggestions = [];
+        Calls.Stop();
         KeepThread();
     }
 
@@ -358,6 +362,7 @@ public sealed class Chat
         }
         var nonces = list.Select(e => e.Nonce).OfType<string>().ToHashSet();
         if (Out.RemoveAll(o => nonces.Contains(o.Nonce)) > 0) SaveOut();
+        Calls.Again();
     }
 
     public async Task LoadOlder()
@@ -371,6 +376,7 @@ public sealed class Chat
             if (!TopKnown || Older != cursor) return;
             Entries = Pages.Older(j.List("entries", x => new Entry(x)), Entries);
             Older = j.Said("older") is { } o && o != cursor ? o : null;
+            Calls.Reach();
         }
         catch (ApiError e) when (e.Status == 404) { if (Older == cursor) Older = null; }
         catch (ApiError) { await Task.Delay(3000); }
@@ -465,6 +471,7 @@ public sealed class Chat
             case "rail" when ev["item"].S("key") == Key: Item = Repo.Item(Key) ?? new RailItem(ev["item"]); Tell(Part.Header); break;
             case "rail.gone" when ev.So("key") == Key: Gone = true; Tell(Part.Header); break;
             case "conversation" when ev.So("key") == Key || ev.So("cid") == Cid: _ = LoadInfo(); break;
+            case "call.log" when ev.So("key") == Key: Calls.Told(ev["call"]); break;
             case "typing" when ev.So("key") == Key:
                 var id = ev.So("who") ?? ev["who"].So("id");
                 if (id is null || id == Repo.MyId) return;

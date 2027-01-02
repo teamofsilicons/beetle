@@ -21,6 +21,8 @@ enum ChatSheet: Identifiable, Hashable {
     case edits(Entry)
     /// A message too far back to scroll to.
     case found(Entry)
+    /// A call of this chat, opened.
+    case call(ChatCall)
     case share
     case notify
 
@@ -39,6 +41,7 @@ enum ChatSheet: Identifiable, Hashable {
         case .reactions(let id): return "reactions-\(id)"
         case .edits(let e): return "edits-\(e.id)"
         case .found(let e): return "found-\(e.id)"
+        case .call(let c): return "call-\(c.ringid)"
         case .share: return "share"
         case .notify: return "notify"
         }

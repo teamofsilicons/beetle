@@ -371,6 +371,10 @@ final class Repo {
                     if !(entry.mine || seen) { unseen(item) }
                 }
             }
+        case "call.log":
+            if let key = ev.so("key"), let who = signIn?.owner {
+                ChatWrites.send { await ChatArchive.shared.call(key, ChatCall(ev["call"]), owner: who) }
+            }
         default: break
         }
         own(ev)

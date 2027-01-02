@@ -280,7 +280,7 @@ struct ChatRow: View {
                         if draft != nil {
                             Text("Draft").type(Txt.small.size(14).color(Ui.accentStrong).weight(600))
                                 .fixedSize(horizontal: true, vertical: false)
-                        }
+                        } else if item.last?.call == true { ChatMissedMark(size: 14) }
                         Text(verbatim: words).type(Txt.small.size(14).color(item.unread > 0 ? Ui.soft : Ui.textMuted))
                             .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                     }

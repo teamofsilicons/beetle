@@ -74,6 +74,8 @@ their picture fills it and the controls go away after a while; made small, it st
 - **Who comes and goes** (`Beetle.Core/Adding.cs`, the same rules as the other apps'). Add people rings more into the call; a press on
   somebody's face or name takes them off it, or stops their ring, where Ring lets this person. A group's call that goes on without them
   is a bar at the top of its chat (`GoingStrip`) and a mark in the list, and calling the group then joins it.
+- **The calls a chat had** (`Beetle.Core/CallLog.cs`) are cards among its messages (`Talk/CallRow.cs`), and one opened (`Talk/CallPage.cs`) has
+  its recording and what was said. A PC that can't play Opus in MP4 asks for the recording once more as a WAV.
 - **Your screen** (`Sys/Screens.cs`) goes out in the camera's place, one whole screen that you choose, at up to 1920 by 1080 and 15 a
   second, and a still one once a second for whoever comes later. While it does, a sign floats above every window with Stop on it
   (`ShareSign`), which is not in the picture itself. Somebody else's screen is drawn whole, with the others in a row above it.

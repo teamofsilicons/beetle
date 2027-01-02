@@ -158,6 +158,10 @@ public sealed class Drafts(Places places, SessionStore session)
     public List<Entry> Thread(string key) => Read("t:" + key)?.Items.Select(x => new Entry(x)).ToList() ?? [];
     public void SaveThread(string key, IEnumerable<Entry> entries) => Write("t:" + key, J.Arr(entries.TakeLast(150).Select(e => e.Json)));
 
+    /// <summary>The newest calls of a chat, as they were last shown (CallLog.cs).</summary>
+    public List<CallCard> Calls(string key) => Read("c:" + key)?.Items.Select(x => new CallCard(x)).ToList() ?? [];
+    public void SaveCalls(string key, IEnumerable<CallCard> calls) => Write("c:" + key, J.Arr(calls.Select(c => c.Json)));
+
     /// <summary>This account's own drafts put into the list before the first answer.</summary>
     public RailItem Restored(RailItem item)
     {

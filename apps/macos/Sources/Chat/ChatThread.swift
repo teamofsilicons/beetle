@@ -12,6 +12,7 @@ enum ThreadLook: Equatable {
     case day(String), divider(String)
     case msg(ChatMessageRow)
     case work(Entry)
+    case call(ChatCall, join: Bool)
     case pending(Outgoing, CGFloat, Int)
     case busy(CGFloat)
     case stuck(Blocked)
@@ -27,6 +28,8 @@ enum ThreadLook: Equatable {
         case .older: return 28
         case .day, .divider, .typing: return 38
         case .work, .stuck: return 30
+        // (Exactly as tall as it will be: nothing moves when it is made.)
+        case .call: return ChatCallRow.height
         case .pending(let o, let wide, _): return Self.guess(o.text, wide) + 24 + CGFloat(o.attachments.count) * 70
         case .busy: return 60
         case .msg(let r):

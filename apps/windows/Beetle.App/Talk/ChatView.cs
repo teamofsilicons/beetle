@@ -103,7 +103,7 @@ public sealed class ChatView : Grid, IThread
     /// <summary>The thread, or what stands in for it while there is nothing in it.</summary>
     private void Middle()
     {
-        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
+        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
             : Chat.Problem is { } bad ? Empty("cloud-slash", "This chat can’t be read now", bad, Btn("Try again", Kind.Second, null, () => _ = Chat.Load()))
             : Chat.Loading ? new Dots { HorizontalAlignment = HorizontalAlignment.Center }
             : Col(12, new Avatar(Chat.Who, 72).Middle(), Title(Chat.Title).Middle(), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);

@@ -96,6 +96,8 @@ struct Last: Hashable, Sendable {
     var from: Who?
     var mine = false
     var status: String?
+    /// It is a missed call, not a message (CallLog.swift).
+    var call = false
 
     init(text: String = "", at: String? = nil, from: Who? = nil, mine: Bool = false) {
         self.text = text; self.at = at; self.from = from; self.mine = mine
@@ -103,6 +105,7 @@ struct Last: Hashable, Sendable {
 
     init(_ j: JSON) {
         text = j.s("text"); at = j.so("at"); from = j.opt("from", Who.init); mine = j.b("mine"); status = j.so("status")
+        call = j["call"].isObject
     }
 }
 
@@ -125,6 +128,10 @@ struct RailItem: Hashable, Sendable, Identifiable {
     var draftVersion = ""
     var unread = 0
     var at: String?
+    /// When the last message was, while `last` is a missed call.
+    var said: String?
+    /// The time of its newest message: a call is not one.
+    var wrote: String { (last?.call == true ? said : last?.at ?? at) ?? "" }
     /// A one-to-one chat that listed itself (someone on this Beetle wrote first), not yet kept or
     /// removed. Beetle leaves the field out of every other item.
     var request = false
@@ -158,7 +165,7 @@ struct RailItem: Hashable, Sendable, Identifiable {
         key = j.s("key"); kind = j.so("kind") ?? "carbon"; cid = j.so("cid"); title = j.s("title")
         accountId = j.so("id"); uuid = j.so("uuid"); seed = j.so("seed"); pfp = j.so("pfp"); handle = j.so("handle")
         role = j.so("role"); stage = j.so("stage"); state = j.so("state")
-        last = j.opt("last", Last.init); unread = j.i("unread"); at = j.so("at")
+        last = j.opt("last", Last.init); unread = j.i("unread"); at = j.so("at"); said = j.so("said")
         draftPreview = j.so("draftPreview")?.nilIfBlank
         draftVersion = j.s("draftVersion")
         request = j.b("request")
@@ -636,11 +643,13 @@ struct Features: Hashable, Sendable {
     var removeFromCall = false
     var joinCall = false
     var shareScreen = false
+    /// The calls of a chat, among its messages (CallLog.swift).
+    var callLog = false
 
     init() {}
     init(_ j: JSON) {
         pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers")
-        addToCall = j.b("addToCall"); removeFromCall = j.b("removeFromCall"); joinCall = j.b("joinCall"); shareScreen = j.b("shareScreen")
+        addToCall = j.b("addToCall"); removeFromCall = j.b("removeFromCall"); joinCall = j.b("joinCall"); shareScreen = j.b("shareScreen"); callLog = j.b("callLog")
         dm = j.b("dm"); gifs = j.b("gifs"); transcripts = j.b("transcripts"); people = j.b("people")
         maxBytes = j.io("maxBytes") ?? 25 * 1024 * 1024
     }
