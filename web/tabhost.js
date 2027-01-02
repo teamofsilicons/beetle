@@ -24,7 +24,6 @@ import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
 import * as blocks from './blocks.js';
 import { report } from './report.js';
-import { aiMark, needsMark } from './trust-parts.js';
 import { account, as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
@@ -1142,7 +1141,6 @@ function makeTab(shell, box, target) {
     const kind = m.kind || (/^si:/.test(m.id) ? 'silicon' : 'carbon');
     const out = { id: m.id, name: m.name || m.id, pfp: /^https:\/\//.test(m.pfp || '') ? m.pfp : null, kind, ...(m.uuid ? { uuid: m.uuid } : {}) };
     if (kind === 'silicon') { const look = lookOf({ id: m.id, uuid: m.uuid, seed: m.seed }); out.avatar = look.fallback; out.colors = look.colors; }
-    if (kind === 'silicon') out.ai = needsMark(m.id);
     if (blocks.has(m)) out.blocked = true;
     return out;
   };
@@ -1296,7 +1294,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, shut: shutNow(), ai: needsMark(otherNow()?.id), side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, shut: shutNow(), side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1313,7 +1311,7 @@ function makeTab(shell, box, target) {
         const picked = localStorage.getItem(modelKey) || (shell.me.org ? null : localStorage.getItem(`beetle:model:${handle}`));   // (kept without the account before there were several)
         const look = lookOf(s);
         init = {
-          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared, shut: shutNow(), ai: needsMark(s.id),
+          mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared, shut: shutNow(),
           silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, org: !!s.org, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
           side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
@@ -2428,7 +2426,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
   const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
-  const title = h('h2', {}, s.displayName, s.group ? null : aiMark(s.id));
+  const title = h('h2', {}, s.displayName);
   const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
@@ -3083,7 +3081,6 @@ export function ringIn(c, of = account()) {
   const place = hosts.place(of);
   const from = c.from || {};
   const who = { id: from.id || '', uuid: from.uuid || '', displayName: from.name || from.id || 'Someone', pfp: from.pfp || null };
-  const ai = () => aiMark(who.id, of === account() ? '' : of);
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
   const decline = h('button', { 'data-count': 'call.decline', class: 'btn decline', type: 'button', title: 'Decline', 'aria-label': `Decline the call from ${who.displayName}`, onclick: () => pick(false) }, icon('phone-disconnect', 'fill'));
@@ -3096,7 +3093,7 @@ export function ringIn(c, of = account()) {
   const say = h('span', { class: 'ringing-say', role: 'alert' });
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, ai(), place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
     say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).

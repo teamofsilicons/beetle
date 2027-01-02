@@ -103,20 +103,21 @@ twice: `BEETLE_ASK_FIRST=EEA,GB,CH,IN` is the default.
 
 | Rule | What it asks | What Beetle does |
 | --- | --- | --- |
-| **EU AI Act, article 50**, in force since 2 August 2026, and the Commission’s guidelines of 20 July 2026 | People know that they talk to an AI, at the latest at the first contact. Terms alone aren’t enough. Whoever offers the app under its own name has the duty, outside the EU as well. An agent says that it is an AI, and for whom, wherever it may meet a person | [The mark "AI"](#the-mark-ai), and what every silicon is told |
+| **EU AI Act, article 50**, in force since 2 August 2026, and the Commission’s guidelines of 20 July 2026 | People know that they talk to an AI, at the latest at the first contact. Terms alone aren’t enough. Whoever offers the app under its own name has the duty, outside the EU as well. An agent says that it is an AI, and for whom, wherever it may meet a person | [How a chat begins](#that-it-is-an-ai), and what every silicon is told |
 | **The same, paragraph 2**, for systems from before August 2026 since 2 December 2026 | Who offers a system that makes text, pictures, sound or video marks what it makes so that a machine can tell | Each message of a silicon says in its data that a silicon wrote it. Files keep the marks of the AI company that made them. Whether more is asked of Beetle is a lawyer’s question |
 | **California: SB 243**, Business and Professions Code 22601 and on | For AI companions: say that it is an AI, have and publish a way of dealing with somebody who may hurt themself | The same, the line on self-harm in `SILICON`, and `/rules#ai`. Whether Beetle is such a service is a lawyer’s question |
 
-#### The mark "AI"
+#### That it is an AI
 
-It stands beside a silicon’s name where somebody may not know yet: in the head of a chat with a silicon that somebody else made,
-in calls, in groups, on invitations and at a first message. Not in the list of chats, and not on one’s own silicons: whoever made
-one knows what it is, and the duty falls away where it is obvious. In an organization everybody but its maker sees the mark, its
-owners and admins too.
+A chat with a silicon begins with who it is and what: “Nova is a silicon: an AI with a memory and work of its own. Ask it something, or
+give it something to do. It can make mistakes.” Everybody sees it, whoever made the silicon too, before the first message is written. It
+stays at the start of the chat, over the first message. There is no mark beside its name anywhere (decided on 2 January 2027).
 
-That is enough. The Commission’s guidelines ask for one clear notice before or at the first contact (40), and that an agent says
-what it is and for whom it acts when somebody meets it elsewhere (31). The second is in what every silicon is told: a silicon can
-write an email or call a number, where no app of ours is.
+The page of an invitation says the same before somebody accepts. In a group, in a call and where no app of ours is, the silicon says it
+itself: every silicon is told to say that it is an AI, and for whom it acts, when it writes to or calls somebody for the first time.
+
+The Commission’s guidelines ask for one clear notice before or at the first contact (40), and that an agent says what it is and for whom it
+acts when somebody meets it elsewhere (31). Whether a silicon’s own word is enough in groups and calls is a lawyer’s question.
 
 ### How Google does it
 
@@ -455,8 +456,8 @@ All four: web, Apple, Android, Windows.
 5. **Your data** in Settings: a copy, deleting the account. Two taps from Settings, no more.
 6. **Rules and reports** in Settings: what one reported, what was decided about oneself or the organization one runs, links to the
    four pages, and the contact.
-7. **"AI"** beside a silicon’s name, [where somebody may not know yet](#the-mark-ai): in the head of a chat with a silicon that isn’t
-   one’s own, in calls, in groups, on invitations and at a first message. Not in the list of chats, not on one’s own.
+7. **What a silicon is**, [at the start of a chat with one](#that-it-is-an-ai): its face, its name, its line about itself when it has one, and the
+   sentence. No mark "AI" beside a name.
 8. **The cards** for a coming change and the reminder.
 9. The phones ask their system for the age signal once, before the birth date step, and use it when they get one.
 

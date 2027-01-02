@@ -29,7 +29,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `foot.js`, `foot-say.js` | The foot of the list, two buttons: you (a menu), and your Home (what is left of your AI accounts) |
 | `accounts-here.js`, `whose.js` | The accounts in that menu, switching between them, and the account every request names |
 | `start.js`, `org-*.js`, `orgs.css` | Another account, making or joining an organization, and its pages: people, activity, who may use a silicon. See [docs/organizations.md](../docs/organizations.md) |
-| `trust*.js`, `report.js`, `blocks.js`, `my-data.js`, `trust.css` | When somebody was born, the terms, an account that is stopped, reporting, blocking, one's own data, and the mark "AI". See [docs/trust.md](../docs/trust.md) |
+| `trust*.js`, `report.js`, `blocks.js`, `my-data.js`, `trust.css` | When somebody was born, the terms, an account that is stopped, reporting, blocking and one's own data. See [docs/trust.md](../docs/trust.md) |
 | `ask-notify.js`, `notify.js` | Beetle's own question before the browser asks about notifications, and the notifications |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `counted.js` | What is counted beside the buttons (`data-count`): what a finished request did, and choices changed. Names from `server/measure-names.json` only |

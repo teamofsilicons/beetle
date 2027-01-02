@@ -1,4 +1,4 @@
-// The steps before Beetle opens, an account that is stopped, reporting, blocking, one's own data and the mark "AI", in a real
+// The steps before Beetle opens, an account that is stopped, reporting, blocking, one's own data and what a silicon is, in a real
 // window (left out where there is no browser).   node --test test/trust-web.test.js
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -81,16 +81,12 @@ test('turned away with things here: the day, a copy, and the same page on coming
   } finally { await put('c:theo.acme', 'ok'); await win.close(); }
 });
 
-test('a silicon that isn’t one’s own has the mark; reported, blocked and let in again', T, async () => {
+test('a silicon that isn’t one’s own can be reported, blocked and let in again', T, async () => {
   await world.ok('c:dev', 'POST', '/api/silicons/nova/share', { action: 'invite', carbon: 'c:sam' });
-  const own = await open('c:dev', '/#/s/nova');
   const win = await open('c:sam', '/#/s/nova');
   const inChat = { frame: '#app' };
   try {
-    await own.until(() => document.querySelector('.bt-who'), inChat);
-    assert.equal(await own.inFrame('#app', () => !!document.querySelector('.bt-who .bt-ai')), false);
-    await win.until(() => document.querySelector('.bt-who .bt-ai'), inChat);
-    await win.inFrame('#app', () => document.querySelector('.bt-more').click());
+    await win.until(() => { const b = document.querySelector('.bt-more'); b?.click(); return !!b; }, inChat);
     await win.until(() => { const b = [...document.querySelectorAll('.bt-menu button')].find((n) => n.textContent.includes('About Nova')); b?.click(); return !!b; }, inChat);
     await press(win, 'Report', '.person');
     // "Something else" has a line of its own, and is sent only with words.
@@ -120,16 +116,21 @@ test('a silicon that isn’t one’s own has the mark; reported, blocked and let
     await shows(win, '.hub', 'You haven’t blocked anybody.');
     await win.run(() => { location.hash = '#/settings/rules'; });
     await shows(win, '[data-report]', 'Scam or spam: Nova');
-    assert.deepEqual([...own.said, ...win.said], []);
-  } finally { await own.close(); await win.close(); }
+    assert.deepEqual(win.said, []);
+  } finally { await win.close(); }
 });
 
-test('in an organization everybody but its maker sees the mark on a silicon, its owners too', T, async () => {
+test('a chat with a silicon begins with what it is, for whoever made it too, and nothing else is marked', T, async () => {
   const inChat = { frame: '#app' };
-  const wins = await Promise.all(['c:ana.acme', 'c:dev.acme', 'c:bochen.acme'].map((who) => open(who, '/#/s/atlas.acme')));
+  const begins = (win, name) => win.until((n) => { const all = [...document.querySelectorAll('.bt-thread > *')]; return all[0]?.matches('.bt-empty') && all[0].innerText.includes(`${n} is a silicon: an AI`) && { alone: all[0].matches('.alone'), more: all.length > 1 }; }, name, { ...inChat });
+  const wins = await Promise.all([['c:ana.acme', 's/atlas.acme'], ['c:dev.acme', 's/atlas.acme'], ['c:dev', 's/scout']].map(([who, to]) => open(who, `/#/${to}`)));
   try {
-    const seen = await Promise.all(wins.map(async (win) => { await win.until(() => document.querySelector('.bt-who')?.innerText.includes('Atlas'), inChat); return win.inFrame('#app', () => !!document.querySelector('.bt-who .bt-ai')); }));
-    assert.deepEqual(seen, [false, true, true]);
+    const seen = await Promise.all([begins(wins[0], 'Atlas'), begins(wins[1], 'Atlas'), begins(wins[2], 'Scout')]);
+    for (const x of seen) assert.equal(x.alone, !x.more);
+    // It stays over the first message.
+    await wins[1].inFrame('#app', () => { const i = document.querySelector('.bt-input textarea'); i.value = 'Hello'; i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.bt-send').click(); });
+    await wins[1].until(() => document.querySelector('.bt-msg.user') && document.querySelector('.bt-thread > .bt-empty:first-child:not(.alone)'), inChat);
+    for (const win of wins) assert.equal(await win.inFrame('#app', () => [...document.querySelectorAll('.bt-who *, .bt-from *')].some((n) => n.textContent.trim() === 'AI')), false);
   } finally { await Promise.all(wins.map((win) => win.close())); }
 });
 

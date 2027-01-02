@@ -4,7 +4,7 @@ import { api, avatar, h, modal, oops, toast } from './ui.js';
 import * as whose from './whose.js';
 import { card, note } from './hub-parts.js';
 import { failed } from './org-parts.js';
-import { aiMark, filled } from './trust-parts.js';
+import { filled } from './trust-parts.js';
 
 const enc = encodeURIComponent;
 const heard = new Set();
@@ -58,7 +58,7 @@ export function blockedPage(ctx, box, t) {
   const draw = () => {
     if (!t.still()) return;
     box.replaceChildren(items.length ? card(items.map((x) => h('div', { class: 'hub-row', 'data-setting': x.id }, avatar({ id: x.id, uuid: x.uuid, displayName: x.name, pfp: x.pfp }),
-      h('span', { class: 'hub-words' }, h('b', { dir: 'auto' }, x.name, aiMark(x.id)), h('small', {}, x.id)),
+      h('span', { class: 'hub-words' }, h('b', { dir: 'auto' }, x.name), h('small', {}, x.id)),
       h('button', { class: 'btn sm', type: 'button', 'data-key': x.id, 'aria-label': `${words.unblock.button} ${x.name}`, onclick: () => unblock(x) }, words.unblock.button)))) : note(words?.none || ''));
   };
   if (known) draw();

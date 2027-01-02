@@ -828,13 +828,12 @@
       : [s.description, s.handle ? `@${s.handle}` : s.id].filter(Boolean).join('\n') || null;
     refs.status = chatMode ? null : el('span', { class: 'bt-status', 'data-part': 'status' }, el('span', { class: 'bt-dot' }), el('span', { class: 'bt-status-text' }));
     refs.name = el('span', { class: 'bt-name' }, name);
-    const mark = init.ai ? el('span', { class: 'bt-ai' }, 'AI') : null;              // a silicon that isn't their own
     refs.id = el(info || settings ? 'button' : 'div', { class: 'bt-id', title: tip, ...(info || settings ? {
       type: 'button', 'aria-label': settings ? `Settings for ${name}` : `About ${name}`,
       onclick: () => (settings ? beetle.openSettings() : ask('chatInfo')).catch((e) => toast(e.message)),
     } : {}) },
       picture('bt-avatar', { 'data-part': 'avatar', 'aria-hidden': 'true' }),
-      el('span', { class: 'bt-who' }, mark ? el('span', { class: 'bt-named' }, refs.name, mark) : refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
+      el('span', { class: 'bt-who' }, refs.name, refs.status ? el('span', { class: 'bt-sub' }, refs.status) : null));
     // On a narrow screen the chat fills the window: a way back to the list sits before the name.
     refs.back = el('button', { class: 'bt-back', type: 'button', title: 'Chats', 'aria-label': 'Back to chats', hidden: !init.back, onclick: () => ask('back').catch(() => {}) }, ic('caret-left'));
     const header = el('header', { class: 'bt-header', 'data-part': 'header' },
@@ -3282,7 +3281,7 @@
       // A silicon whose own colours Beetle handed over is tinted with them, like in its own chat.
       const own = si ? ownColor(e.from) : null;
       if (own) { row.classList.add('av'); row.style.setProperty('--si', own); }
-      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e), si && memberOf(e.from?.id)?.ai !== false ? el('span', { class: 'bt-ai' }, 'AI') : null));
+      if (group) row.append(el('div', { class: 'bt-from' }, whoName(e)));
     }
     if (e.pending) row.dataset.pending = e.pending;
     const stack = el('div', { class: 'bt-stack' });
@@ -3332,7 +3331,7 @@
   }
   function messageNode(e, work, group) {
     const own = e.role === 'other' && bySilicon(e) ? ownColor(e.from) || '' : '';
-    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}|${group && memberOf(e.from?.id)?.ai === false ? 1 : 0}`;
+    const key = `${sigOf(e)}|${work ? `${work.id}:${work.steps?.length}:${work.ms}` : ''}|${group ? 1 : 0}|${own}`;
     const had = drawn.get(e.id);
     if (had && had.key === key) return had.node;
     const node = buildMessage(e, work, group);
@@ -3388,12 +3387,21 @@
     drawn.set(e.id, { key: e.text, node });
     return node;
   }
-  // Nothing said yet: who it is, and the composer.
-  function emptyNode() {
+  // Where a chat begins: who it is. With a silicon also what that is, for everybody who starts talking to one (docs/trust.md,
+  // "That it is an AI"); it stays over the first message.
+  const aSilicon = () => (chatMode ? !isGroup() && state.members.some((m) => m.kind === 'silicon' && m.id !== state.me.id) : true);
+  function startNode(alone) {
     if (!refs.empty) {
-      refs.emptyName = el('h2', {}, nameOf());
-      refs.empty = el('div', { class: 'bt-empty' }, picture('bt-empty-art', { 'aria-hidden': 'true' }), refs.emptyName);
+      refs.emptyName = el('h2', {});
+      refs.emptyIs = el('p', { class: 'bt-empty-is' });
+      const about = !chatMode && state.silicon.description;
+      refs.empty = el('div', { class: 'bt-empty' }, picture('bt-empty-art', { 'aria-hidden': 'true' }), refs.emptyName, about ? el('p', {}, about) : null, refs.emptyIs);
     }
+    const name = nameOf();
+    refs.empty.classList.toggle('alone', alone);
+    refs.emptyName.textContent = name;
+    refs.emptyIs.hidden = !aSilicon();
+    refs.emptyIs.textContent = `${name} is a silicon: an AI with a memory and work of its own. Ask it something, or give it something to do. It can make mistakes.`;
     return refs.empty;
   }
 
@@ -3543,7 +3551,7 @@
       const typing = typingRow();
       if (typing) kids.push(typing);
       if (state.older) kids.unshift(olderRow());          // more of the chat before this: its place at the top
-      else if (!kids.length) kids.push(emptyNode());
+      else if (!kids.length || aSilicon()) kids.unshift(startNode(!kids.length));
     }
     reconcile(refs.thread, kids);
     repin();
@@ -4549,7 +4557,6 @@
             refs.name.textContent = ev.title;
             refs.input.placeholder = `Message ${ev.title}`;
             refs.input.setAttribute('aria-label', `Message ${ev.title}`);
-            if (refs.emptyName) refs.emptyName.textContent = ev.title;
             if (state.request) renderRequest();
           }
         }

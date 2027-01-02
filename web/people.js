@@ -4,7 +4,7 @@ import { api, h, icon, avatar, modal, toast, spinner } from './ui.js';
 import { onSwitch } from './whose.js';
 import * as blocks from './blocks.js';
 import { report } from './report.js';
-import { aiMark, isOwn } from './trust-parts.js';
+import { isOwn } from './trust-parts.js';
 
 const enc = encodeURIComponent;
 const gone = (node) => !node.isConnected || !!node.closest('.modal-back.closing');
@@ -115,7 +115,7 @@ export function personDialog(me, id, { changed = () => {} } = {}) {
           }
         };
         talk.addEventListener('click', start);
-        area.replaceChildren(face(p, 'xl'), h('b', { class: 'person-name', dir: 'auto' }, self ? `${p.name} (you)` : p.name, aiMark(p.id)),
+        area.replaceChildren(face(p, 'xl'), h('b', { class: 'person-name', dir: 'auto' }, self ? `${p.name} (you)` : p.name),
           h('button', { class: 'person-id mono', type: 'button', title: 'Copy the id', onclick: copyId }, p.id),
           self ? null : h('div', { class: 'person-acts' }, talk, p.mine ? null : contactLine(p, { changed })),
           self || isOwn(p.id) ? null : aboutActs(p, () => close()));

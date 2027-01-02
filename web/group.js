@@ -9,7 +9,6 @@ import { api, h, icon, avatar, groupAvatar, menu, toast, oops, modal, confirmBox
 import { newAvatarSeed } from './create.js';
 import { onSwitch } from './whose.js';
 import { report, reportLink } from './report.js';
-import { aiMark } from './trust-parts.js';
 import { picker, busy, isBusy, copy, face, saying } from './social.js';
 
 const enc = encodeURIComponent;
@@ -202,7 +201,7 @@ export async function groupPage(does, main, cid) {
     const any = items.some((x) => x && x !== 'sep');
     dots.addEventListener('click', () => menu(dots, items));
     return h('div', { class: 'item group-person', 'data-key': m.id, oncontextmenu: any ? (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items); } : null }, pic,
-      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : aiMark(m.id)),
+      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : null),
         now?.doing ? h('p', { class: 'group-doing' }, now.doing) : invited && m.by?.name ? h('p', {}, `Invited by ${m.by.name}`) : m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
       h('div', { class: 'item-actions' }, m.owner ? h('span', { class: 'badge info' }, 'Owner') : null, invited ? h('span', { class: 'badge warn', title: 'They join when they accept.' }, 'Invited') : null, any ? dots : null));
   }

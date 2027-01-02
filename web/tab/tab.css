@@ -298,8 +298,11 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-divider { display: flex; align-items: center; gap: 10px; padding: 18px 16px 4px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
 .bt-divider::before, .bt-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-/* Nothing said yet: who it is, and the composer. */
-.bt-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14vh 16px 24px; text-align: center; }
+/* Where a chat begins: who it is. Alone while nothing is said yet. */
+.bt-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 16px 24px; text-align: center; }
+.bt-empty.alone { padding-top: 14vh; }
+.bt-empty p { max-width: 38ch; margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.bt-empty p:not(.bt-empty-is) { color: var(--text); }
 .bt-empty-art { width: 72px; height: 72px; font-size: 26px; }
 .bt-empty-art .ph-fill { font-size: 32px; }
 .bt-empty h2 { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; color: var(--text); }
@@ -979,11 +982,7 @@ div.bt-file { cursor: default; }
 /* Muted: a quiet bell in the header; a press unmutes. */
 .bt-btn.bt-mute { color: var(--faint); }
 
-/* ---------- a silicon that isn't one's own, and whom one blocked ---------- */
-.bt-ai { display: inline-block; flex: none; margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 5px; font-size: 11px; font-weight: 550; line-height: 1.45; letter-spacing: .02em; opacity: .72; }
-.bt-named { display: flex; align-items: center; min-width: 0; }
-.bt-named .bt-name { min-width: 0; }
-.bt-from .bt-ai { font-size: 10px; margin-left: 5px; }
+/* ---------- whom one blocked ---------- */
 .bt-fold { display: flex; align-items: center; align-self: flex-start; gap: 8px; min-height: 36px; margin: 6px 14px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: none; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
 .bt-fold:active { background: var(--panel-2); }
 .bt-blocked-bar { display: flex; width: 100%; text-align: left; align-items: center; flex-wrap: wrap; gap: 8px; max-width: calc(var(--max) - 20px); margin: 0 auto 12px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel-2); font-size: 14px; }
