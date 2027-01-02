@@ -54,6 +54,7 @@ import com.teamofsilicons.beetle.home.tightest
 import com.teamofsilicons.beetle.home.usageWords
 import com.teamofsilicons.beetle.open.Apps
 import com.teamofsilicons.beetle.org.ChooseScreen
+import com.teamofsilicons.beetle.org.Orgs
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Card
 import com.teamofsilicons.beetle.ui.Empty
@@ -90,8 +91,10 @@ fun SettingsScreen(nav: Nav, beside: Boolean = false) {
     val me by Beetle.repo.me.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        if (me?.member == true) launch { Beetle.repo.loadHome() }
+        if (me?.seesHome == true) launch { Beetle.repo.loadHome() }
         launch { Beetle.repo.loadSilicons() }
+        // Whoever is offered ownership finds the page for it here.
+        if (me?.org != null) launch { Orgs.book.owners.read() }
         launch { Beetle.computers.load() }
         launch { Apps.read() }
     }
@@ -146,9 +149,9 @@ private fun Sections(nav: Nav, beside: Boolean, open: (SettingsPart) -> Unit) {
     Spacer(Modifier.height(14.dp))
     me?.account?.let { a -> Card { ListRow(a.name, detail = a.id, leading = { Avatar(a.asWho(), size = 44.dp) }, chevron = true, divider = false) { open(SettingsPart.Account) } } }
     SignInAgain(Modifier.padding(top = 10.dp))
-    if (me?.member == true) WhatIsLeft { open(SettingsPart.Home) }
-    SettingsPart.GROUPS.forEach { (title, parts) ->
-        if (title != null) SectionLabel(title) else Spacer(Modifier.height(20.dp))
+    if (me?.seesHome == true && me?.can?.usage == true) WhatIsLeft { open(SettingsPart.Home) }
+    SettingsPart.groups(me, Orgs.offered).forEach { (title, parts) ->
+        if (title == null) Spacer(Modifier.height(20.dp)) else SectionLabel(title)
         Card {
             parts.forEach { p ->
                 val on = p == now

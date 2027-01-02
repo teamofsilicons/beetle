@@ -562,6 +562,10 @@ private fun Account(root: RootModel, m: Pages) {
                         Screen.OrgWelcome -> OrgWelcomeScreen(nav)
                         is Screen.Invited -> InvitedScreen(screen.id, nav)
                         is Screen.JoinOrg -> JoinOrgScreen(screen.token, nav)
+                        is Screen.WhoUses -> com.teamofsilicons.beetle.org.WhoUsesScreen(screen.handle, nav)
+                        is Screen.OrgMember -> com.teamofsilicons.beetle.org.MemberScreen(screen.uuid, nav)
+                        is Screen.OrgTeam -> com.teamofsilicons.beetle.org.TeamScreen(screen.id, nav)
+                        is Screen.OrgSeen -> com.teamofsilicons.beetle.org.SeenScreen(screen.uuid, nav)
                     }
                 }
             }
@@ -573,6 +577,7 @@ private fun Account(root: RootModel, m: Pages) {
     com.teamofsilicons.beetle.call.OfferPrompt()
     com.teamofsilicons.beetle.ui.GroupJoinSheet(nav)
     com.teamofsilicons.beetle.ui.SiliconAsksHost(m.nav)
+    com.teamofsilicons.beetle.org.TakenSheet()
     if (me?.org != null && nav.top !is com.teamofsilicons.beetle.ui.Begins) InNote(m.joined, nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

@@ -40,6 +40,15 @@ import com.teamofsilicons.beetle.ui.Shapes
 private class Wish { var name by mutableStateOf(""); var about by mutableStateOf(""); val seed = Creature.newSeed() }
 private object Wishing { var now by ownState { Wish() } }
 
+/** It was asked for, and now it is with the organization's owners and admins. */
+@Composable
+fun AskedFor(name: String, onBack: () -> Unit) {
+    val org = Beetle.repo.me.collectAsState().value?.org ?: return
+    BeginPage("You asked for $name", onBack, face = orgWho(org.orgId, org.name, org.logo), foot = { Button("Back to chats", onBack, Modifier.fillMaxWidth(), big = true) }) {
+        Lead("We’ve asked ${org.title}’s owners and admins. You’ll hear here, and when it’s made it’s in your list.")
+    }
+}
+
 @Composable
 fun AskSiliconScreen(nav: Nav) {
     val org = Beetle.repo.me.collectAsState().value?.org ?: return
@@ -48,12 +57,7 @@ fun AskSiliconScreen(nav: Nav) {
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<ApiError?>(null) }
     var asked by remember { mutableStateOf<String?>(null) }
-    asked?.let { name ->
-        BeginPage("You asked for $name", { nav.back() }, face = orgWho(org.orgId, org.name, org.logo), foot = { Button("Back to chats", { nav.back() }, Modifier.fillMaxWidth(), big = true) }) {
-            Lead("We’ve asked ${org.title}’s owners and admins. You’ll hear here, and when it’s made it’s in your list.")
-        }
-        return
-    }
+    asked?.let { name -> AskedFor(name) { nav.back() }; return }
     fun send() {
         busy = true
         problem = null

@@ -288,8 +288,8 @@ private fun Line(m: InviteModel, l: InviteLine, alone: Boolean) {
 
 /** Something chosen from a few: what it is now, and the sheet with the others. */
 @Composable
-private fun Picked(now: String, what: String, run: () -> Unit) = Row(
-    Modifier.clip(Shapes.control).background(Ui.muted).clickable(role = Role.Button, onClickLabel = "Change the ${what.lowercase()}", onClick = run).heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+internal fun Picked(now: String, what: String, run: () -> Unit) = Row(
+    Modifier.clip(Shapes.control).background(Ui.muted).clickable(enabled = !LocalAway.current, role = Role.Button, onClickLabel = "Change the ${what.lowercase()}", onClick = run).heightIn(min = 40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Text(now, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
     PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted, modifier = Modifier.padding(start = 8.dp))

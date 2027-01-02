@@ -34,12 +34,12 @@ import com.teamofsilicons.beetle.Beetle
 
 /** One line about what was just done, with a way to take it back: a toast can't carry a button. */
 object Told {
-    class Note(val text: String, val action: String?, val run: () -> Unit)
+    class Note(val text: String, val action: String?, val secs: Int, val run: () -> Unit)
     var now by mutableStateOf<Note?>(null)
         private set
 
     /** What its button does is done for the account it was said in. */
-    fun say(text: String, action: String? = null, run: () -> Unit = {}) { val seat = Beetle.seat; now = Note(text, action) { seat.inside(run) } }
+    fun say(text: String, action: String? = null, secs: Int = if (action != null) 8 else 4, run: () -> Unit = {}) { val seat = Beetle.seat; now = Note(text, action, secs) { seat.inside(run) } }
     fun clear() { now = null }
 }
 
@@ -49,7 +49,7 @@ fun ToldBar(modifier: Modifier = Modifier) {
     val note = Told.now
     var shown by remember { mutableStateOf(note) }
     if (note != null) shown = note
-    LaunchedEffect(note) { if (note != null) { delay(if (note.action != null) 8_000 else 4_000); if (Told.now === note) Told.clear() } }
+    LaunchedEffect(note) { if (note != null) { delay(note.secs * 1000L); if (Told.now === note) Told.clear() } }
     AnimatedVisibility(note != null, modifier, enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
         val n = shown ?: return@AnimatedVisibility
         Row(

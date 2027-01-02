@@ -46,6 +46,19 @@ import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.asWho
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.open.Apps
+import com.teamofsilicons.beetle.org.ActivityPart
+import com.teamofsilicons.beetle.org.GuestsPart
+import com.teamofsilicons.beetle.org.InvitesPart
+import com.teamofsilicons.beetle.org.LeavePart
+import com.teamofsilicons.beetle.org.MembersPart
+import com.teamofsilicons.beetle.org.OrgRightsPart
+import com.teamofsilicons.beetle.org.OrgSiliconsPart
+import com.teamofsilicons.beetle.org.OverviewPart
+import com.teamofsilicons.beetle.org.OwnersPart
+import com.teamofsilicons.beetle.org.ProfilePart
+import com.teamofsilicons.beetle.org.SecurityPart
+import com.teamofsilicons.beetle.org.SeenOfMe
+import com.teamofsilicons.beetle.org.TeamsPart
 import com.teamofsilicons.beetle.ui.AskSheet
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Badge
@@ -85,6 +98,19 @@ internal fun SectionBody(part: SettingsPart, nav: Nav) {
         SettingsPart.Widgets -> EverywhereSection(Everywhere.Widgets)
         SettingsPart.Account -> AccountPart()
         SettingsPart.Updates -> UpdatesPart()
+        SettingsPart.Org -> OverviewPart(nav)
+        SettingsPart.OrgProfile -> ProfilePart()
+        SettingsPart.OrgMembers -> MembersPart(nav)
+        SettingsPart.OrgTeams -> TeamsPart(nav)
+        SettingsPart.OrgInvites -> InvitesPart()
+        SettingsPart.OrgSilicons -> OrgSiliconsPart(nav)
+        SettingsPart.OrgHome -> OrgRightsPart(nav)
+        SettingsPart.OrgGuests -> GuestsPart()
+        SettingsPart.OrgActivity -> ActivityPart(nav)
+        SettingsPart.OrgSecurity -> SecurityPart(nav)
+        SettingsPart.OrgOwners -> OwnersPart(nav)
+        SettingsPart.OrgLeave -> LeavePart(nav)
+        SettingsPart.Privacy -> SeenOfMe()
         else -> HelpPart()
     }
 }

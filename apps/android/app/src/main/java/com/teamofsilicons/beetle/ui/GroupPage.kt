@@ -230,10 +230,10 @@ fun GroupScreen(key: String, nav: Nav) {
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Button("Copy", { scope.launch { g.copyLink(context) } }, look = Look.Accent, icon = Ph.Copy)
-                                More("More about the link") { close ->
-                                    Choice("Share…") { close(); runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, l), null)) } }
-                                    Choice("Make a new link") { close(); asking = Ask("Make a new link?", "The old one stops working.", "Make a new link", danger = false) { g.newLink() } }
-                                    Choice("Turn off", danger = true) { close(); scope.launch { g.noLink() } }
+                                MoreMenu("More about the link") { close ->
+                                    MoreItem("Share…") { close(); runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, l), null)) } }
+                                    MoreItem("Make a new link") { close(); asking = Ask("Make a new link?", "The old one stops working.", "Make a new link", danger = false) { g.newLink() } }
+                                    MoreItem("Turn off", danger = true) { close(); scope.launch { g.noLink() } }
                                 }
                             }
                             Line()
@@ -374,7 +374,7 @@ private fun Act(icon: String, words: String, modifier: Modifier, run: () -> Unit
 
 /** Three dots, and what they open. */
 @Composable
-private fun More(label: String, choices: @Composable (close: () -> Unit) -> Unit) {
+internal fun MoreMenu(label: String, choices: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(Ph.DotsThree, { open = true }, tint = Ui.textMuted, label = label)
@@ -383,7 +383,7 @@ private fun More(label: String, choices: @Composable (close: () -> Unit) -> Unit
 }
 
 @Composable
-private fun Choice(words: String, danger: Boolean = false, on: Boolean = false, run: () -> Unit) =
+internal fun MoreItem(words: String, danger: Boolean = false, on: Boolean = false, run: () -> Unit) =
     DropdownMenuItem({ Text(words, style = Type.body.copy(color = if (danger) Ui.danger else Ui.ink)) }, run, trailingIcon = if (on) ({ PhIcon(Ph.Check, size = 18.dp, tint = Ui.accent) }) else null)
 
 /** Everyone, or its owners. */
@@ -397,8 +397,8 @@ private fun WhoMay(owners: Boolean, label: String, onPick: (Boolean) -> Unit) {
             PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted)
         }
         Menu(open, { open = false }) {
-            Choice("Everyone", on = !owners) { open = false; if (owners) onPick(false) }
-            Choice("Owners", on = owners) { open = false; if (!owners) onPick(true) }
+            MoreItem("Everyone", on = !owners) { open = false; if (owners) onPick(false) }
+            MoreItem("Owners", on = owners) { open = false; if (!owners) onPick(true) }
         }
     }
 }
@@ -451,12 +451,12 @@ private fun Person(g: GroupModel, info: ChatInfo, w: Who, onAbout: (Who) -> Unit
         }
         if (w.owner) { Spacer(Modifier.width(8.dp)); Badge("Owner", Ui.blue) }
         if (g.busy == w.id) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Dots(dot = 4.dp) }
-        else if (!w.me || (info.mayManage && w.owner && info.owners > 1)) More("More about ${w.label}") { close ->
-            if (!w.me) Choice(if (w.isSilicon) "About this silicon" else "About this person") { close(); onAbout(w) }
+        else if (!w.me || (info.mayManage && w.owner && info.owners > 1)) MoreMenu("More about ${w.label}") { close ->
+            if (!w.me) MoreItem(if (w.isSilicon) "About this silicon" else "About this person") { close(); onAbout(w) }
             if (info.mayManage && !w.deleted) {
-                if (!w.owner) Choice("Make an owner") { close(); onOwner(true) } else if (info.owners > 1) Choice("No longer an owner") { close(); onOwner(false) }
+                if (!w.owner) MoreItem("Make an owner") { close(); onOwner(true) } else if (info.owners > 1) MoreItem("No longer an owner") { close(); onOwner(false) }
             }
-            if (info.mayTakeOut && !w.me) Choice("Take out of the group", danger = true) { close(); onAsk(Ask("Take ${w.label} out?", "${w.label} won’t see this group any more. What they sent stays.", "Take out") { g.takeOut(w) }) }
+            if (info.mayTakeOut && !w.me) MoreItem("Take out of the group", danger = true) { close(); onAsk(Ask("Take ${w.label} out?", "${w.label} won’t see this group any more. What they sent stays.", "Take out") { g.takeOut(w) }) }
         } else Spacer(Modifier.width(10.dp))
     }
 }
@@ -471,8 +471,8 @@ private fun Guest(g: GroupModel, info: ChatInfo, guest: GroupGuest, onAsk: (Ask)
         Spacer(Modifier.width(8.dp))
         Badge("Invited", Ui.amber)
         if (g.busy == w.id) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Dots(dot = 4.dp) }
-        else if (info.mayInvite || info.mayTakeOut) More("More about ${w.label}") { close ->
-            Choice("Withdraw invitation", danger = true) { close(); onAsk(Ask("Withdraw ${w.label}’s invitation?", null, "Withdraw") { g.takeOut(w) }) }
+        else if (info.mayInvite || info.mayTakeOut) MoreMenu("More about ${w.label}") { close ->
+            MoreItem("Withdraw invitation", danger = true) { close(); onAsk(Ask("Withdraw ${w.label}’s invitation?", null, "Withdraw") { g.takeOut(w) }) }
         } else Spacer(Modifier.width(10.dp))
     }
 }

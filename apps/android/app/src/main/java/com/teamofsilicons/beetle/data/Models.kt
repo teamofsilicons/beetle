@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.org.Can
+import com.teamofsilicons.beetle.org.Chosen
 import com.teamofsilicons.beetle.org.Named
 import com.teamofsilicons.beetle.org.Org
 import com.teamofsilicons.beetle.org.OrgShort
@@ -368,6 +369,8 @@ data class SiliconSpec(
     val pending: Boolean = false,
     /** Whose it is when it isn't a person's: an organization's, who made it there, and in whose name. */
     val org: OrgShort? = null, val maker: Named? = null, @SerialName("as") val inName: Named? = null,
+    /** In an organization: who can use it, and how many from outside talk to it. */
+    val use: Chosen? = null, @SerialName("guests_count") val guestsCount: Int? = null,
     /** Why they can use it ("everyone", "team:…", "person"), and what they may do with it. An individual's says neither. */
     val why: String? = null, val can: SiliconCan? = null,
     /** Who it is for, in words: for who looks after it. */

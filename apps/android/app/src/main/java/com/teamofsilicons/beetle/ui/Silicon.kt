@@ -83,6 +83,7 @@ import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.open.saveToDownloads
+import com.teamofsilicons.beetle.org.Confirm
 import com.teamofsilicons.beetle.ui.chat.Links
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -140,6 +141,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
     var applying by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var logs by remember { mutableStateOf(false) }
     var issues by remember { mutableStateOf<List<String>?>(null) }
 
     fun act(action: String) {
@@ -202,7 +204,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
         ListRow("Prompts and DNA", detail = "What each mind is told", icon = Ph.FileText, chevron = true) { nav.go(Screen.Prompts(handle)) }
         ListRow("Apps", detail = (spec.coreApps + spec.apps).distinct().size.takeIf { it > 0 }?.let { "$it on" }, icon = Ph.SquaresFour, chevron = true) { nav.go(Screen.SiliconApps(handle)) }
         ListRow("Info and files", detail = "What it is made of", icon = Ph.Info, chevron = true) { nav.go(Screen.Facts(handle)) }
-        ListRow("Logs", detail = "What its runner wrote down", icon = Ph.TerminalWindow, chevron = true, divider = false) { nav.go(Screen.Logs(handle)) }
+        ListRow("Logs", detail = "What its runner wrote down", icon = Ph.TerminalWindow, chevron = true, divider = false) { if (spec.org != null) logs = true else nav.go(Screen.Logs(handle)) }
     }
 
     Spacer(Modifier.height(22.dp))
@@ -219,6 +221,8 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
             } catch (e: ApiError) { took(was); say(context, e) }
         }
     }
+    // What colleagues wrote to it can be in there, so opening it is noted, and said before.
+    if (logs) Confirm("Open ${spec.name}’s log?", "What people wrote to ${spec.name} can be in here. That you opened it is noted in ${spec.org?.title}’s activity.", "Open the log", { logs = false }, no = "Go back") { logs = false; nav.go(Screen.Logs(handle)) }
     if (removing) RemoveSheet(spec, { removing = false }) {
         removing = false
         while (nav.back()) { /* to the list: the chat is gone with it */ }

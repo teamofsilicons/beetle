@@ -28,6 +28,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import com.teamofsilicons.beetle.org.Orgs
+import com.teamofsilicons.beetle.org.Taken
 
 /**
  * Everything the app shows that is not one chat: who is signed in, their list of chats, what waits
@@ -286,13 +288,15 @@ class Repo(
             }
             // Which of their devices sounds now: this one, or one they are using instead.
             // What they may do, or the organization, is another: pages show and hide by it.
-            "me" -> scope.launch { load() }
+            "me" -> { scope.launch { load() }; Orgs.changed("me") }
+            // Something of the organization is another: a page that shows it reads it again.
+            "org" -> ev.str("change")?.let { Orgs.changed(it) }
             "accounts", "notify" -> com.teamofsilicons.beetle.Beetle.accounts.read()
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }
             // A silicon asked for a new silicon, or one of those was answered.
-            "silicon-requests" -> SiliconAsks.load()
+            "silicon-requests" -> { SiliconAsks.load(); Orgs.changed("requests") }
             // Something changed in what silicons do on the carbon's computers.
             "computer" -> com.teamofsilicons.beetle.Beetle.computers.changed()
             "rail" -> ev.obj("item")?.let { runCatching { it.decode<RailItem>() }.getOrNull() }?.let { next ->
@@ -302,6 +306,9 @@ class Repo(
                 if (!ev.bool("stale")) com.teamofsilicons.beetle.Beetle.notifier.readElsewhere(next)
             }
             "rail.gone" -> ev.str("key")?.let { k ->
+                val org = me.value?.org
+                val name = item(k)?.title
+                if (org != null && name != null && k == onScreenKey && k.startsWith("s:")) scope.launch { Taken.look(k, name, org.title, api) }
                 list { s -> s.copy(items = s.items.without(k)) }
                 com.teamofsilicons.beetle.Beetle.notifier.clearChat(k)
             }

@@ -320,6 +320,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
         open = sheets::open, about = { nav.settings(SettingsPart.Account) }, add = { nav.go(Screen.AddAccount) }, settings = { nav.go(Screen.Settings) },
         signOut = sheets.out::ask, signOutAll = sheets.out::askAll.takeIf { rows.count { it.state == "ok" } > 1 },
         invited = invited?.let { (words, to) -> words to { nav.go(to) } },
+        orgSettings = { nav.settings(SettingsPart.Org) }.takeIf { me?.org != null },
         mute = sheets::mute.takeIf { apart && rows.firstOrNull()?.muted == false }, unmute = sheets::unmute.takeIf { apart && rows.firstOrNull()?.muted == true },
     )
 

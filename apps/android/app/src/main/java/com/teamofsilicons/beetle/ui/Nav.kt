@@ -35,6 +35,11 @@ sealed interface Screen {
     data class SiliconApps(val handle: String) : Screen
     data class Facts(val handle: String) : Screen
     data class Logs(val handle: String) : Screen
+    /** In an organization: who can use a silicon; somebody in it; one of its teams; when somebody was here and how much. */
+    data class WhoUses(val handle: String) : Screen
+    data class OrgMember(val uuid: String) : Screen
+    data class OrgTeam(val id: String) : Screen
+    data class OrgSeen(val uuid: String) : Screen
     /** What another app shared, waiting for the chat it goes to. */
     data object ShareTo : Screen
 
