@@ -41,8 +41,8 @@
 // item of the list it belongs to.
 //
 // Several accounts on one device have one stream (`beside=1`): that of the account in use says all of this, and carries
-// what the others notify of (OTHERS), each with `for`, the account it belongs to. A `message` and a `call.log` of theirs also say
-// which chat it is (`chat`), as the page doesn't have their lists.
+// what the others notify of (OTHERS), each with `for`, the account it belongs to. A `message` of theirs also says which chat it is
+// (`chat`), as the page doesn't have their lists. Nothing comes from somebody they blocked there.
 //
 // A phone that Beetle can push to has a stream of its own here that is never closed (keep): what
 // comes for the carbon while no page of theirs is open still reaches it (phone.js).
@@ -93,6 +93,7 @@ function hand(stream, event) {
 const send = (stream, event, besides) => {
   if (stream.sink) { hand(stream, event); return; }
   if (!stream.main) { write(stream, `data: ${JSON.stringify(event)}\n\n`); return; }
+  if (guard.quiet(stream.hub.carbon, event)) return;            // from somebody they blocked: that page has no list of this account to see it by
   if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...besides })}\n\n`);
 };
 // `besides`: what only the pages hear that are in another account of the same device.
@@ -175,7 +176,7 @@ function enter(session, more) {
     if (stream.closed || hub.closed) return;
     if (!stream.main) send(stream, { type: 'hello', dm: hub.dm });
     const install = auth.installOf(stream.session);
-    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), ...(stream.main ? {} : { open: ringing.open(hub.carbon) }) });
+    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install).filter(heardOf(hub)), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), ...(stream.main ? {} : { open: ringing.open(hub.carbon) }) });
     send(stream, { type: 'doings', doings: doings(hub) });
     stream.ready = true;
     settle(hub);
@@ -494,6 +495,8 @@ export function agentOf(ua = '') {
   const on = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux|CrOS/.test(ua) ? 'Linux' : '';
   return { name: on ? `${app} on ${on}` : app, platform: 'web' };
 }
+// Ring holds back who they blocked, once it was told: until then a call of theirs rings nowhere here either.
+const heardOf = (hub) => (call) => !guard.quiet(hub.carbon, { type: 'call.ring', call });
 function ringSignIns(hub) {
   const phones = phonesOf(hub.carbon);
   const known = new Map(phones.map((p) => [auth.installOf(p.session), p.about]));
@@ -514,7 +517,7 @@ function followRings(hub) {
   if (hub.offRings) { ringing.wake(hub.carbon); return; }
   const at = (s, install) => auth.installOf(s.session) === install;
   hub.offRings = ringing.watch(hub.carbon, () => ringSignIns(hub), (e) => {
-    if (hub.closed) return;
+    if (hub.closed || (e.type === 'ring' && !heardOf(hub)(e.ring))) return;
     // A phone Beetle keeps a stream for (`sink`) is told with the install it is about: it speaks for all of them.
     settle(hub);
     const each = (event, only) => { for (const s of hub.streams) if (s.ready && (!only || s.sink || only(s))) send(s, typeof event === 'function' ? event(s) : event); };

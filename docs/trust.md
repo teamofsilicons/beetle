@@ -503,7 +503,7 @@ Where the rest of Beetle asks. `server/trust-guard.js` has the questions and rea
 | `server/compose.js` | `beetlePrompt` | `SILICON` of `trust-words.js`, at the end of Beetle’s own rules |
 | `server/supervisor.js` | `start` | `guard.mayRun`: nothing runs that our team stopped, or that belongs to an account that rests |
 | `server/phone.js` | `select` · `onFeed` · `tellOf` | a blocked silicon uses no phone · nobody’s phone rings for whom they blocked · nor while their account rests |
-| `server/feed.js` | `join` | an account that rests doesn’t join the stream of the one in use |
+| `server/feed.js` | `join` · `send` · `followRings` | an account that rests doesn’t join the stream of the one in use · what blocked accounts write isn’t announced where another account is in use · a call of theirs rings nowhere, also before Silicon Ring was told |
 | `server/rail.js` | `view`, `unreadOf`, `countsOf` | `guard.dress`: the chats of blocked accounts are marked, quiet and not counted |
 | `server/social.js` | `startChat`, `callable`, `shareLink`, `inviteCarbon`, `inviteEmail` | blocks and limits |
 | `server/group-links.js`, `server/groups.js`, `server/org-links.js` | making a link, coming in by one, asking people in | the same |

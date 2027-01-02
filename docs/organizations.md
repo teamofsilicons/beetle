@@ -777,13 +777,14 @@ The same addresses; for a work account they are the organization's Home.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted,says}`, as the page doesn't have that account's list: also when its chat comes into the list only with this message. `says` is the words as the list shows them (`last.text`). A muted chat's isn't notified of. One that waits in Requests has `request:true` and no `chat`: `invitations` tells of it |
+| any of the types in section 8 | `for` | Belongs to another account of this device. A `message` also has `chat:{key,title,kind,id,uuid,seed,pfp,muted,says}`, as the page doesn't have that account's list: also when its chat comes into the list only with this message. `says` is the words as the list shows them (`last.text`). A muted chat's isn't notified of. One that waits in Requests has `request:true` and no `chat`: `invitations` tells of it. Nothing comes from somebody they blocked in that account |
 | `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
-| `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open |
+| `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open. `silicons` also comes when somebody asks to talk to one silicon, is answered, or a guest comes or goes: to everybody who may let guests in to it, also in an individual account |
 | `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Accounts are known by `uuid`, as an id can change |
 | `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes. With `blocked` the sign-in is kept, and `accounts` comes once the app is allowed again |
 | `notify` | `for?, mute, quiet` | Changed on another device |
+| `rail` | `item`, as today | Also when a silicon comes into their list: an admin chose them, or they were let in as a guest, by a link, by name or by email. A page that says "You asked to talk to Quill" can go on then |
 | `rail.gone` | `key:"s:pebble.acme"`, as today | Also when a silicon isn't theirs any more. If its chat is open, it closes and says so (section 4); the silicon's `/events` ends, and every address of it answers 403 `no_right` |
 | `rail.unread` | `for, chats, calls` | Another account's numbers: as the stream opens, and whenever they change |
 

@@ -503,6 +503,7 @@ function letIn(d, spec, account, via, by = null, self = false) {
   spec.guests = cur.guests;
   d.guests[spec.handle] = d.guests[spec.handle] || {};
   if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via, ...(by ? { by: { uuid: by.uuid || null, id: by.id, name: by.name || by.id } } : {}) };
+  if (fresh) { for (const fn of inside) fn(spec, account.id); moved(spec); }
   if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', self && by ? `${account.name || account.id} came in by ${by.name || by.id}’s link, to ${spec.displayName || spec.id}.` : `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id, name: account.name || account.id });
   return fresh;
 }
@@ -681,6 +682,7 @@ export function removeGuest(session, spec, carbon, origin) {
   if (d.guests[spec.handle]) { delete d.guests[spec.handle][v]; write(d); }
   if (was && isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'guest.out', `${session.account.display_name || session.account.id} took ${name} out of ${spec.displayName || spec.id}.`, { silicon: spec.handle, guest: v, name });
   for (const fn of left) fn(spec, v);
+  if (was) moved(spec);
   return stateOf(d, spec, origin, session.old);
 }
 
@@ -755,6 +757,7 @@ export function acceptInvite(session, token, { note } = {}) {
       d.asked.push({ id: id(6), invite: inv.id, handle: spec.handle, who: me, note: String(note || '').replace(/\s+/g, ' ').trim().slice(0, 200), at: now() });
       write(d);
       for (const fn of asking) fn(spec, d.asked.at(-1));
+      moved(spec);
     }
     people.choose(session.account, 'guest');
     return { ok: true, state: 'asked', handle: spec.handle, silicon: { id: spec.id, name: spec.displayName } };
@@ -766,9 +769,16 @@ export function acceptInvite(session, token, { note } = {}) {
   return { ok: true, handle: spec.handle, role: 'guest', silicon: { id: spec.id, name: spec.displayName } };
 }
 const asking = new Set();
+const inside = new Set();
 const left = new Set();
-// fn(spec, request): somebody asks to talk to a silicon by a link that asks first. fn(spec, id): a guest was taken out.
+// fn(spec, request): somebody asks to talk to a silicon by a link that asks first. fn(spec, id): somebody became a guest, in
+// whatever way; a guest was taken out.
 export const onAsked = (fn) => asking.add(fn);
+export const onGuestIn = (fn) => inside.add(fn);
+const moving = new Set();
+const moved = (spec) => { for (const fn of moving) fn(spec); };
+// fn(spec): who waits to be let in to a silicon, or who is a guest of it, is different.
+export const onGuests = (fn) => moving.add(fn);
 export const onGuestOut = (fn) => left.add(fn);
 const letThem = new Set();
 // fn(spec, { uuid, id, name }): somebody who asked may talk to it now.
@@ -778,12 +788,15 @@ export function answerAsked(session, spec, which, yes, origin) {
   const d = read();
   const a = d.asked.find((x) => x.id === which && x.handle === spec.handle);
   if (!a) throw notFound('That was answered already.');
+  let fresh = false;
   if (yes) {
     const inv = d.invites.find((i) => i.id === a.invite);
-    if (letIn(d, spec, a.who, 'link', who(session)) && inv) inv.used = (inv.used || 0) + 1;
+    fresh = letIn(d, spec, a.who, 'link', who(session));
+    if (fresh && inv) inv.used = (inv.used || 0) + 1;
   }
   d.asked = d.asked.filter((x) => x !== a);
   write(d);
+  if (!fresh) moved(spec);                                 // letting them in said so
   if (yes) for (const fn of letThem) fn(spec, a.who);
   else if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'asked.no', `${session.account.display_name || session.account.id} said no to ${a.who.name || a.who.id}, who asked to talk to ${spec.displayName || spec.id}.`, { silicon: spec.handle, who: a.who.id, name: a.who.name || a.who.id });
   return stateOf(d, spec, origin, session.old);
