@@ -132,24 +132,30 @@ const from = (y, md, wanted) => { let d = `${y}-${md}`; while (weekday(d) !== wa
 
 // ---------- the table ----------
 
+// Where a government has published another day than the one worked out here, its own is taken: the full moon of March 2027
+// begins at dusk on the 21st, in hours India lights no fire in, so that Holi is a day later.
+const PUBLISHED = { 'holi-eve': { '2027-03-21': '2027-03-22' }, holi: { '2027-03-22': '2027-03-23' } };
+
 const RULES = {
   easter, 'orthodox-easter': orthodoxEaster,
-  carnival: (y) => plus(easter(y), -47),
+  carnival: (y) => plus(easter(y), -50),                   // Saturday; Tuesday is its last day
   'lunar-new-year': (y) => lunar(y, 1, 8), tet: (y) => lunar(y, 1, 7), seollal: (y) => lunar(y, 1, 9),
   'mid-autumn': (y) => plus(lunar(y, 8, 8), 14), 'trung-thu': (y) => plus(lunar(y, 8, 7), 14), chuseok: (y) => plus(lunar(y, 8, 9), 14),
-  'buddha-east': (y) => plus(lunar(y, 4, 8), 7), 'buddha-korea': (y) => plus(lunar(y, 4, 9), 7),
+  'buddha-east': (y) => plus(lunar(y, 4, 8), 7), 'buddha-korea': (y) => plus(lunar(y, 4, 9), 7), vesak: (y) => plus(lunar(y, 4, 8), 14),
   sankranti: SANKRANTI, 'holi-eve': HOLIKA, holi: (y) => plus(HOLIKA(y), 1), 'buddha-purnima': (y) => hindu(y, 1, 15, sunrise),
   'raksha-bandhan': RAKHI, 'ganesh-chaturthi': (y) => hindu(y, 5, 4, (l) => part(l, 0.4, 0.6)),
   dussehra: (y) => hindu(y, 6, 10, (l) => part(l, 0.6, 0.8)), deepavali: DEEPAVALI, diwali: DIWALI,
   'guru-nanak': (y) => hindu(y, 7, 15, sunrise),
   'eid-al-fitr': (y) => eids(y, /^Shawwal/, 1).map((x) => x.later), 'eid-al-adha': (y) => eids(y, /^Dhu.*l-?Hijjah/, 10).map((x) => x.later),
+  // Turkey and Azerbaijan count by a calendar that is made years ahead, and it has the earliest day.
+  bayram: (y) => eids(y, /^Shawwal/, 1).map((x) => x.first), kurban: (y) => eids(y, /^Dhu.*l-?Hijjah/, 10).map((x) => x.first),
   'rosh-hashanah': (y) => find('hebrew', y, /^Tishri/, 1)[0], hanukkah: (y) => find('hebrew', y, /^Kislev/, 25)[0],
   nowruz, enkutatash: (y) => `${y}-09-${y % 4 === 3 ? 12 : 11}`,
   thanksgiving: (y) => nth(y, '11', 4, 4), 'thanksgiving-canada': (y) => nth(y, '10', 1, 2),
   midsummer: (y) => from(y, '06-19', 5), juhannus: (y) => from(y, '06-20', 6),
   'kings-day': (y) => (weekday(`${y}-04-27`) === 0 ? `${y}-04-26` : `${y}-04-27`),
 };
-export const table = () => ({ from: FROM, to: TO, dates: Object.fromEntries(Object.entries(RULES).map(([name, rule]) => [name, years.flatMap((y) => rule(y))])) });
+export const table = () => ({ from: FROM, to: TO, dates: Object.fromEntries(Object.entries(RULES).map(([name, rule]) => [name, years.flatMap((y) => rule(y)).map((d) => PUBLISHED[name]?.[d] || d)])) });
 if (process.argv[1]?.endsWith('dates.mjs')) {
   const t = table();
   const file = new URL('../../server/celebrations-dates.json', import.meta.url);

@@ -1,0 +1,61 @@
+/* What Beetle wears on a day that is celebrated (celebrate.js). Everything is behind what is pressed, and stands still. */
+.side-top { position: relative; }
+.worn { position: absolute; inset: 0; pointer-events: none; }
+.worn ~ * { position: relative; }
+.worn-garland { position: absolute; left: 0; right: 0; top: 0; height: 24px; background: no-repeat 0 0 / 640px 24px; }
+/* The beetle is 28 wide at 14; what it wears is drawn on 40 around it. Only Beetle's own mark wears anything: never the logo of an organization. */
+.worn-charm { position: absolute; z-index: 1; left: 8px; top: 8px; width: 40px; height: 40px; pointer-events: auto; border-radius: var(--radius-control); }
+.worn-charm img { display: block; }
+.side-top:not(:has(.brand .logo-img)) .worn-charm { display: none; }
+.worn:has(.worn-charm) { z-index: 1; }
+
+/* The greeting, where the name is, for a few seconds. */
+.worn-words { position: absolute; left: 51px; top: 0; display: flex; align-items: center; max-width: calc(100% - 51px - 130px); height: 56px; font-size: 14.5px; line-height: 1.15; font-weight: 500; letter-spacing: -.01em; text-wrap: balance; pointer-events: none; animation: worn-say .5s .35s var(--ease-enter) both; }
+.worn-words.out { opacity: 0; transition: opacity .35s var(--ease-standard); }
+.brand > span { transition: opacity .35s var(--ease-standard); }
+.side[data-opening="words"] .brand > span { opacity: 0; }
+.side-top:has(.side-search:not([hidden])) .worn-words { display: none; }
+.side[data-opening] .worn-garland { animation: worn-hang .9s var(--ease-spring) both; }
+.side[data-opening] .worn-charm img { animation: worn-on .7s .25s var(--ease-spring) both; }
+@keyframes worn-hang { from { transform: translateY(-26px); } }
+@keyframes worn-on { from { transform: translateY(-10px) scale(.6); opacity: 0; } }
+@keyframes worn-say { from { opacity: 0; transform: translateY(4px); } }
+
+/* A few small shapes, once. */
+.worn-bits { position: absolute; left: 0; right: 0; top: 0; height: 56px; pointer-events: none; }
+.worn-bits i { position: absolute; left: var(--x); top: 0; width: 6px; height: 6px; background: var(--c); scale: var(--s); opacity: 0; animation: 1.7s calc(var(--t) * 45ms + .2s) var(--ease-standard) both; will-change: transform, opacity; }
+.worn-bits i:is(.dot, .spark, .glow) { border-radius: 50%; corner-shape: round; }
+.worn-bits i.dot { width: 5px; height: 5px; }
+.worn-bits i.spark { width: 2.5px; height: 8px; border-radius: 2px; }
+.worn-bits i.paper { width: 7px; height: 4px; border-radius: 1px; }
+.worn-bits i.streamer { width: 3px; height: 11px; border-radius: 2px; }
+.worn-bits i:is(.petal, .leaf) { width: 6px; height: 9px; border-radius: 0 100% 0 100%; corner-shape: round; }
+.worn-bits i.flake { width: 5px; height: 5px; border: 1.5px solid var(--c); border-radius: 50%; background: none; corner-shape: round; }
+.worn-bits i.heart { border-radius: 50% 50% 50% 0; corner-shape: round; }
+.worn-bits.fall i { animation-name: worn-fall; }
+.worn-bits.rise i { top: 52px; animation-name: worn-rise; }
+.worn-bits.burst i { left: 40px; top: 16px; animation-name: worn-burst; animation-duration: 1s; animation-delay: .45s; }
+@keyframes worn-fall { from { transform: translateY(2px) rotate(var(--a)); opacity: 0; } 15% { opacity: 1; } 60% { opacity: .9; } to { transform: translate(calc((var(--t) - 5) * 3px), 74px) rotate(calc(var(--a) + 220deg)); opacity: 0; } }
+@keyframes worn-rise { from { transform: translateY(6px); opacity: 0; } 30% { opacity: .9; } to { transform: translate(calc((var(--t) - 5) * 2px), -44px); opacity: 0; } }
+@keyframes worn-burst { from { transform: rotate(var(--a)) translateY(-4px) scaleY(.4); opacity: 1; } 55% { opacity: 1; } to { transform: rotate(var(--a)) translateY(-26px); opacity: 0; } }
+
+/* The picture on the page that shows while nothing is open. It stands on the line the greeting of every day stands on and
+   grows upwards, so the buttons below stay where they are. */
+.today { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; }
+.today.on { height: 139px; }
+.today-in { position: relative; width: 320px; max-width: 100%; }
+.today-scene { display: block; width: 100%; height: auto; }
+.today.on .today-in, .today.on h1 { animation: today-in .5s var(--ease-enter) both; }
+@keyframes today-in { from { opacity: 0; transform: translateY(6px); } }
+.today-press { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--radius-container); background: none; cursor: pointer; }
+.today-press:disabled { cursor: default; }
+.today .today-close { position: absolute; right: -18px; top: -14px; color: var(--text-muted); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
+.today:hover .today-close, .today-close:focus-visible { opacity: 1; }
+@media (hover: none) { .today .today-close { opacity: 1; } }
+
+/* The same at the top of the list, on a narrow screen. */
+.today-row { display: flex; align-items: center; gap: 12px; padding: 6px 4px 10px 12px; }
+.today-row .today-in { width: 112px; flex: none; }
+.today-row b { flex: 1; min-width: 0; font-size: 17px; line-height: 1.2; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; }
+.today-row .today-close { color: var(--text-muted); }
+.today-row.over { visibility: hidden; }

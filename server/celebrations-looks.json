@@ -1,0 +1,5 @@
+{
+  "birthday": {"pieces":{"garland":"80d6efa1","charm":"8c6f73f3","scene":"2fdc7169","pressed":"ac47e04f"},"wash":{"light":"#fdf7f6","dark":"#211a1b"},"opening":{"moves":"fall","shapes":["paper","streamer","dot"],"colours":["#f2775f","#f4b43a","#2aa79d","#ee76a5","#67b5e8","#8b62d1"]},"alt":"A birthday cake with three burning candles, and balloons","pressedAlt":"The cake, with its candles blown out"},
+  "diwali": {"pieces":{"garland":"e0996d4f","charm":"608c678e","scene":"8d584143"},"wash":{"light":"#fdf8ef","dark":"#211b14"},"opening":{"moves":"rise","shapes":["glow","dot"],"colours":["#f4b43a","#f08a2c","#ffd257","#ee76a5"]},"alt":"Clay lamps burning in front of a rangoli"},
+  "new-year": {"pieces":{"garland":"cec68ab3","charm":"0428f23f","scene":"a5d26b54"},"wash":{"light":"#fbf9f3","dark":"#1f1d18"},"opening":{"moves":"burst","shapes":["spark","dot"],"colours":["#f4b43a","#e24b4b","#2aa79d","#ee76a5","#3d77d3"]},"alt":"Fireworks"}
+}

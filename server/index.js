@@ -39,6 +39,7 @@ import registerOpen from './routes-open.js';
 import registerAccess from './access.js';
 import registerSuite from './suite-proxy.js';
 import registerDefaults from './default-dna.js';
+import registerCelebrations from './celebrations.js';
 import * as updates from './updates.js';
 import * as rail from './rail.js';
 import * as feed from './feed.js';
@@ -824,6 +825,7 @@ siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which 
 deviceAccounts.routes(on);        // several accounts on one device (device-accounts.js)
 if (config.standin) (await import('./dev-orgs.js')).default(on);      // trying them out beside the stand-ins
 registerTrust(on);                // age, terms, reports, blocking, one's data and leaving (docs/trust.md)
+registerCelebrations(on);         // what is celebrated today, and for whom (celebrations.js)
 registerOrgs(on, { bring: (session, p) => adopt({ session, body: { handle: p.id, confirm: p.id, uuid: p.uuid, rotate: true } }) });      // organizations (routes-orgs.js)
 
 // ---------- http ----------

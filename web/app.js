@@ -28,6 +28,7 @@ import { oneLine } from './one-line.js';
 import * as group from './group.js';        // a group's own page, and the page its link opens
 import { makeHub, isSection } from './hub.js';     // Settings: everything that is not a chat
 import { footPanel } from './foot.js';
+import * as celebrate from './celebrate.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
 import { forgetOpened } from './open/forget.js';
@@ -211,6 +212,7 @@ function onFeed(ev) {
         refreshDownload();
         loadRail();
         tabhost.resync();
+        celebrate.ask();
         // Who is in the open chats, and what they are called, may have changed meanwhile too.
         for (const it of app.rail.items) if (it.key.startsWith('c:') && tabhost.has(it.key)) tellMembers(it.cid);
       } else if (railFailed) loadRail();                   // the read at the start failed: again, now the host answers
@@ -246,6 +248,7 @@ function onFeed(ev) {
     case 'invitations': touch('invitations'); app.rail.invitations = ev.items || []; scheduleSide(); saveSnap(); break;
     case 'elsewhere': app.rail.elsewhere = Number(ev.unread) || 0; scheduleSide(); saveSnap(); break;
     case 'home': checkHome(); break;
+    case 'today': celebrate.ask(); break;                  // what is celebrated changed
     case 'status': noteStatus(ev.handle, ev.status); break;
     case 'doing': noteDoing(ev.handle, ev.doing); break;
     case 'doings': noteDoings(ev.doings || {}); break;
@@ -1219,6 +1222,7 @@ function renderShell() {
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
+  celebrate.start(app.side, { narrow, redraw: scheduleSide });
   renderSide();
 }
 // The search as a quick way to a chat: Enter opens the first row, and the list is whole again.
@@ -1373,6 +1377,7 @@ function renderList() {
   if (requests || (all && q)) for (const r of waiting) { if (fits(r, r.with?.kind) && (!q || `${r.title || ''} ${r.with?.id || ''}`.toLowerCase().includes(q))) kids.push(requestRow(r, cur)); }
   if (requests && !q) kids.push(...wishes.blocked().map(wishes.blockedRow));
   if (all) {
+    if (!q) kids.push(...[celebrate.top()].filter(Boolean));
     if (!q && asks) kids.push(invitesRow([...wanted, ...waiting], true));
     const invites = rail.invitations.filter((i) => i.kind !== 'request' && (!q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q)));
     if (invites.length) kids.push(invitesRow(invites, false));
@@ -1718,8 +1723,7 @@ function welcomePage(box) {
   document.title = 'Beetle';
   const name = firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''));
   box.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' },
-    logo('big'),
-    h('h1', {}, `Hello, ${name}`),
+    celebrate.head(logo('big'), h('h1', {}, `Hello, ${name}`)),
     member()
       ? h('div', { class: 'row' },
         h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), mine().length ? 'New silicon' : 'Create your first silicon'),
@@ -1737,6 +1741,7 @@ function guestNote() {
 function parseRoute(hash = location.hash) {
   const p = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (p[0] === 'new') return { name: 'new' };
+  if (p[0] === 'today') return { name: 'welcome' };        // what the beetle wears leads to its picture (celebrate.js)
   // Settings, and the addresses its pages had before it was one place.
   if (p[0] === 'settings') return { name: 'hub', section: isSection(p[1]) ? p[1] : '', at: p.slice(2).join('/') };
   if (p[0] === 'home') return { name: 'hub', section: 'home', at: p[1] || '', replace: '#/settings/home' };
@@ -2041,6 +2046,7 @@ async function boot() {
   const known = loadSnap();
   if (!known) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner('Opening Beetle…'))); }
   const homeRead = loadHome();
+  celebrate.know(me.account);
   const fresh = Promise.all([loadSilicons().catch(oops), loadRail()]);
   app.fresh = fresh.finally(() => { app.fresh = null; });
   if (!known) await fresh;
