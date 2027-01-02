@@ -365,8 +365,9 @@ same list with `org`, each of them may object, and the others then see who did. 
 ### Reporting
 
 `GET /api/reports/kinds` (also for who isn’t signed in) →
-`{ title, text, sent: { title, text, without }, words, send, cancel, kinds: [ { id, label, about, help, asks } ] }`. `words` is what
-stands over the field for more.
+`{ title, text, sent: { title, text, without }, words, send, cancel, kinds: [ { id, label, about, help, asks, words? } ] }`. `words` is what
+stands over the field for more. A kind with `words` of its own (today `other`) shows those instead, and then the field can’t stay empty:
+Send waits until something is in it, and the server answers 400 without.
 `help` is shown as soon as the kind is chosen, before anything is sent. `asks` are more fields, for copyright only:
 `[ { id, label, long?, tick? } ]`.
 

@@ -28,6 +28,7 @@ test('the kinds are for anybody to read, with what to do first when somebody is 
   assert.deepEqual(body.kinds.map((k) => k.id), ['child', 'danger', 'intimate', 'impersonation', 'hate', 'violence', 'scam', 'privacy', 'copyright', 'other']);
   assert.match(body.kinds[0].help, /112/);
   assert.ok(!('safety' in body.kinds[0]) && !('look' in body.kinds[0]), 'our own clocks are ours');
+  assert.deepEqual(body.kinds.filter((k) => k.words).map((k) => k.id), ['other'], 'the line over the field doesn’t say that it may stay empty where it may not');
 });
 
 test('a message: everything that is sent is shown first, and it is what Silicon DM has', async () => {
