@@ -8,6 +8,7 @@ using Switch = Beetle.App.Ui.Switch;
 
 namespace Beetle.App.Tests;
 
+[Faults]
 public class PcTests
 {
     private static readonly WindowsPc It = new();

@@ -48,6 +48,8 @@ public static class Make
 
     public static T Grow<T>(this T e) where T : UIElement { Flex.SetGrow(e, true); return e; }
     public static T With<T>(this T e, Action<T> how) { how(e); return e; }
+    /// <summary>With less room than this for what grows in it, the rest goes on a line of its own.</summary>
+    public static Flex Breaks(this Flex row, double least) { row.Least = least; return row; }
     public static T Pad<T>(this T e, double all) where T : FrameworkElement { e.Margin = new(all); return e; }
     public static T Pad<T>(this T e, double x, double y) where T : FrameworkElement { e.Margin = new(x, y, x, y); return e; }
     public static T Pad<T>(this T e, double l, double t, double r, double b) where T : FrameworkElement { e.Margin = new(l, t, r, b); return e; }
@@ -65,6 +67,40 @@ public static class Make
     /// <summary>A name the screenshots and tests find it by.</summary>
     public static T Id<T>(this T e, string id) where T : DependencyObject { AutomationProperties.SetAutomationId(e, id); return e; }
     public static T Show<T>(this T e, bool on) where T : UIElement { e.Visibility = on ? Visibility.Visible : Visibility.Collapsed; return e; }
+
+    /// <summary>
+    /// What is open, as a sheet of paper on the base: white, with a fine edge and small round corners. It is clipped once,
+    /// so that nothing in it has to know of them.
+    /// </summary>
+    public static Border Paper(FrameworkElement inside, Thickness around)
+    {
+        inside.SizeChanged += (_, e) => inside.Clip = new RectangleGeometry(new Rect(e.NewSize), 7, 7);
+        return Round(inside, Skin.White, 8, null, Skin.Edge).With(b => b.Margin = around);
+    }
+
+    /// <summary>A search that is always there: filled while it rests, with the keys that lead to it, and written in right where it is.</summary>
+    /// <param name="find">Where one writes. It is made bare.</param>
+    /// <param name="keys">"Ctrl K"</param>
+    public static Border Search(Box find, string keys)
+    {
+        (find.Bare, find.FontSize, find.MinHeight, find.Padding, find.VerticalAlignment) = (true, 14, 0, new(0), VerticalAlignment.Center);
+        var key = Round(Text(keys, 11, Skin.Second, FontWeights.Medium, false), Skin.White, 5, new(5, 2, 5, 2), Skin.Line).At(v: VerticalAlignment.Center);
+        var clear = IconBtn("x", "Empty the search", null, 24, Skin.Second);
+        var box = Round(Row(8, Icon("magnifying-glass", 16, Skin.Second).At(v: VerticalAlignment.Center), find.Grow(), key, clear), Skin.Muted, 8, new(9, 0, 4, 0), Skin.Muted).With(b => { b.Height = 32; b.Cursor = Cursors.IBeam; });
+        void Look()
+        {
+            var on = find.IsKeyboardFocusWithin || find.Text.Length > 0;
+            (box.Background, box.BorderBrush) = on ? (Skin.White, Skin.LineStrong) : (Skin.Muted, Skin.Muted);
+            key.Show(!on);
+            clear.Show(find.Text.Length > 0);
+        }
+        clear.Click += (_, _) => { find.Text = ""; find.Focus(); };
+        find.IsKeyboardFocusWithinChanged += (_, _) => Look();
+        find.TextChanged += (_, _) => Look();
+        box.MouseLeftButtonDown += (_, e) => { find.Focus(); e.Handled = true; };
+        Look();
+        return box;
+    }
 
     public static Border Round(UIElement? child, Brush? ground = null, double radius = 11, Thickness? pad = null, Brush? line = null) => new()
     {
@@ -90,7 +126,7 @@ public static class Make
         };
         var b = new Press
         {
-            Background = ground, Hover = hover, Down = down, Foreground = ink, BorderBrush = line, BorderThickness = new(line is null ? 0 : 1), Padding = new(14, 0, 14, 0), MinHeight = 34,
+            Background = ground, Hover = hover, Down = down, Foreground = ink, BorderBrush = line, BorderThickness = new(line is null ? 0 : 1), Padding = new(14, 0, 14, 0), MinHeight = 34, VerticalAlignment = VerticalAlignment.Center,
             Content = Row(7, icon is null ? null : Icon(icon, 16, ink), Text(words, 14, ink, FontWeights.Medium, false)).Middle(),
         }.Called(words);
         if (click is not null) b.Click += (_, _) => click();
@@ -122,7 +158,9 @@ public static class Make
             if (col.Children.Count > 0) col.Children.Add(new Border { Height = 1, Background = Skin.Line, Margin = new(14, 0, 0, 0) });
             col.Children.Add(r!);
         }
-        return Round(col, Skin.White, 14, null, Skin.Line).With(b => b.ClipToBounds = true);
+        // A row under the pointer keeps to the round corners.
+        col.SizeChanged += (_, e) => col.Clip = new RectangleGeometry(new(e.NewSize), 13, 13);
+        return Round(col, Skin.White, 14, null, Skin.Line);
     }
 
     public static FrameworkElement ListRow(string title, string? detail = null, string? icon = null, UIElement? leading = null, UIElement? trailing = null, Action? click = null, bool danger = false)
@@ -130,7 +168,7 @@ public static class Make
         var ink = danger ? Skin.Bad : Skin.Ink;
         var line = Row(12, leading ?? (icon is null ? null : Icon(icon, 19, danger ? Skin.Bad : Skin.Second)),
             Col(1, Text(title, 14.5, ink), detail.IsBlank() ? null : Small(detail)).Grow().At(v: VerticalAlignment.Center), trailing, click is not null && trailing is null ? Icon("caret-right", 14, Skin.Faint) : null).Pad(14, 9);
-        line.MinHeight = 32;
+        (line.MinHeight, line.Least) = (32, 120);
         return click is null ? line : Tap(line, click, 0).Called(title);
     }
 
@@ -200,7 +238,7 @@ public static class Make
     public static Press Choice(IReadOnlyList<(string Value, string Words)> options, string? chosen, Action<string> pick, string? none = null, Func<string, string?>? icon = null)
     {
         var words = Text(options.FirstOrDefault(o => o.Value == chosen).Words ?? none ?? chosen ?? "Choose", 14, null, null, false);
-        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words, Icon("caret-down", 12, Skin.Soft)) };
+        var b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 32, VerticalAlignment = VerticalAlignment.Center, Content = Row(8, chosen is not null && icon?.Invoke(chosen) is { } own ? Icon(own, 16, Skin.Second) : null, words.Grow(), Icon("caret-down", 12, Skin.Soft)) };
         b.Click += (_, _) => Menu([.. options.Select(o => (object)Item(o.Words, o.Value == chosen ? "check" : icon?.Invoke(o.Value), () => { chosen = o.Value; words.Text = o.Words; pick(o.Value); }))]).Open(b);
         return b;
     }
@@ -221,7 +259,9 @@ public static class Make
     }
 
     /// <summary>The words a line shows, also when they were put together from pieces.</summary>
-    public static string WordsOf(TextBlock t) => new TextRange(t.ContentStart, t.ContentEnd).Text;
+    public static string WordsOf(TextBlock t) => WordsOf(t.Inlines);
+    // (A range over all of it leaves out a link that stands last.)
+    private static string WordsOf(InlineCollection all) => string.Concat(all.Select(i => i switch { Run r => r.Text, Span s => WordsOf(s.Inlines), LineBreak => "\n", _ => "" }));
 
     /// <summary>Puts a new drawing where the old one was, and the keyboard back on what has the same id in it.</summary>
     public static void Swap(this Border b, FrameworkElement now)
@@ -229,11 +269,13 @@ public static class Make
         var had = b.IsKeyboardFocusWithin ? Keyboard.FocusedElement as FrameworkElement : null;
         var id = had is null ? "" : AutomationProperties.GetAutomationId(had);
         var (from, length) = had is TextBox t ? (t.SelectionStart, t.SelectionLength) : (0, 0);
+        var place = (had as IKeepsPlace)?.Place;
         b.Child = now;
         if (id.Length == 0) return;
         b.UpdateLayout();
         if (Under(b).OfType<FrameworkElement>().FirstOrDefault(e => AutomationProperties.GetAutomationId(e) == id) is not { } to) return;
         to.Focus();
+        if (to is IKeepsPlace p && place is not null) p.Place = place;
         if (to is TextBox box) { from = Math.Min(from, box.Text.Length); box.Select(from, Math.Min(length, box.Text.Length - from)); }
     }
 
@@ -243,6 +285,9 @@ public static class Make
         return o as T;
     }
 }
+
+/// <summary>Something the arrow keys go about in: where they are goes along to the drawing that takes its place (<see cref="Make.Swap"/>).</summary>
+public interface IKeepsPlace { object? Place { get; set; } }
 
 /// <summary>A line that comes up for a moment at the foot of the window.</summary>
 public static class Say

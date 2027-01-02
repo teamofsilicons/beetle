@@ -19,13 +19,13 @@ public class LiveTests
 {
     private static async Task<Hub> SignIn(Temp t)
     {
-        var hub = new Hub(new Places(t["beetle"]), new PlainSeal(), LiveFact.At!, "test");
+        var all = new Accounts(new Places(t["beetle"]), new PlainSeal(), LiveFact.At!, "test");
         var flow = new SignInFlow();
         using var web = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         var r = await web.GetAsync(flow.Address(LiveFact.At!));
         var (code, problem) = SignInFlow.Read(r.Headers.Location?.OriginalString);
         Assert.True(code is not null, problem ?? "No code came back.");
-        await hub.Repo.Redeem(LiveFact.At!, code, flow.Verifier);
+        var hub = (await all.Redeem(LiveFact.At!, code, flow.Verifier)).Hub;
         Assert.True(await hub.Repo.Load());
         return hub;
     }

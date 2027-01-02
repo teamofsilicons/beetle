@@ -23,7 +23,7 @@ public sealed class CallStage : Grid
             Who = o;
             Background = Skin.Of(0x262626);
             _name = Text(o.Who.Label, 12.5, Skin.White, FontWeights.Medium, false);
-            Label = new Press { Content = _name, Background = Skin.B(0x000000, 0.45), Hover = Skin.B(0x000000, 0.65), Down = Skin.B(0x000000, 0.75), Radius = new(7), Padding = new(8, 3, 8, 3), MinHeight = 0 }.At(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(10).Id("call-name");
+            Label = new Press { Content = Ai.Beside(_name, o.Who, Here.Calls.Now?.By, Skin.White, 9.5), Background = Skin.B(0x000000, 0.45), Hover = Skin.B(0x000000, 0.65), Down = Skin.B(0x000000, 0.75), Radius = new(7), Padding = new(8, 3, 8, 3), MinHeight = 0 }.At(HorizontalAlignment.Left, VerticalAlignment.Bottom).Pad(10).Id("call-name");
             Label.Click += (_, _) => { if (_may is { } f) CallWindow.Taking([f]).Open(Label, true); };
             Children.Add(new Avatar(o.Who, 96).Middle());
             Children.Add(Film);
@@ -36,8 +36,9 @@ public sealed class CallStage : Grid
             _may = face is not null && Here.Calls.MayRemove(face) ? face : null;
             Label.IsHitTestVisible = Label.Focusable = _may is not null;
             _name.Text = screen ? $"{Who.Who.Label}’s screen" : Who.Who.Label;
-            Label.Called(_name.Text);
-            this.Called(_name.Text);
+            var said = screen ? _name.Text : Ai.Spoken(Who.Who, Here.Calls.Now?.By);
+            Label.Called(said);
+            this.Called(said);
             Film.Whole = screen;
         }
     }

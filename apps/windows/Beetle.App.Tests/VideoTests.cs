@@ -19,6 +19,7 @@ namespace Beetle.App.Tests;
 /// The window of a call, in a real room: LiveKit's own server on this machine, Beetle's own calls and drawing, a second
 /// person who is Beetle's room without a window, and a made-up camera, as build machines have none. It exists only here.
 /// </summary>
+[Faults]
 public class VideoTests
 {
     /// <summary>Two cameras that see red at their left and blue at their right.</summary>
@@ -85,11 +86,12 @@ public class VideoTests
         public MadeUp Shown { get; } = new();
         public Hub Hub { get; }
         public Calls Calls { get; }
+        private readonly Stage _stage;
         public Around()
         {
             Ring = new Ring(Rooms);
-            Hub = Here.Hub = new Hub(new Places(Path.Combine(Pc.One.Room, "video-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", Ring);
-            Hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
+            _stage = new Stage("video", Ring);
+            Hub = _stage.Hub;
             (Hub.Prefs["call_notice"], Hub.Prefs["call_notice_by"]) = (CallNotice.Today, Hub.Session.Current!.Name!);
             Hub.Prefs["features"] = J.Obj(("addToCall", true), ("removeFromCall", true), ("joinCall", true), ("shareScreen", true));
             Hub.Repo.Restore();
@@ -106,7 +108,9 @@ public class VideoTests
             await room.ConnectAsync(g.Url, g.Token, new RoomOptions { AutoSubscribe = true, Dynacast = true, AdaptiveStream = true });
             return (room, sight);
         }
-        public void Dispose() { Rooms.Dispose(); Hub.Dispose(); }
+        /// <summary>Its window is gone before its calls are: the next one has a window of its own.</summary>
+        public async Task Gone() { Calls.Changed -= CallWindow.Follow; if (CallWindow.Now is { } w) await Pc.Left((FrameworkElement)w.Content, w.Close); }
+        public void Dispose() { Rooms.Dispose(); _stage.Dispose(); }
     }
 
     /// <summary>Joining lets go of the room before it first, which takes a moment. What they press in it counts.</summary>
@@ -135,7 +139,7 @@ public class VideoTests
     {
         using var a = new Around();
         try { await what(a); }
-        finally { a.Calls.NotNow(); await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); }
+        finally { a.Calls.NotNow(); await a.Calls.Close(); if (a.Calls.Now is not null) a.Calls.End(); foreach (var o in a.Calls.Offers.ToList()) a.Calls.NotHere(o.RingId); await a.Gone(); }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(150)), "It did not end.");
 
     private static async Task Until(Func<bool> so, Func<string> what, int seconds = 20)
@@ -172,6 +176,9 @@ public class VideoTests
         Assert.InRange(w.ActualWidth, 340, 380);
         Assert.NotNull(Find<ButtonBase>(w, "call-video"));
         Assert.Equal(0, a.Eyes.Lit);
+        w.UpdateLayout();
+        var (end, all) = (Find<ButtonBase>(w, "call-end")!, (FrameworkElement)w.Content);
+        Assert.True(end.TransformToAncestor(all).Transform(new(end.ActualWidth, 0)).X <= all.ActualWidth - 21, "The button that ends the call is cut off.");
         Proof.Keep(w, "call-card");
 
         // Noor's camera: the window grows, and nothing of ours turns on.
@@ -329,9 +336,9 @@ public class VideoTests
         var all = (FrameworkElement)w.Content;
         double Foot(FrameworkElement e) => e.TransformToAncestor(all).Transform(new(0, e.ActualHeight)).Y;
         var says = Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).ToList();
-        Assert.Equal(changed ? "This has changed: silicons can now see video and shared screens on calls." : null, Find<TextBlock>(w, "notice-changed")?.Text);
-        Assert.Single(says, t => t.Text == "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.");
-        var last = Assert.Single(says, t => t.Text == "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.");
+        Assert.Equal(changed ? CallNotice.Changed : null, Find<TextBlock>(w, "notice-changed")?.Text);
+        Assert.Single(says, t => t.Text == CallNotice.Recorded);
+        var last = Assert.Single(says, t => t.Text == CallNotice.Heard);
         var (agree, not) = (Find<ButtonBase>(w, "call-agree")!, Find<ButtonBase>(w, "call-not-now")!);
         Assert.True(Foot(last) <= Foot(agree) - agree.ActualHeight && Foot(agree) < Foot(not) - not.ActualHeight && Foot(not) <= all.ActualHeight - 17, $"The text ends at {Foot(last)}, the buttons at {Foot(agree)} and {Foot(not)}, of {all.ActualHeight}.");
     }
@@ -445,7 +452,7 @@ public class VideoTests
         var film = Task.Run(async () => { while (!stop.IsCancellationRequested) { noor.Screen.Push(Paint.Made(1280, 960, picture, 1280)); await Task.Delay(66); } });
         await noor.Screen.Publish(1280, 960);
         await Until(() => a.Calls.Seen && w.ActualWidth > 700, () => $"a large window ({w.ActualWidth}, seen: {a.Calls.Seen})");
-        await Until(() => Names() is ["Noor’s screen", "Scout"], () => $"who is shown: {string.Join(", ", Names())}");
+        await Until(() => Names() is ["Noor’s screen", "Scout, AI"], () => $"who is shown: {string.Join(", ", Names())}");
         var stage = Make.Under(w).OfType<CallStage>().Single();
         // (Three by two in a wide window: beside it the ground is seen, and its own colours reach its edges.)
         var tile = Make.Under(stage).OfType<Film>().Where(f => f.IsVisible).OrderByDescending(f => f.ActualWidth).First();

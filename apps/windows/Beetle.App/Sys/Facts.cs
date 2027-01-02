@@ -20,6 +20,24 @@ public sealed class PcFacts : IPcFacts
             return string.IsNullOrEmpty(m) || m.Contains("filled", StringComparison.OrdinalIgnoreCase) || m.Contains("System Product", StringComparison.OrdinalIgnoreCase) || m.Contains("Default", StringComparison.OrdinalIgnoreCase) ? null : m;
         }
     }
+    public string? Machine => _machine.Value;
+    /// <summary>Beetle ends the sign-in of a closed copy when another one of the same PC comes: a build for trying things out, or one with a folder or a server of its own, must never do that to somebody's real one.</summary>
+    private static readonly Lazy<string?> _machine = new(() =>
+    {
+#if DEBUG
+        return null;
+#else
+        if (new[] { "BEETLE_HOME", "BEETLE_SERVER" }.Any(v => !Environment.GetEnvironmentVariable(v).IsBlank())) return null;
+        try
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = root.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return key?.GetValue("MachineGuid") is string { Length: > 0 } guid && me.User?.Value is { } sid ? $"{guid}|{sid}" : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+#endif
+    });
     public string Os
     {
         get
@@ -178,11 +196,12 @@ public static class JumpLists
     {
         var chats = all.Where(i => !i.Request && !i.Unfinished).Take(6).ToList();
         // Only when it would read differently: Windows writes a file for each.
-        var sign = string.Join('|', chats.Select(i => i.Key + i.Name));
+        var of = Here.Hub.Places.Account;
+        var sign = $"{of}|{string.Join('|', chats.Select(i => i.Key + i.Name))}";
         if (sign == _is) return;
         _is = sign;
         var l = new System.Windows.Shell.JumpList { ShowFrequentCategory = false, ShowRecentCategory = false };
-        foreach (var i in chats) l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = i.Name, Arguments = $"--chat \"{i.Key}\"", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath, CustomCategory = "Chats" });
+        foreach (var i in chats) l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = i.Name, Arguments = $"--as {of ?? "nobody"} --chat \"{i.Key}\"", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath, CustomCategory = "Chats" });
         l.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = "New silicon", Arguments = "--go new", ApplicationPath = Environment.ProcessPath, IconResourcePath = Environment.ProcessPath });
         System.Windows.Shell.JumpList.SetJumpList(Application.Current, l);
         try { l.Apply(); } catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException) { }

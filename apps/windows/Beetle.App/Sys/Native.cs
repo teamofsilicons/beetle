@@ -186,7 +186,7 @@ public static class Awake
     private static bool _watched;
     public static void Look()
     {
-        var on = Here.Hub.Prefs.On("awake", true) && Here.Pc is { } pc && pc.Runner.Running.Count > 0;
+        var on = Here.Pcs is { } pcs && Here.Accounts.Prefs.On("awake", true) && pcs.Running.Count > 0;
         SetThreadExecutionState(0x80000000 | (on || _watched ? 1u : 0) | (_watched ? 2u : 0));
     }
 }

@@ -5,7 +5,7 @@ public sealed class Thread_ : Grid
 {
     private sealed record Item(string Key, object What, bool First = false, bool Last = false, string? Receipt = null)
     {
-        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, WorkRun w => o.What is WorkRun x && w.Same(x), CallCard c => c.Equals(o.What), Outgoing => false, _ => false });
+        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, WorkRun w => o.What is WorkRun x && w.Same(x), CallCard c => c.Equals(o.What), Fold f => o.What is Fold x && f.Same(x), Outgoing => false, _ => false });
     }
 
     private readonly Core.Chat _chat;
@@ -16,6 +16,7 @@ public sealed class Thread_ : Grid
     private readonly TextBlock _new;
     private readonly Dictionary<string, (Item Item, FrameworkElement View)> _shown = [];
     private readonly HashSet<string> _works = [];       // the turns whose lines are open
+    private readonly HashSet<string> _unfolded = [];    // messages of somebody blocked that were opened
     private bool _stick = true, _due, _above;
     private int _missed;
 
@@ -74,6 +75,13 @@ public sealed class Thread_ : Grid
             if (o.Count > 0 && o[^1].What is WorkRun run && run.Takes(e)) { o[^1] = o[^1] with { What = run.And(e) }; continue; }
             if (e.At is { } at && When.Parse(at) is { } d && d.ToLocalTime().ToString("yyyyMMdd") is var k && k != day) { day = k; o.Add(new("d-" + k, When.DayLine(at))); }
             if (e.Role == "divider") { o.Add(new("dv-" + e.Id, (object)("|" + (e.Text.OrNull() ?? "New session")))); continue; }
+            // What somebody they blocked writes in a group is one line, for as many as follow each other.
+            if (_chat.Group && !_unfolded.Contains(e.Id) && Here.Hub.Trust.Blocks.Folds(e))
+            {
+                if (o.Count > 0 && o[^1].What is Fold f && f.Takes(e)) o[^1] = o[^1] with { What = f.And(e) };
+                else o.Add(new("f-" + e.Id, new Fold(e.From!, [e.Id])));
+                continue;
+            }
             if (!e.Bubbly) { o.Add(new("w-" + e.Id, WorkRun.Of(e))); continue; }
             var receipt = e.Mine && e.Id == mine && _chat.Out.Count == 0 ? e.Status switch { "read" => "Read", "delivered" => "Delivered", "sent" => "Sent", _ => null } : null;
             var (before, after) = (i > 0 && !calls.ContainsKey(i) ? list[i - 1] : null, i + 1 < list.Count && !calls.ContainsKey(i + 1) ? list[i + 1] : null);
@@ -83,6 +91,7 @@ public sealed class Thread_ : Grid
         o.AddRange(_chat.Out.Select(x => new Item("m-" + x.Nonce, x)));
         if (_chat.Live is { } l) o.Add(new("live", l));
         else if (_chat.Blocked is { } b) o.Add(new("stuck", b));
+        else if (_chat.Failed is { } bad) o.Add(new("failed", bad));
         if (_chat.Typing.Names.Count > 0 && _chat.Live is null) o.Add(new("typing", _chat.Typing.Names));
         return o;
     }
@@ -94,10 +103,12 @@ public sealed class Thread_ : Grid
         string s => Lines.Day(s),
         WorkRun w => Lines.Work(w, _works),
         CallCard c => CallRow.Make(_chat, c),
+        Fold f => Lines.Folded(f, () => { _unfolded.UnionWith(f.Ids); _stick = false; Refresh(); }),
         Entry e => new Bubble(_t, e, i.First, i.Last, i.Receipt),
         Outgoing o => Lines.Going(_chat, o, Wide),
         Live l => Lines.Live(_chat, l),
-        Blocked b => Lines.Stuck(b, () => Here.Shell.Go("home")),
+        FailedTurn x => Lines.Failed(_chat, x),
+        Blocked b => Lines.Stuck(b, _chat.Title, () => Here.Shell.Go("home")),
         IReadOnlyList<string> n => Lines.Typing(n),
         _ => new Border(),
     };

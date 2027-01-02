@@ -56,7 +56,7 @@ public sealed class Composer : Grid
         InputFromChat();
         Refresh();
         _c.Changed += OnChat;
-        Here.Repo.MeChanged += Refresh;
+        _repo.MeChanged += Refresh;
         Unloaded += (_, _) => { _recorder?.Dispose(); _recorder = null; };
     }
 
@@ -76,7 +76,8 @@ public sealed class Composer : Grid
     }
     private bool _was = true, _telling;
 
-    public void Close() { _c.Changed -= OnChat; Here.Repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
+    private readonly Repo _repo = Here.Repo;
+    public void Close() { _c.Changed -= OnChat; _repo.MeChanged -= Refresh; _recorder?.Dispose(); _recorder = null; }
     public void Focus_() { _box.Focus(); _box.CaretIndex = _box.Text.Length; }
 
     private void OnChat(Part p)
@@ -200,12 +201,25 @@ public sealed class Composer : Grid
             case Key.Tab or Key.Enter when open && Keyboard.Modifiers == ModifierKeys.None: _c.Pick(_c.Suggestions[Math.Clamp(_picked, 0, _c.Suggestions.Count - 1)]); _box.Focus(); e.Handled = true; break;
             case Key.Escape when open: _c.CloseSuggestions(); e.Handled = true; break;
             case Key.Enter when !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift): Send(); e.Handled = true; break;
-            case Key.Escape when _c.Editing is not null: _c.EndEdit(); e.Handled = true; break;
-            case Key.Escape when _c.Reply is not null: _c.CancelReply(); e.Handled = true; break;
             case Key.Up when _box.Text.Length == 0 && _c.LastEditable is { } last: _c.StartEdit(last); e.Handled = true; break;
             case Key.PageUp: _view.Thread.Page(true); e.Handled = true; break;
             case Key.PageDown: _view.Thread.Page(false); e.Handled = true; break;
         }
+    }
+
+    /// <summary>Esc takes back what is half done, one thing at a time, as its own button does. What was typed stays.</summary>
+    public bool Back()
+    {
+        if (_away is { } away) away();
+        else if (_c.Editing is not null) _c.EndEdit();
+        else if (_c.Reply is not null) _c.CancelReply();
+        else if (_c.Attachments.Count > 0)
+        {
+            var (all, c) = (_c.DetachAll(), _c);
+            Say.Line(all.Count == 1 ? $"{all[0].Name.OrNull() ?? "One file"} is taken out." : $"{all.Count} files are taken out.", "Undo", () => c.PutBack(all));
+        }
+        else return false;
+        return true;
     }
 
     private void Suggestions(bool fresh = true)
@@ -319,8 +333,11 @@ public sealed class Composer : Grid
     public static (Border Row, Border Dot, TextBlock Time, Levels Bars, Press Send) Recording(Action away, Action listen, Action send)
     {
         var (dot, time, bars, go) = (Round(null, Skin.Bad, 5).Wide(10).Tall(10), Text("0:00", 15, Skin.Ink, FontWeights.Medium), new Levels(), Go("Send", send).Id("voice-send"));
-        return (Round(Row(10, Tool("trash", "Throw away", away), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, listen)), go), Skin.White, Around, new(Edge), Skin.Line), dot, time, bars, go);
+        return (Round(Row(10, Tool("trash", "Throw away", away).Counts("composer.voice_discard"), dot.At(v: VerticalAlignment.Center), time, bars.Grow(), OfRow(Btn("Listen first", Kind.Quiet, null, listen)), go), Skin.White, Around, new(Edge), Skin.Line), dot, time, bars, go);
     }
+
+    // Throws the voice note away, while one is recorded.
+    private Action? _away;
 
     public async void Record()
     {
@@ -330,11 +347,11 @@ public sealed class Composer : Grid
         catch (PcProblem e) { Say.Line(e.Message, e.Settings is null ? null : "Settings", e.Settings is { } u ? () => Settings_.Open(u) : null); return; }
         Player.Stop();
         var r = _recorder;
-        void End() { Here.Calls.Changed -= Called; _recorder = null; _recordAt.Child = null; _recordAt.Show(false); _card.Show(true); _box.Focus(); }
+        void End() { Here.Calls.Changed -= Called; (_recorder, _away) = (null, null); _recordAt.Child = null; _recordAt.Show(false); _card.Show(true); _box.Focus(); }
         async void Finish(bool send) { Here.Calls.Changed -= Called; var ms = r.Ms; var f = await r.Finish(); End(); if (f is null || ms < 400) return; _c.Voice(f, ms, send); if (send) _view.Thread.ToEnd(); }
         // The microphone is the call's now. What was said so far is kept, to listen to and send later.
         void Called() { if (_recorder != r) Here.Calls.Changed -= Called; else if (Here.Calls.Busy) Finish(false); }
-        var (row, dot, time, bars, go) = Recording(() => { r.Dispose(); End(); }, () => Finish(false), () => Finish(true));
+        var (row, dot, time, bars, go) = Recording(_away = () => { r.Dispose(); End(); }, () => Finish(false), () => Finish(true));
         _recordAt.Child = row;
         Media.Every(TimeSpan.FromMilliseconds(80), time, () => { time.Text = When.Duration(r.Ms); bars.Add(r.Level); dot.Opacity = r.Ms / 500 % 2 == 0 ? 1 : 0.35; });
         r.Broke += () => Dispatcher.BeginInvoke(() => { if (_recorder == r) { Say.Line("The microphone went away."); Finish(false); } });

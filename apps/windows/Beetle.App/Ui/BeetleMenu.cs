@@ -52,7 +52,7 @@ public sealed class BeetleMenu : ContextMenu
         if (e.Handled || Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return;
         var all = Items.OfType<MenuItem>().Where(i => i is { IsEnabled: true, IsVisible: true }).ToList();
         if (all.Any(i => i.IsSubmenuOpen)) return;
-        _walk ??= new MenuWalk(all.Count(i => i is FaceItem), [.. all.Where(i => i is not FaceItem).Select(i => i.Header as string ?? "")]);
+        _walk ??= new MenuWalk(all.Count(i => i is FaceItem), [.. all.Where(i => i is not FaceItem).Select(i => i.Header as string ?? System.Windows.Automation.AutomationProperties.GetName(i))]);
         // (The pointer may have gone somewhere else since.)
         _walk.At = all.FindIndex(i => i.IsHighlighted);
         if (e.Key == Key.Right && _walk.At >= 0 && all[_walk.At].HasItems) return;

@@ -22,7 +22,7 @@ public class SettingsTests
     [Fact]
     public void Every_section_has_an_address_and_stands_where_it_does_everywhere()
     {
-        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "devices", "updates", "help"], SettingsAt.Sections.Select(s => s.Id));
+        Assert.Equal(["general", "notifications", "calls", "storage", "home", "silicons", "widgets", "computer", "account", "privacy", "blocked", "your-data", "rules", "devices", "updates", "help"], SettingsAt.Sections.Select(s => s.Id));
         Assert.All(SettingsAt.Sections, s => Assert.Equal(s.Id, SettingsAt.Of("settings/" + s.Id)));
         Assert.Equal("Computer use", SettingsAt.Section("computer/activity").Label);
     }
@@ -92,7 +92,7 @@ public class SettingsTests
         Assert.Null(FootSay.Trouble(Home(false, true, 0), false));
         Assert.Equal("Home is offline", FootSay.Trouble(Home(true, false, 1), true));
         Assert.Equal("Set up your Home", FootSay.Trouble(Home(false, true, 0), true));
-        Assert.Equal("Home is signed out", FootSay.Trouble(Home(false, true, 1), true));
+        Assert.Equal("Sign in to your AI account", FootSay.Trouble(Home(false, true, 1), true));
         // A Beetle from before this says nothing of it.
         Assert.Null(FootSay.Trouble(new HomeView(J.Parse("""{"ready":true,"providers":[]}""")!), true));
     }

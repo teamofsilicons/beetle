@@ -32,17 +32,19 @@ public sealed class CallPage : Border
         page.Read();
     }
 
+    private readonly Repo _repo = Here.Repo;
+
     private CallPage(Core.Chat chat, CallCard card)
     {
         (_chat, _card, _at) = (chat, card, "/api/calls/" + card.RingId.Enc());
         Child = Col(14, When_(card), new Dots { HorizontalAlignment = HorizontalAlignment.Center, Height = 60 });
-        Here.Repo.Fed += Heard;
+        _repo.Fed += Heard;
     }
 
     private void Closed()
     {
         _open = false;
-        Here.Repo.Fed -= Heard;
+        _repo.Fed -= Heard;
         if (Player.Now?.StartsWith(_at, StringComparison.Ordinal) == true) Player.Stop();
     }
 

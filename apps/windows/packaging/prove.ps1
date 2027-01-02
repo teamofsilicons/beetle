@@ -8,7 +8,8 @@ $Tests, $App, $Out = $Tests, $App, $Out | ForEach-Object { (Resolve-Path $_).Pat
 
 $name = 'beetle-ci'
 $bytes = [byte[]]::new(18); [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-$word = [Convert]::ToBase64String($bytes) + 'a1!'
+# A letter first: one that began with a slash would be an option to `net user`.
+$word = 'b' + [Convert]::ToBase64String($bytes) + 'a1!'
 # `net user`, as PowerShell 7's own commands for local accounts do not load in every version of it.
 net user $name /delete 2>$null | Out-Null
 net user $name $word /add /Y | Out-Null

@@ -57,7 +57,7 @@ public sealed class Bubble : Grid
         var line = mine ? Row(0, _bar, body) : Row(0, body, _bar);
         line.HorizontalAlignment = body.HorizontalAlignment;
         var all = Col(0);
-        if (group && !mine && first) all.Children.Add(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left());
+        if (group && !mine && first) all.Children.Add(Ai.Beside(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left(), sender, null, null, 9.5));
         all.Children.Add(avatar ? Row(6, new Border { Width = 36, Child = last && sender is not null ? Tap(new Avatar(sender, 28), () => t.Person(sender.Id)).Left().Called(sender.Label) : null }.Bottom(), line.Grow()) : line);
         if (e.Reactions.Count > 0) all.Children.Add(Reactions(e).Pad(avatar ? 44 : 2, 3, 2, 0));
         var known = e.Code is not null;
@@ -96,10 +96,10 @@ public sealed class Bubble : Grid
     {
         if (_acts.Children.Count > 0) return;
         Press more = null!;
-        more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft);
+        more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft).Counts("message.more");
         Press face = null!;
-        face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft);
-        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more]);
+        face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft).Counts("message.react");
+        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft).Counts("message.reply"), more]);
     }
 
     /// <summary>The quick reactions, and a way to all of them.</summary>
@@ -137,8 +137,8 @@ public sealed class Bubble : Grid
             }
             m.Face(Icon("plus", 17, Skin.Soft), "More reactions", () => _t.PickEmoji(_e, this));
         }
-        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete); }
-        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features));
+        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete).Counts(Counted.Of(a)); }
+        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features, ReportSheet.Can));
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
         m.Group([chosen.Length > 0 ? Item("Copy selection", "copy", () => Pasteboard.Put(chosen)) : null])
@@ -162,7 +162,7 @@ public sealed class Bubble : Grid
     {
         Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
         Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Reactions", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
-        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), _ => ("Delete", "trash"),
+        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), Act.Report => ("Report", "flag"), _ => ("Delete", "trash"),
     };
 
     /// <summary>The words of a message in its bubble.</summary>
@@ -208,6 +208,16 @@ public static class Lines
     public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
     public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
 
+    /// <summary>Messages of somebody they blocked, in a group: one line that opens them.</summary>
+    public static FrameworkElement Folded(Fold f, Action open) =>
+        Tap(Row(8, Icon("prohibit", 15, Skin.Soft), Small(f.Who.Label, Skin.Soft, false), f.Ids.Count > 1 ? Tiny($"{f.Ids.Count}") : null, Icon("caret-down", 12, Skin.Faint)), open, 10, new(11, 7, 11, 7)).With(b => { b.BorderBrush = Skin.Line; b.BorderThickness = new(1); })
+            .Left().Pad(42, 9, 0, 0).Called($"{Words.Count(f.Ids.Count, "message")} from {f.Who.Label}. Show").Id("fold");
+
+    /// <summary>Under an answer that failed: ask the same again, and what was said about it.</summary>
+    public static FrameworkElement Failed(Chat chat, FailedTurn x) => Row(8,
+        x.Asked is null ? null : Btn("Ask again", Kind.Second, "arrow-clockwise", chat.AskAgain).Id("message-again"),
+        x.Turn.Detail is { } d ? Btn("What happened", Kind.Quiet, null, () => Here.Shell.Sheet("What happened", Rich.Code(Words.Clip(d, 20_000)), 560)).Id("what-happened") : null).Left().Pad(0, 6, 0, 2);
+
     /// <summary>
     /// What turns did when their words came by themselves, or when they said nothing: a quiet line. Opened, one turn shows
     /// its steps, several show a line each. <paramref name="open"/>: the turns whose lines are open, so that a line drawn again is as it was left.
@@ -248,7 +258,7 @@ public static class Lines
         Row(7, Icon(s.Status switch { "done" or "ok" or "completed" => "check", "failed" or "error" => "warning", _ => "circle-notch" }, 12, Skin.Faint), Small(s.Label.OrNull() ?? s.Kind, Skin.Second, false)),
         s.Detail.IsBlank() || s.Kind == "think" ? null : Text(s.Detail.Length > 400 ? s.Detail[..400] + "…" : s.Detail, 12, Skin.Soft).With(t => { t.FontFamily = Skin.Mono; t.Margin = new(19, 0, 0, 0); t.MaxHeight = 66; })))]).Pad(12, 2, 0, 4);
 
-    public static FrameworkElement Stuck(Blocked b, Action fix) => Row(6, Icon("warning", 14, Skin.Soft), Small(b.Words()), b.Button is { } w ? Btn(w, Kind.Quiet, null, fix).With(x => { x.MinHeight = 26; x.Padding = new(8, 0, 8, 0); }) : null).Left().Pad(6, 8, 0, 2);
+    public static FrameworkElement Stuck(Blocked b, string silicon, Action fix) => Row(6, Icon("warning", 14, Skin.Soft), Small(b.Words(silicon, Here.Repo.Space.IsOrg)).AtMost(520), b.Button is { } w ? Btn(w, Kind.Quiet, null, fix).With(x => { x.MinHeight = 26; x.Padding = new(8, 0, 8, 0); }) : null).Left().Pad(6, 8, 0, 2);
 
     /// <summary>A silicon working on a reply: its words as they come, or what it is doing now.</summary>
     public static FrameworkElement Live(Core.Chat chat, Live live)
@@ -281,8 +291,9 @@ public static class Lines
         foreach (var a in o.Attachments) body.Children.Add(Media.Of(a, true, wide, a.Local is { } l ? chat.Uploads.GetValueOrDefault(l) : null, !o.Failed && !o.Waiting).Right());
         if (!o.Text.IsBlank()) body.Children.Add((Ui.Emoji.Only(o.Text) ? Ui.Emoji.Line(o.Text.Trim(), 36) : (FrameworkElement)Bubble.Said(chat, o.Text, false, true, null, true)).Right());
         UIElement Act(string w, Brush ink, Action go) => Tap(Text(w, 11.5, ink, FontWeights.SemiBold), go, 5, new(4, 1, 4, 1));
-        var foot = o.Failed ? Row(3, Icon("warning-circle", 12, Skin.Bad), Tiny("Not delivered", Skin.Bad), Act("Retry", Skin.Accent, () => chat.Retry(o.Nonce)), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce)))
-            : o.Waiting ? Row(3, Icon("clock", 12, Skin.Faint), Tiny("Sends when you’re online"), Act("Delete", Skin.Soft, () => chat.Discard(o.Nonce))) : Row(3, Icon("clock", 12, Skin.Faint).Tip("Sending"));
+        async void Drop() { if (await Here.Shell.Confirm(SureWords.DeleteUnsent)) chat.Discard(o.Nonce); }
+        var foot = o.Failed ? Row(3, Icon("warning-circle", 12, Skin.Bad), Tiny(SureWords.NotSent, Skin.Bad).Tip(SureWords.NotSentLong), Act("Try again", Skin.Accent, () => chat.Retry(o.Nonce)), Act("Delete", Skin.Soft, Drop))
+            : o.Waiting ? Row(3, Icon("clock", 12, Skin.Faint), Tiny("Sends when you’re online"), Act("Delete", Skin.Soft, Drop)) : Row(3, Icon("clock", 12, Skin.Faint).Tip("Sending"));
         return Col(2, body, foot.Right().Pad(0, 0, 5, 0)).Pad(0, 7, 0, 0);
     }
 }

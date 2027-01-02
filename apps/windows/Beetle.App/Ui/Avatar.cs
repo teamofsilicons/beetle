@@ -12,9 +12,14 @@ public sealed class Avatar : FrameworkElement
     private string? _asked;
     private Brush? _dot;
 
-    public Avatar(Who who, double size = 40)
+    private readonly Hub? _of;
+
+    /// <param name="who">Who it is.</param>
+    /// <param name="size">How large.</param>
+    /// <param name="of">The account that knows them, when it isn't the one in use.</param>
+    public Avatar(Who who, double size = 40, Hub? of = null)
     {
-        _who = who;
+        (_who, _of) = (who, of);
         _size = size;
         Width = Height = size;
         VerticalAlignment = VerticalAlignment.Center;
@@ -60,9 +65,9 @@ public sealed class Avatar : FrameworkElement
         if (_who.Photo is not { } url || _asked == url) return;
         _asked = url;
         var px = (int)(_size * 2.5);
-        _photo = Pictures.Now(url, px);
+        _photo = Pictures.Now(url, px, _of);
         if (_photo is not null) { InvalidateVisual(); return; }
-        var got = await Pictures.Get(url, px);
+        var got = await Pictures.Get(url, px, _of);
         if (_asked != url || got is null) return;
         _photo = got;
         InvalidateVisual();

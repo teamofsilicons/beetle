@@ -12,45 +12,54 @@ public static class Pictures
     private static readonly ConcurrentDictionary<string, DateTime> Failed = [];
     private static readonly SemaphoreSlim Few = new(6);
 
+    /// <summary>The account in use: whose pictures these are, unless another one is said.</summary>
     public static void Use(Hub hub) => _hub = hub;
     // Each account's apart: the same address may be another picture to somebody else, or none.
-    private static string Mine(string url) => $"{_hub?.Session.Current?.Name}|{url}";
-    private static string KeyOf(string url, int pixels) => $"{pixels}|{Mine(url)}";
-    /// <summary>Signed out. The files go with the rest of what was kept.</summary>
-    public static void Forget() { Kept.Clear(); Reading.Clear(); Failed.Clear(); }
+    private static string Mine(string url, Hub? of = null) => $"{(of ?? _hub)?.Places.Account}|{url}";
+    /// <summary>One is signed out. The files go with the rest of what was kept.</summary>
+    public static void Forget(Hub of)
+    {
+        var mine = Mine("", of);
+        foreach (var k in Kept.Keys.Where(k => k.Contains(mine, StringComparison.Ordinal))) Kept.TryRemove(k, out _);
+        foreach (var k in Failed.Keys.Where(k => k.StartsWith(mine, StringComparison.Ordinal))) Failed.TryRemove(k, out _);
+    }
 
     /// <summary>One that is already here, so nothing blinks.</summary>
-    public static BitmapSource? Now(string url, int pixels) => Kept.TryGetValue(KeyOf(url, pixels), out var w) && w.TryGetTarget(out var b) ? b : null;
+    public static BitmapSource? Now(string url, int pixels, Hub? of = null) => Kept.TryGetValue($"{pixels}|{Mine(url, of)}", out var w) && w.TryGetTarget(out var b) ? b : null;
 
-    public static async Task<BitmapSource?> Get(string url, int pixels = 0)
+    public static async Task<BitmapSource?> Get(string url, int pixels = 0, Hub? of = null)
     {
-        if (Now(url, pixels) is { } b) return b;
-        var data = await Bytes(url);
+        if (Now(url, pixels, of) is { } b) return b;
+        // Whose it is is settled as it is asked for: another account may be in use when it comes.
+        var key = $"{pixels}|{Mine(url, of)}";
+        var data = await Bytes(url, of);
         if (data is null) return null;
         var made = await Task.Run(() => Decode(data, pixels));
-        if (made is not null) Kept[KeyOf(url, pixels)] = new(made);
+        if (made is not null) Kept[key] = new(made);
         return made;
     }
 
     /// <summary>The file itself: from this PC when it was read before.</summary>
-    public static Task<byte[]?> Bytes(string url)
+    public static Task<byte[]?> Bytes(string url, Hub? of = null)
     {
-        var key = Mine(url);
+        var key = Mine(url, of);
+        var by = of ?? _hub;
         if (Failed.TryGetValue(key, out var at) && DateTime.UtcNow - at < TimeSpan.FromSeconds(30)) return Task.FromResult<byte[]?>(null);
         return Reading.GetOrAdd(key, k => Task.Run(async () =>
         {
             var u = url;
             try
             {
-                if (_hub is not { } hub) return null;
+                if (by is not { } hub) return null;
                 if (File.Exists(u)) return await File.ReadAllBytesAsync(u);
                 var whose = hub.Session.Current;
                 var file = Path.Combine(hub.Places.Cache, "p-" + Places.Hash(key)[..32]);
                 if (Places.Read(file) is { Length: > 0 } kept) { try { File.SetLastWriteTimeUtc(file, DateTime.UtcNow); } catch (IOException) { } return kept; }
                 await Few.WaitAsync();
-                try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && whose == hub.Session.Current) Places.Write(file, b); FileShut.Heard(url, null); return b; } finally { Few.Release(); }
+                try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && (whose is null ? hub.Session.Current is null : whose.Is(hub.Session.Current))) Places.Write(file, b); FileShut.Heard(url, null); return b; } finally { Few.Release(); }
             }
-            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; if (e is ApiError a) FileShut.Heard(url, a); return null; }
+            // (The account it was asked for may have been signed out since: nothing answers for it any more.)
+            catch (Exception e) when (e is ApiError or ObjectDisposedException or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; if (e is ApiError a) FileShut.Heard(url, a); return null; }
             finally { Reading.TryRemove(key, out _); }
         }));
     }
@@ -82,12 +91,20 @@ public static class Pictures
     }
 
     /// <summary>What was kept and not looked at for a month goes.</summary>
-    public static void Tidy() => _ = Task.Run(() =>
+    public static void Tidy(Accounts all)
     {
-        // Files from open documents, made for another program or on their way to where they were saved.
-        try { foreach (var d in new DirectoryInfo(_hub!.Places.Files).EnumerateDirectories("opened-*")) if (d.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-7)) d.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        try { foreach (var f in new DirectoryInfo(_hub!.Places.Cache).EnumerateFiles("p-*")) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-30)) f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-    });
+        // (Those from before each account had a folder of its own, too.)
+        var at = all.All.Select(h => h.Places).Append(all.Places).ToList();
+        _ = Task.Run(() =>
+        {
+            foreach (var p in at)
+            {
+                // Files from open documents, made for another program or on their way to where they were saved.
+                try { foreach (var d in new DirectoryInfo(p.Files).EnumerateDirectories("opened-*")) if (d.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-7)) d.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                try { foreach (var f in new DirectoryInfo(p.Cache).EnumerateFiles("p-*")) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-30)) f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        });
+    }
 }
 
 /// <summary>A picture that fills its squircle. While it is not there: a quiet ground. A GIF moves.</summary>

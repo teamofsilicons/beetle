@@ -117,7 +117,7 @@ public sealed class SidePage : Grid
             var (spec, f) = (c.Spec, Here.Repo.Features);
             var words = c.Silicon ? spec?.Description : null;
             col.Children.Add(new Avatar(c.Who, 76).Middle());
-            col.Children.Add(Heading(c.Title).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 10, 0, 0));
+            col.Children.Add(Ai.Beside(Heading(c.Title).With(t => t.TextAlignment = TextAlignment.Center).Middle().Pad(0, 10, 0, 0), c.Who));
             col.Children.Add(new Selectable { Text = c.Who.Id, FontFamily = Skin.Font, FontSize = 13, Foreground = Skin.Soft, HorizontalAlignment = HorizontalAlignment.Center });
             if (!words.IsBlank()) col.Children.Add(Small(words, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 6, 0, 0));
             col.Children.Add(Row(8, Btn("Call", Kind.Second, "phone", () => _v.Call()), c is { Silicon: true, Guest: false } ? Btn("Settings", Kind.Second, "gear-six", () => Here.Shell.Go("silicon/" + c.Handle)) : null).Middle().Pad(0, 14, 0, 0));
@@ -131,10 +131,12 @@ public sealed class SidePage : Grid
                 if (f.Contacts) { col.Children.Add(Section("Contact")); col.Children.Add(PersonCard.Contact(c.Who)); }
                 col.Children.Add(Card(ListRow("Remove this chat", "From your list. The other person keeps theirs.", "trash", click: () => Here.Do(async () => { if (await Here.Shell.Confirm($"Remove {c.Title}?", "The chat leaves your list. It comes back when one of you writes.", "Remove", true) && await Here.Repo.Remove(item.Key)) Here.Shell.LeaveChat(item.Key); }), danger: true)).Pad(0, 18, 0, 0));
             }
+            if (Blocking.Rows(c.Who) is { } rows) col.Children.Add(rows.Pad(0, 18, 0, 0));
         }
         void OnChat(Part p) { if (p.HasFlag(Part.Header)) Show(); }
-        col.Loaded += (_, _) => { c.Changed -= OnChat; c.Changed += OnChat; Show(); };
-        col.Unloaded += (_, _) => c.Changed -= OnChat;
+        var blocks = Here.Hub.Trust.Blocks;
+        col.Loaded += (_, _) => { c.Changed -= OnChat; c.Changed += OnChat; blocks.Changed -= Show; blocks.Changed += Show; Show(); };
+        col.Unloaded += (_, _) => { c.Changed -= OnChat; blocks.Changed -= Show; };
         _ = c.LoadInfo();
         return Scroll(col);
     }
@@ -147,10 +149,10 @@ public static class PersonCard
     {
         ISheet s = null!;
         var at = new Border();
-        void Draw(Who w) => at.Child = Col(12, new Avatar(w, 84).Middle(), Heading(w.Label).With(t => t.TextAlignment = TextAlignment.Center),
+        void Draw(Who w) => at.Child = Col(12, new Avatar(w, 84).Middle(), Ai.Beside(Heading(w.Label).With(t => t.TextAlignment = TextAlignment.Center).Middle(), w),
             new Selectable { Text = w.Id, FontFamily = Skin.Font, FontSize = 13, Foreground = Skin.Soft, HorizontalAlignment = HorizontalAlignment.Center },
             Btn("Message", Kind.Primary, "chat-circle").Does(async () => { var key = await Here.Repo.StartChat([w.Id], null); s.Close(); Here.Shell.OpenChat(key); }).Middle(),
-            Here.Repo.Features.Contacts && Here.Repo.Items.All(i => i.AccountId != w.Id || i.Role != "custodian") ? Contact(w) : null);
+            Here.Repo.Features.Contacts && Here.Repo.Items.All(i => i.AccountId != w.Id || i.Role != "custodian") ? Contact(w) : null, Blocking.Rows(w, () => s.Close()));
         Draw(who);
         s = Here.Shell.Sheet(who.IsSilicon ? "Silicon" : "Person", at, 380);
         if (who.Name == who.Id || who.Name.Length == 0) Here.Do(async () => { var r = await Here.Api.Get($"/api/people/lookup?id={who.Id.Enc()}"); if (r["account"].IsObject) Draw(new Who(r["account"])); });

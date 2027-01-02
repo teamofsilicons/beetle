@@ -1,6 +1,9 @@
 namespace Beetle.Core;
 
 public sealed record Command(string Name, string Icon, string Hint);
+
+/// <summary>An answer that failed, and, when Beetle was what stopped it, the message it was for.</summary>
+public sealed record FailedTurn(Entry Turn, Entry? Asked);
 public sealed record Suggestion(string Kind, string Id, string Title, string Detail = "", string? Icon = null, Who? Who = null, string? Image = null);
 public sealed record Editing(string Id, string Was, string Snippet);
 
@@ -188,11 +191,16 @@ public sealed class Chat
     public bool Group => Item?.IsGroup == true || Info?.Kind == "group";
     public Who Who => Item?.Who ?? Spec?.Who ?? new Who(Silicon ? "si:" + Handle : Key[2..], Title, null, Silicon ? "silicon" : null);
     public bool Guest => (Item?.Role ?? Spec?.Role) == "guest";
+    /// <summary>Whether they can let somebody in to this silicon: whoever looks after it; in an organization whom it lets, or who may invite people to all of it.</summary>
+    public bool MayLetIn => Silicon && (Spec?.OrgId is null ? !Guest : Spec.Can.Guests || Repo.Me?.Can.Invite == true);
     public bool Working => Live is not null;
     /// <summary>In use though not on screen: something of it is still on its way.</summary>
     public bool Busy => _syncing || _delayed || _resting || Uploads.Count > 0 || _sending.Count > 0;
     /// <summary>Someone on this Beetle wrote first, and the carbon has not kept or removed the chat yet.</summary>
     public bool Asked => (Repo.Loaded ? Repo.Item(Key) : Item)?.Asks == true || Repo.RequestOf(Cid) is not null;
+
+    /// <summary>They blocked whoever it is with: it is folded up, and nothing can be written in it.</summary>
+    public bool Shut => !Group && (_hub.Trust.Blocks is { Known: true } b ? b.Has(Who) : Item?.Blocked == true);
 
     internal Chat(Hub hub, string key)
     {
@@ -630,7 +638,7 @@ public sealed class Chat
         SyncDraft();
     }
 
-    private void Full() => _hub.Say("Couldn’t save on this PC. Free up space before closing the chat.");
+    private void Full() => _hub.Say("We can’t save on this PC right now. Before you close the chat, please copy what you wrote, or make some room.");
 
     /// <summary>How long they have to have stopped typing for what they wrote to be a draft, to the list and to Beetle.</summary>
     public static TimeSpan Pause { get; set; } = TimeSpan.FromSeconds(1);
@@ -784,11 +792,27 @@ public sealed class Chat
     /// <summary>Words sent as they are, past the composer (a button of an interface, a notification's reply).</summary>
     public void Say(string text, string? replyTo = null) { if (text.Trim() is { Length: > 0 and <= MaxText } t) Go([Outgoing.New(t, null, replyTo, Silicon ? Model : null)]); }
 
+    /// <summary>The last answer when it failed and something can be done about it: asked again, or looked at. Nothing once they went on.</summary>
+    public FailedTurn? Failed
+    {
+        get
+        {
+            if (!Silicon || Live is not null || Out.Count > 0 || Entries.Count == 0 || Entries[^1] is not { Role: "silicon", Failed: true } last) return null;
+            var asked = last.Cause == "stopped" ? Entries.LastOrDefault(e => e.Role != "silicon") : null;
+            if (asked is not { Mine: true } || asked.Text.IsBlank()) asked = null;
+            return asked is null && last.Detail is null ? null : new(last, asked);
+        }
+    }
+
+    /// <summary>The same words once more. What came with them is found by the message it answers.</summary>
+    public void AskAgain() { if (Failed?.Asked is { } a) Say(a.Text, a.Attachments.Count > 0 ? a.Id : a.Reply?.Id); }
+
     private bool Go(List<Outgoing> list)
     {
         Out.AddRange(list);
         if (!SaveOut()) { Out.RemoveRange(Out.Count - list.Count, list.Count); return false; }
         LastSent = list[^1].Nonce;
+        foreach (var f in list.SelectMany(Counted.In).Distinct()) _hub.Measure.Feature(f);
         if (!Silicon) TypingOut(false);
         Tell(Part.Thread);
         foreach (var o in list) Deliver(o.Nonce);
@@ -1022,6 +1046,25 @@ public sealed class Chat
         Tell(Part.Composer);
     }
 
+    /// <summary>Takes out all that was about to be sent with the message. What it answers is what <see cref="PutBack"/> brings again.</summary>
+    public IReadOnlyList<Attachment> DetachAll()
+    {
+        var all = Attachments.ToList();
+        foreach (var a in all) Detach(a);
+        return all;
+    }
+
+    public void PutBack(IReadOnlyList<Attachment> all)
+    {
+        foreach (var a in all.Where(a => !Attachments.Contains(a)))
+        {
+            Attachments.Add(a);
+            if (a.Ref is null) Send(a);
+        }
+        SaveDraft();
+        Tell(Part.Composer);
+    }
+
     public void Voice(string file, int ms, bool send)
     {
         var a = new Attachment { Kind = "audio", Name = "voice-note" + Path.GetExtension(file), Mime = Mimes.Of(file), Size = new FileInfo(file).Length, Voice = true, Duration = Math.Max(1, ms), Local = file };
@@ -1145,7 +1188,7 @@ public sealed class Chat
         if (Repo.Features.Shared) o.Add(new("shared", "files", "Shared files, links and audio"));
         if (Repo.Features.Search) o.Add(new("search", "magnifying-glass", "Search this chat"));
         if (own) o.Add(new("settings", "gear-six", "Open settings"));
-        if (own) o.Add(new("share", "user-plus", "Share this silicon"));
+        if (MayLetIn) o.Add(new("share", "user-plus", "Share this silicon"));
         if (!Silicon || Cid is not null) o.Add(new("info", "info", "About this chat"));
         return o;
     }
@@ -1185,14 +1228,14 @@ public sealed class Chat
 
     private void Offer(List<Suggestion> list) { if (Suggestions.SequenceEqual(list)) return; Suggestions = list; Tell(Part.Suggestions); }
 
-    /// <summary>Everyone "@" can name: this chat's people first, then anyone in the chat list, then who Beetle finds.</summary>
+    /// <summary>Everyone "@" can name: this chat's people first, then anyone in the chat list, then who Beetle finds; in an organization its own people and silicons before others.</summary>
     private List<Suggestion> Mentions(string q)
     {
         var pool = new Dictionary<string, Who>();
         foreach (var w in (Info?.Members ?? []).Where(w => !w.Me && !w.Deleted)) pool.TryAdd(w.Id, w);
         if (Silicon) pool[Who.Id] = Who;
-        foreach (var i in Repo.Items.Where(i => i is { IsGroup: false, AccountId: not null })) pool.TryAdd(i.AccountId!, i.Who);
-        foreach (var w in _found) pool.TryAdd(w.Id, w);
+        var rest = Repo.Items.Where(i => i is { IsGroup: false, AccountId: not null }).Select(i => i.Who with { Id = i.AccountId! }).Concat(_found);
+        foreach (var w in Repo.Me?.Org is { } org ? rest.OrderByDescending(w => org.Has(w.Id)) : rest) pool.TryAdd(w.Id, w);
         pool.Remove(Repo.MyId ?? "");
         return pool.Values.Where(w => q.Length == 0 || w.Id.Contains(q, StringComparison.OrdinalIgnoreCase) || w.Label.Split(' ').Any(p => p.StartsWith(q, StringComparison.OrdinalIgnoreCase)))
             .Take(8).Select(w => new Suggestion("mention", w.Id, w.Label, w.Id, null, w)).ToList();

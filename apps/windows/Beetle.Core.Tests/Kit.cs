@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http;
 using System.Text;
 using Beetle.Core;
 
@@ -133,15 +134,5 @@ public static class Until
     {
         var until = DateTime.UtcNow.AddSeconds(seconds);
         while (!what()) { if (DateTime.UtcNow > until) Assert.Fail(saying); await Task.Delay(15); }
-    }
-}
-
-public static class Make
-{
-    public static Hub Hub(Temp at, FakeBeetle beetle, bool signedIn = true)
-    {
-        var hub = new Hub(new Places(at["beetle"]), new PlainSeal(), "https://beetle.test", "test", beetle);
-        if (signedIn) hub.Session.Save(new SignIn("https://beetle.test", "sid-1", "c:ana"));
-        return hub;
     }
 }

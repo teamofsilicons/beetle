@@ -60,7 +60,7 @@ public class CallLogTests
         Assert.StartsWith("Called · ", Past.People[0].Words);
         Assert.Contains(" – ", Past.People[0].Words);
         Assert.Equal("No answer", Past.People[1].Words);
-        Assert.Equal("The recording is in Silicon Ring’s archive. Getting it back takes up to 12 hours.", Past.Recording!.Words);
+        Assert.Equal("It’s in the archive by now. Getting it back takes up to 12 hours.", Past.Recording!.Words);
         Assert.Null(new CallRecording("ready").Words);
         Assert.Null(Past.Voicemail);
         Assert.StartsWith("Ana called you\n", Past.Copied);

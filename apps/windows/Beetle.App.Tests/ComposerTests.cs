@@ -15,6 +15,7 @@ using Beetle.App.Ui;
 namespace Beetle.App.Tests;
 
 /// <summary>The message box: its measures, and what becomes of what is typed. The walk (Look.cs) uses it with a real mouse.</summary>
+[Faults]
 public class ComposerTests
 {
     private sealed class House : HttpMessageHandler
@@ -53,11 +54,8 @@ public class ComposerTests
     private static void With(Func<Around, Task> what) => Assert.True(Pc.One.On.InvokeAsync(async () =>
     {
         var house = new House();
-        using var hub = new Hub(new Places(Pc.One.Folder("box-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", house);
-        hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
-        var was = Here.Hub;
-        var calls = Here.Calls;
-        Here.Hub = hub;
+        using var stage = new Stage("box", house);
+        var hub = stage.Hub;
         Here.Calls = new Calls(hub, new CallAudio());
         var chat = hub.Chats.Of("s:scout");
         var view = new ChatView(chat);
@@ -73,7 +71,6 @@ public class ComposerTests
         {
             view.Close();
             await Pc.Left(view, w.Close);
-            (Here.Hub, Here.Calls) = (was, calls);
         }
     }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 

@@ -114,10 +114,8 @@ internal static class Look
             var r = await web.GetAsync(flow.Address(Here.Api.Server));
             var (code, problem) = SignInFlow.Read(r.Headers.Location?.OriginalString);
             if (code is null) throw new InvalidOperationException($"No sign-in: {problem ?? r.StatusCode.ToString()}");
-            await Here.Repo.Redeem(Here.Api.Server, code, flow.Verifier);
+            await Here.Accounts.Redeem(Here.Api.Server, code, flow.Verifier);
         }
-        App.Began();
-        Here.Shell.SignedIn();
         Must(await Until(() => Here.Repo.Loaded && Here.Repo.Me?.Account is not null), "signed in and read", log);
     }
 
@@ -141,6 +139,9 @@ internal static class Look
             shell.Go("");
             shell.Go("home");
             await Shot("home");
+            // (The picture of a window has no title bar: this one of the screen shows it above the sheet.)
+            try { shell.Activate(); await Task.Delay(400); File.WriteAllBytes(Path.Combine(_to, $"{++_n:00}-title-bar.png"), Sys.WindowsPc.Picture(J.Obj()).Item2!); }
+            catch (Exception e) when (e is not OutOfMemoryException) { Reached("no picture of the screen: " + e.Message); }
             if (Under(shell).OfType<FootPanel>().FirstOrDefault() is { } foot)
             {
                 await Shot("foot", only: foot);
@@ -200,10 +201,24 @@ internal static class Look
                 Here.Repo.OnFeed(ev);
                 chat.OnEvent(ev);
             }
-            State("running");
-            Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
+            void Works()
+            {
+                State("running");
+                Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
+            }
+            bool Shows() => Under(shell).OfType<Avatar>().Count(a => a.Works.At && a.ToolTip is "Using git") >= 2 && Said("chat-state") == "Using git";
+            // The server behind this is a real one, and may say meanwhile how Scout really is: that is shown then, as it should be, and this is said again.
+            var shown = false;
+            for (var i = 0; i < 4; i++)
+            {
+                Works();
+                await Settle();
+                // (Still at work and not shown: that is Beetle's own fault.)
+                if ((shown = Shows()) || Here.Repo.Item(key)?.State == "running") break;
+                log.Add($"note  the server said how Scout is: {Here.Repo.Item(key)?.State}");
+            }
             await Shot("chat-at-work");
-            Must(Under(shell).OfType<Avatar>().Count(a => a.Works.At && a.ToolTip is "Using git") >= 2 && Said("chat-state") == "Using git", "a silicon at work says so in the list and over its chat", log);
+            Must(shown, "a silicon at work says so in the list and over its chat", log);
             State(was);
             await Settle();
             Must(!Under(shell).OfType<Avatar>().Any(a => a.Works.At), "and no longer once it isn't", log);
@@ -275,7 +290,7 @@ internal static class Look
             shell.Go("settings");
             await Settle(1200);
             await Shot("settings");
-            foreach (var s in SettingsAt.Sections) { shell.Go("settings/" + s.Id); await Settle(700); await Shot("settings-" + s.Id); }
+            foreach (var s in SettingsAt.For(Here.Repo.Me).Where(s => s.Id != "privacy" || !SettingsThings.NoPrivacy)) { shell.Go("settings/" + s.Id); await Settle(700); await Shot("settings-" + s.Id); }
             Must(shell.Settings?.At == "help", "every part of Settings opens", log);
             shell.Settings!.Find();
             if (Keyboard.FocusedElement is Box find) find.Text = "quiet";
@@ -309,12 +324,12 @@ internal static class Look
             shell.Go("pc/terminals");
             shell.Activate();
             var ask = new Core.Computer.Item(new Job("look1", "run", Parts.Terminal, J.Obj(("command", "winget upgrade --all"), ("cwd", "~")), "Three of your apps have security updates.", who, false, 600, false, 0));
-            AskWindow.Open(ask);
+            AskWindow.Open(Here.Pc, ask);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } q) { log.Add($"ok    a question comes up over the terminals, with Beetle {(shell.IsActive ? "" : "not ")}in front"); await Shot("ask", q); q.Close(); }
             else Must(false, "the question is shown", log);
             Here.Pc.May.Forget();
             var first = new Core.Computer.Item(new Job("look2", "screenshot", Parts.Screen, J.Obj(), "To see what the installer says.", who, true, 600, false, 0));
-            AskWindow.Open(first);
+            AskWindow.Open(Here.Pc, first);
             if (Application.Current.Windows.OfType<AskWindow>().FirstOrDefault() is { } f) { Must(Under(f).OfType<Press>().Count(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) is "deny" or "each" or "always") == 3, "the first question has the three choices", log); await Shot("ask-first", f); f.Close(); }
             else Must(false, "the first question is shown", log);
         });
@@ -346,7 +361,7 @@ internal static class Look
         await Part_("widgets", log, async () =>
         {
             var widget = J.Obj(("key", "look"), ("title", "Today"), ("tone", "blue"), ("silicon", scout), ("rows", J.Arr([J.Obj(("id", "a"), ("text", "Design review"), ("check", true)), J.Obj(("id", "b"), ("text", "Call the dentist"), ("check", false))])), ("text", "2 things"));
-            shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium"), WidgetPage.Look(widget, "small")), 460);
+            shell.Sheet("Widgets", Col(12, WidgetPage.Look(widget, "medium", Here.Pc), WidgetPage.Look(widget, "small", Here.Pc)), 460);
             await Shot("widgets");
             shell.CloseSheets();
         });

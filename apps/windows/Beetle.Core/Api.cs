@@ -13,6 +13,9 @@ public sealed class ApiError(int status, string code, string message, string? hi
     public string? Hint { get; } = hint;
     public J Body { get; } = body ?? J.Null;
 
+    /// <summary>Their organization doesn't allow an app that Beetle needs. Every address of that account says so until it does.</summary>
+    public const string NotAllowed = "organization_blocks_app";
+
     public bool Offline => Status == 0;
     /// <summary>No connection, or Beetle busy: worth another try by itself.</summary>
     public bool Soft => Status == 0 || Status >= 500;
@@ -20,13 +23,13 @@ public sealed class ApiError(int status, string code, string message, string? hi
     public bool NotThere => Status == 404 && Code is "http_404" or "not_found" && Body["error"].Said("hint") is null;
     public string Saying => Hint.IsBlank() ? Message : $"{Message} {Hint}";
 
-    public static ApiError Unreachable() => new(0, "offline", "Can’t reach Beetle right now.", "Check your connection.");
+    public static ApiError Unreachable() => new(0, "offline", "We can’t reach Beetle.", "Is your internet on?");
 }
 
 public static class Saying
 {
     /// <summary>What to tell the carbon about any failure.</summary>
-    public static string Of(Exception e) => e is ApiError a ? a.Saying : "Something went wrong. Try again.";
+    public static string Of(Exception e) => e is ApiError a ? a.Saying : SureWords.OurSide;
 }
 
 /// <summary>
@@ -43,11 +46,21 @@ public sealed class Api : IDisposable
 
     /// <summary>Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts).</summary>
     public event Action? SignedOut;
+    /// <summary>Their organization doesn't allow an app that Beetle needs: its name, if it was said. The sign-in goes on.</summary>
+    public event Action<string>? Blocked;
     // Only the sign-in in use can end: an answer to the one before it says nothing about this one.
     private void Ended(HttpRequestMessage asked)
     {
-        if (_store.Current is { } s && asked.Headers.TryGetValues("Cookie", out var c) && c.Contains($"beetle_sid={s.Sid}")) SignedOut?.Invoke();
+        if (_store.Current is { } s && asked.Options.TryGetValue(By, out var sid) && sid == s.Sid) SignedOut?.Invoke();
     }
+    private static readonly HttpRequestOptionsKey<string> By = new("by");
+    /// <summary>What Beetle gave this PC to keep when somebody here was turned away (<see cref="Trust.Kept"/>).</summary>
+    internal Func<string?>? Age { get; init; }
+    /// <summary>This account has something to settle first, or can't use Beetle now. True: even the feed says so.</summary>
+    public event Action<bool>? Stands;
+    /// <summary>The accounts signed in here beside this one. Only what is about the whole PC says them.</summary>
+    internal Func<IEnumerable<SignIn>>? Beside { get; init; }
+    private static readonly string[] OfTheDevice = ["/api/feed", "/api/device/", "/api/trust", "/api/auth/", "/api/phone/devices/"];
     /// <summary>The build Beetle says it is, when an answer carries it.</summary>
     public string? Build { get; private set; }
 
@@ -77,8 +90,14 @@ public sealed class Api : IDisposable
         var req = new HttpRequestMessage(method, Url(path));
         req.Headers.TryAddWithoutValidation("User-Agent", _agent);
         // The sign-in goes to Beetle itself and nowhere else: same scheme, host and port.
-        if ((by ?? _store.Current) is { } s && Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0)
-            req.Headers.TryAddWithoutValidation("Cookie", $"beetle_sid={s.Sid}");
+        if (Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0) return req;
+        // This app knows organizations, and the steps before Beetle opens: Beetle tells it of them.
+        req.Headers.TryAddWithoutValidation("Beetle-Knows", "orgs, trust");
+        if (Age?.Invoke() is { Length: > 0 } keep) req.Headers.TryAddWithoutValidation("Beetle-Age", keep);
+        if ((by ?? _store.Current) is not { } s) return req;
+        req.Options.Set(By, s.Sid);
+        var also = by is null && Beside is { } all && OfTheDevice.Any(d => req.RequestUri!.AbsolutePath.StartsWith(d, StringComparison.Ordinal)) ? string.Join('.', all().Where(o => o.Base == s.Base && !o.Same(s)).Select(o => o.Sid).Take(SignIns.Most - 1)) : "";
+        req.Headers.TryAddWithoutValidation("Cookie", also.Length == 0 ? $"beetle_sid={s.Sid}" : $"beetle_sid={s.Sid}; beetle_also={also}");
         return req;
     }
 
@@ -116,6 +135,12 @@ public sealed class Api : IDisposable
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { throw ApiError.Unreachable(); }
     }
 
+    private void Refuses(HttpRequestMessage asked, J? err, bool feed = false)
+    {
+        if (err?.S("code") == ApiError.NotAllowed) Blocked?.Invoke(err["details"].Said("app") ?? "");
+        else if (Trust.Stops(err?.Said("code")) && _store.Current is { } s && asked.Options.TryGetValue(By, out var sid) && sid == s.Sid) Stands?.Invoke(feed);
+    }
+
     private J Read(HttpRequestMessage req, HttpResponseMessage res, byte[] data)
     {
         if (res.Headers.TryGetValues("x-beetle-build", out var b)) Build = b.FirstOrDefault() ?? Build;
@@ -124,7 +149,8 @@ public sealed class Api : IDisposable
         if (status is >= 200 and < 300) return json ?? J.Null;
         if (status == 401) Ended(req);
         var err = json?["error"] ?? J.Null;
-        throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? $"Beetle answered {status}.", err.So("hint"), json);
+        if (status == 403) Refuses(req, err);
+        throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? SureWords.Status(status), err.So("hint"), json);
     }
 
     /// <summary>Sends a file as the body itself, as Beetle's upload routes take it. <paramref name="sent"/> hears how many bytes have left.</summary>
@@ -222,7 +248,12 @@ public sealed class Api : IDisposable
                 if (res.StatusCode == HttpStatusCode.Unauthorized) { Ended(req); res.Dispose(); yield break; }
                 if (res.StatusCode == HttpStatusCode.NotFound && stopAt404) { res.Dispose(); yield break; }
                 if (res.IsSuccessStatusCode) reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), Encoding.UTF8);
-                else { res.Dispose(); res = null; }
+                else
+                {
+                    if (res.StatusCode == HttpStatusCode.Forbidden) Refuses(req, J.Parse(await res.Content.ReadAsByteArrayAsync(opening.Token).ConfigureAwait(false))?["error"], path.StartsWith("/api/feed", StringComparison.Ordinal));
+                    res.Dispose();
+                    res = null;
+                }
             }
             catch (Exception e) when (e is HttpRequestException or IOException || e is OperationCanceledException && !ct.IsCancellationRequested) { res?.Dispose(); res = null; }
             catch (OperationCanceledException) { res?.Dispose(); yield break; }

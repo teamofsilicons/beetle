@@ -56,7 +56,7 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     {
         if (r.S("kind") != "done") return false;
         if (r.S("status") == "authenticated") Connected = r.So("account") ?? Step?.Account ?? "";
-        else Problem = r.Said("message") ?? "That sign-in didn’t go through.";
+        else Problem = r.Said("message") ?? "That sign-in didn’t go through. Nothing was changed.";
         _stop.Cancel();
         _listener?.Dispose();
         _listener = null;
@@ -101,8 +101,8 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     /// <summary>What a field of its form is called: a key alone by whose it is, as it was chosen.</summary>
     public string LabelOf(Field f) => Way is { Method: "api_key" } w && Step?.Fields.Count == 1 ? w.Words : f.Label;
 
-    public Task Submit(string code) => Send(("code", code.Trim()), "Not finished yet. Check what you pasted and try again.");
-    public Task Submit(IReadOnlyDictionary<string, string> fields) => Send(("fields", J.Obj(fields.Select(f => KeyValuePair.Create(f.Key, (J)f.Value.Trim()!)))), "That wasn’t accepted. Check it and try again.");
+    public Task Submit(string code) => Send(("code", code.Trim()), $"{Provider.Name} didn’t take that code. It may be cut off or too old. Please copy all of it once more.");
+    public Task Submit(IReadOnlyDictionary<string, string> fields) => Send(("fields", J.Obj(fields.Select(f => KeyValuePair.Create(f.Key, (J)f.Value.Trim()!)))), $"{Provider.Name} didn’t take that. Please check it and try again.");
 
     private async Task Send((string, J?) what, string otherwise)
     {
@@ -230,7 +230,9 @@ public sealed class SiliconSettings(Hub hub, string handle) : IMinds
 
     private void Take(J r) { Spec = new SiliconSpec((Spec?.Raw ?? J.Obj()).Merge(r)); Problem = null; Changed?.Invoke(); }
 
-    public async Task Load() { try { Take(await hub.Api.Get(At)); } catch (ApiError e) { Problem = e.Saying; Changed?.Invoke(); } }
+    /// <summary>It is there, for others in their organization.</summary>
+    public bool NotTheirs { get; private set; }
+    public async Task Load() { try { Take(await hub.Api.Get(At)); NotTheirs = false; } catch (ApiError e) { (Problem, NotTheirs) = (e.Saying, e.Code == "no_right"); Changed?.Invoke(); } }
 
     private async Task<bool> Do(Func<Task<J>> how)
     {

@@ -43,13 +43,84 @@ on the loopback address, for that one page and its `state`, until the sign-in is
 `Views/SettingsHub.cs` lies over the window, with the chat left as it was under it. Where each part is, which older names
 lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
 that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
-silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
+silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it (an
+organization's are in `SettingsFind.OfOrg`).
 `Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. So do Ctrl+comma, the button
 beside the plus over the chat list, and the menu at its foot.
 
-The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards: the accounts on this PC with a tick at the
-one in use, Settings, Sign out, and over them what silicons ask about this PC. The accounts come from one list, `Views/AccountsHere.cs`, with
-one in it today: switching between several is done there. The rings beside it are your Home, and open it; a guest has none.
+The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards (`Views/AccountsHere.cs`): the accounts on this
+PC with a tick at the one in use, Add an account, Settings, Sign out, and over them what silicons ask about this PC. The rings beside it are your
+Home, and open it; a guest has none.
+
+## Several accounts
+
+Up to ten accounts are signed in side by side (docs/organizations.md, "Several accounts on one device"). `Beetle.Core/Accounts.cs` has them all:
+each is a `Hub` of its own, with its sign-in, its chats, drafts, files and settings in folders of its own, and a `PcLink` of its own
+(`Computer/Computers.cs`), with its own permissions. So what belongs to one has no way to another, and a part of this PC that is allowed in one account
+isn't in any other. One is in use, `Here.Hub`. Only its feed is open, and what comes for the others comes through it, marked with whose it is.
+
+- **Switching** draws what is known and waits for nothing. `Accounts.Leaving` is when everything on screen lets go of the account it began with, and
+  `Switched` when the next one is there. So whatever listens to an account keeps the `Hub` it began with, and never asks `Here.Hub` again at its end.
+- **Outside the window** everything carries its account: a notification and what is answered in it (`Sys/Toasts.cs`, the word `as`), the taskbar's list
+  (`--as`), a call, a question about this PC, an open document. With one account nothing is named anywhere.
+- **Whoever updates** keeps what they had: the one sign-in of before becomes the first, and its folders stay. `AccountsTests` opens a folder that the
+  version before this wrote.
+- **An organization can take away an app Beetle needs.** Its account then waits, still signed in (`Repo.Blocked`): a page says why, its notifications go,
+  another account's feed brings what comes for the rest (`Accounts.Hears`), and it goes on by itself once the app is allowed again.
+- **How loud an account is** is kept by Beetle for all its devices (`Loudness.cs`, `LoudPart`): mute, and quiet hours with their days. What that
+  means at this moment the server says for each (`attention`, `Attention.cs`). One that may not ring opens no call window and makes no sound.
+- A setting is this PC's (the window, sounds, the shortcut) unless it is named in `Prefs.OfTheAccount` (`Beetle.Core/Session.cs`).
+
+## Organizations
+
+What they are and what each address answers is in docs/organizations.md. What is decided is in `Beetle.Core/Org`, without a window and with tests
+(`OrgInsideTests`, `OrgRunTests`); what is drawn is in `Beetle.App/Org`.
+
+- **The pages that fill the window** (`Begin.cs`): how Beetle is used, making an organization, joining one, another account. `Shell.Go("org/new")`.
+- **Its parts in Settings** (`OrgPages.cs`, `People.cs`, `Teams.cs`, `Running.cs`, `ActivityPages.cs`) each read what they need with an `OrgRead` and are
+  drawn by `OrgView`, which has every state a page can be in: grey lines, from before, not theirs, gone, and Silicon Organizations not answering. Then
+  whatever is marked with `.Changes()` is off. So a new page says only what it reads and how it looks when that is there.
+- **Who sees what goes by `can`** of `/api/me`, never by a role: `SettingsAt.Has`. Beetle decides again for each request.
+- **What changes something** answers with a `Did`: what it came to in words, and the way back where there is one. What can't be taken back asks first.
+- **Trying it out.** `npm run dev:orgs` at the top of the repository starts Beetle with stand-ins and an organization with people in it.
+  `BEETLE_ORGS=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter OrgLiveTests` runs this app's own code against it.
+
+## Counting how Beetle is used
+
+What may be counted, when it is asked and every name are in docs/analytics.md. `Beetle.Core/Measure.cs` is this app's side, one for each account.
+
+- **Nothing is kept or sent until the server says `counting`**, and what wasn't sent is only in memory: switching, signing out and a no let go of it.
+- **Names come from `server/measure-names.json`** by `Counted.cs`: a place in the window to a screen, an automation id to a control (`.Counts("name")`
+  where there is none). `MeasureTests` reads that file, so a name that isn't in it fails there. No record has words, names or ids of anybody in it.
+- **A crash** is known by a mark in this PC's folder (`OpenMark`) that says how far Beetle came. Beetle takes it away when it is closed.
+- **The card** in the list of chats and the rows in Settings → Privacy (`Views/Counting.cs`) say what the server sends them. Both answers look the same, and nothing moves the keyboard to them.
+- **Trying it out.** `node test/standins/measure.js --port <port>`, then `BEETLE_MEASURE=http://127.0.0.1:<port> dotnet test Beetle.Core.Tests --filter MeasureLiveTests`.
+
+## Terms, reports, blocking and one's data
+
+What is asked, and every word of it, is in docs/trust.md. `Beetle.Core/Trust.cs` is this app's side, one for each account, and `Beetle.App/Trust/` is its pages.
+
+- **The words are the server's.** They come with each answer. Of our own are only small ones on buttons and rows, such as "Report" and "Show messages".
+- **Until `must` is over nothing else of the account is there.** `Shell.Must` puts the page over the window, closes its chats and holds back what they came for. Another account can still be gone to.
+- **The birth date** goes into the one request that says it. It isn't kept, logged or counted, and no example or hint stands in its fields.
+- **"AI"** (`Ai.Beside`) stands beside a silicon that isn't one's own where somebody may not know yet what it is. Not in the list of chats.
+- **Somebody blocked**: their chat is folded up (`Chat.Shut`), and in a group what they write is one line (`Fold`).
+- **Trying it out.** `npm run dev:orgs`, then `POST /api/dev/trust {"to":"new"}` and the other states. `TrustLiveTests` goes through them.
+  `Beetle.App.Tests/fixtures/trust.json` holds its answers for the window tests.
+
+## A sheet on the base
+
+The list and the window around it are the base (`Skin.Canvas`), and what is open lies on it as a sheet (`Make.Paper`): white, a fine edge,
+8 from the window's edges, clipped once. Windows' own title bar has the base's colour and the sheet begins right under it. Settings is made
+the same way, and so are the pages that fill the window (`Begin`, `SignInPage`): every page lies on a sheet. A document has a window of its own, so nothing lies beside a chat's sheet. The list has one width, so there is no grip.
+There is no dark look on Windows. `PaperTests` measures it and keeps pictures.
+
+## Days that are celebrated
+
+The server says what there is today and what it looks like (`docs/celebrations.md`); no festival, country or date is in the app.
+`Beetle.Core/Today.cs` asks while somebody looks at Beetle, keeps the day's answer for the next start, and `Spot` sees to it that the picture on
+the first page is there with the first drawing or not until the next time. `Views/Worn.cs` and the head of `SideBar` draw it. Nothing of it is
+logged or counted. To try it: `npm run dev:orgs`, then `/api/dev/today?day=2027-10-29&in=IN`.
 
 ## What floats
 
@@ -79,6 +150,13 @@ what the page says of itself.
 
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
+
+## Esc, starting, and what counts as read
+
+- **Esc closes one thing at a time**: what lies over the window (`Shell.Shortcuts`), then in the chat (`ChatView.Back`) suggestions, selecting, what is half done in the message
+  box, the page beside it, and in the end the chat. Whatever can take Esc for itself is asked first: the last steps hang on `KeyDown`, which comes after it.
+- **Beetle opens with the list and no chat**, also after changing accounts. Only an update that they pressed leads back to the chat (`Stay`).
+- **Read is only what is in front of them** (`Attention.InFront`): Beetle is the window in front, the screen is on, and nothing lies over the chat (`Shell.Covers`).
 
 ## Opening it
 
@@ -165,6 +243,14 @@ sees that one come back signed in, and takes it off the PC while it is open (it 
 
 The setup is not signed, so Windows SmartScreen warns the first time it is run.
 
+## Words where something is asked for or lost
+
+They are in `Beetle.Core/SureWords.cs`, from `docs/sensitive-words.md`, and `SureWordsTests` holds them to what then happens: signing
+out warns only of messages and drafts that would be lost and of silicons that work here, deleting says who may still know it, and an
+error says "on our side" only when it is. The answers to a silicon's question look alike, so that none of them pulls; for the terminal,
+files, other apps and scripts "Ask each time" comes first. A new wording of what is agreed to before calls that says nothing new keeps
+its number (`CallNotice.Today`), and nobody is asked again.
+
 ## What a silicon may do on this PC
 
 You choose, for each silicon and each part (files, terminal, other apps, the screen, the clipboard, scripts, and what phones
@@ -173,7 +259,7 @@ have too). It is in Settings → Computer use, with one menu for each part:
 | Choice | What it does |
 | --- | --- |
 | **Always allow** | It goes ahead, and nobody is asked. |
-| **Ask each time** | You are asked about each thing: Allow, Don't allow, or Always allow from now on. |
+| **Ask each time** | You are asked about each thing: Allow this one, Don't allow, or Always allow from now on. |
 | **Always in folders…** | Terminal and Files only. Free in the folders you pick, and you are asked about anything elsewhere. |
 | **Deny** | It is refused at once. The silicon hears that only you can change that, and not to ask again. |
 
@@ -224,6 +310,9 @@ How it is kept safe:
 - **Everything is written down** on this PC, under Settings → Computer use → Activity, for each account apart. Whoever signs in next sees
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
+- **The same PC under several accounts** is one machine to silicons of all of them: Beetle registers it with a number made by
+  hashing Windows' own id for this PC and the one of whoever is signed in to it. The ids themselves never leave it, and the
+  number is neither logged nor counted. Debug builds, and a Beetle with a settings folder of its own, leave it out.
 
 What this does not do: at "Ask each time" and "Always allow" a program runs as you, and could ask another program of yours (the
 Task Scheduler, say) to run something outside of these limits. Only "Always in folders" is held by Windows itself, for

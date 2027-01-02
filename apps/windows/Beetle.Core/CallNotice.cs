@@ -3,15 +3,15 @@ namespace Beetle.Core;
 /// <summary>
 /// What is agreed to before a first call, in the same words in every Beetle. A silicon's voice is OpenAI's, so a person's
 /// camera may reach it only once they said yes to these words, in this app. The yes is kept with the notice's number, for
-/// the account that gave it: new words get a new number, and everybody is asked again.
+/// the account that gave it: words that say something new get a new number, and everybody is asked again.
 /// </summary>
 public sealed class CallNotice(Hub hub)
 {
     public const int Today = 3;
     /// <summary>Said first to somebody who agreed to an older notice.</summary>
-    public const string Changed = "This has changed: silicons can now see video and shared screens on calls.";
-    public const string Recorded = "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.";
-    public const string Heard = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.";
+    public const string Changed = "New since you agreed: silicons can now see your camera and your screen while you share them.";
+    public const string Recorded = "Every call is recorded and written down, so you can look up later what was said. Everyone who was on it can do that too. Video isn’t recorded.";
+    public const string Heard = "Silicon Ring keeps the recording, and Deepgram writes down what’s said. When a silicon is on the call, OpenAI hears it, and sees your camera or your screen while you share them.";
 
     private string? Account => hub.Session.Current?.Name;
 

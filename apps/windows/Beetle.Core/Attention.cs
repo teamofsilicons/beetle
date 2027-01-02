@@ -9,6 +9,8 @@ public interface IDesk
     bool Away { get; }
     /// <summary>Beetle may show a notification here now: Windows lets it, and nothing fills the whole screen.</summary>
     bool Speaks { get; }
+    /// <summary>Whether Windows lets Beetle show notifications at all. Null: it isn't known.</summary>
+    bool? Notices => null;
 }
 
 /// <summary>Where nobody can say: somebody is taken to be there.</summary>
@@ -33,7 +35,8 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
 
     private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
     private (bool Here, bool Speaks, bool Front, bool Rings)? _told;
-    private DateTimeOffset _at, _sounded;
+    private DateTimeOffset _at;
+    private readonly Sounded _sounded = hub.Accounts?.Sounded ?? new();
     private double _idle;
     private bool _failed, _older, _again, _away, _left;
     private Task _saying = Task.CompletedTask;
@@ -41,10 +44,12 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
 
     /// <summary>As Beetle last said it: aloud, quiet, or not (which only pages hear, and is quiet here). Aloud until it says.</summary>
     public string How { get; private set; } = "aloud";
+    /// <summary>Whether a call for this account is heard: not while it is muted or in its quiet hours, unless they let calls through. Beetle says it.</summary>
+    public bool MayRing { get; private set; } = true;
     /// <summary>This Beetle says of each message whether it was seen. An older one leaves that to the app.</summary>
     public bool Knows { get; private set; }
     /// <summary>Beetle is in front, and the screen can be looked at.</summary>
-    public bool InFront => hub.Foreground && !hub.Desk.Away;
+    public bool InFront => hub is { Foreground: true, Covered: false } && !hub.Desk.Away;
 
     /// <summary>A message to tell of: its chat, what it is, and how loud.</summary>
     public event Action<string, Entry, Loud>? Tell;
@@ -117,7 +122,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         try
         {
             var r = await hub.Api.Request("POST", $"/api/feed/{hub.Repo.Tab}/here",
-                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true), ("rings", rings)), default, 10);
+                J.Obj(("here", here), ("idle", (int)Math.Clamp(hub.Desk.Idle, 0, 1e6)), ("speaks", speaks), ("front", front && !hub.Desk.Away), ("items", true), ("rings", rings), ("notices", hub.Desk.Notices is { } n ? n && hub.Prefs.On("notify", true) ? "on" : "off" : null)), default, 10);
             _failed = false;
             if (r.So("how") is { } how) How = how;
         }
@@ -132,8 +137,8 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     public Loud Now(bool here = false)
     {
         if (How != "aloud" && !here) return new(false, false);
-        if (_now() - _sounded < Together) return new(true, false);
-        _sounded = _now();
+        if (_now() - _sounded.At < Together) return new(true, false);
+        _sounded.At = _now();
         return new(true, true);
     }
 
@@ -143,8 +148,8 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
         switch (ev.Type)
         {
             case "hello": _counts = ev["dm"].IsNull || ev.B("dm"); break;
-            case "attention": (Knows, How) = (true, ev.So("how") ?? "aloud"); break;
-            case "message" when ev.So("key") is { } key && ev["entry"].IsObject: Message(key, new Entry(ev["entry"]), ev.B("seen")); break;
+            case "attention": (Knows, How, MayRing) = (true, ev.So("how") ?? "aloud", ev["rings"].Flag != false); break;
+            case "message" when ev.So("key") is { } key && ev["entry"].IsObject && !ev.B("request"): Message(key, new Entry(ev["entry"]), ev.B("seen") || ev["chat"].B("muted")); break;
             case "rail" when ev["item"].IsObject && !ev.B("stale"): if (_counts && ev["item"].I("unread") == 0) Read?.Invoke(ev["item"].S("key")); break;
             case "rail.gone" when ev.So("key") is { } gone: Read?.Invoke(gone); break;
         }
@@ -157,18 +162,19 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     private async void Message(string key, Entry e, bool seen)
     {
         Note(key, e.At);
-        if (seen || !hub.Prefs.On("notify", true)) return;
+        if (seen || !hub.Prefs.On("notify", true) || hub.Repo.Quiet.Muted) return;
         // Not in the list: a new chat, whose item follows, or a stranger's that waits in Requests and says nothing.
         bool Asks() => key.StartsWith("c:", StringComparison.Ordinal) && hub.Repo.RequestOf(key[2..]) is not null;
         for (var n = 0; n < 40 && hub.Repo.Item(key) is null && !Asks(); n++) await Task.Delay(250);
         if (hub.Repo.Item(key) is not { } item || !Worth(e, item, hub.Repo.Muted(key))) return;
         // Open in front of them. Beetle said that they see it, or it is nobody's yet and stays unread.
+        if (hub.Repo.Quiet.Muted) return;
         if (OnScreen(key)) { if (Knows && hub.Prefs.On("notify_sound", true) && Now() is { Sound: true }) Ping?.Invoke(); return; }
         Tell?.Invoke(key, e, Now());
     }
 
     /// <summary>A chat that is muted, or not theirs yet, says nothing.</summary>
-    internal static bool Worth(Entry e, RailItem? item, bool muted) => e.Bubbly && !e.Mine && !e.Changed && !muted && item?.Request != true;
+    internal static bool Worth(Entry e, RailItem? item, bool muted) => e.Bubbly && !e.Mine && !e.Changed && !muted && item is not { Request: true } and not { Blocked: true };
 
     public bool OnScreen(string key) => InFront && hub.Repo.Focused == key;
 
@@ -191,7 +197,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     {
         _counts = list.Dm;
         if (_counts) Sweep?.Invoke(list.Items.Concat(list.Hidden).Where(i => i.Unread > 0).Select(i => i.Key).ToHashSet());
-        if (!hub.Repo.Connected) return;
+        if (!hub.Repo.Live) return;
         _met = true;
         if (_knew is not { } knew) return;
         _knew = null;
@@ -202,7 +208,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     private async Task Missed(Dictionary<string, string> knew)
     {
         await _saying;
-        if (!hub.Prefs.On("notify", true)) return;
+        if (!hub.Prefs.On("notify", true) || hub.Repo.Quiet.Muted) return;
         foreach (var i in hub.Repo.Items.Where(i => i is { Unread: > 0, Muted: false, Request: false, Last.Mine: false } && !OnScreen(i.Key)).OrderBy(i => i.Last!.At, StringComparer.Ordinal).ToList())
         {
             var at = i.Last!.At ?? "";
@@ -211,6 +217,9 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
             Tell?.Invoke(i.Key, new Entry { Id = "", Role = i.IsSilicon ? "silicon" : "other", Text = i.Last.Text, At = at, From = i.Last.From }, Now());
         }
     }
+
+    /// <summary>Another account is in use: who is here is said with that one's feed, and is true for this one too.</summary>
+    internal void Rest() { _on?.Cancel(); (_on, _told) = (null, null); }
 
     internal void Forget() { _on?.Cancel(); _on = null; (_told, _knew, _met, Knows, How) = (null, null, false, false, "aloud"); _last.Clear(); }
 }

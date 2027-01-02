@@ -33,6 +33,8 @@ public sealed class Pc : IDisposable
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Beetle;component/Ui/Styles.xaml", UriKind.Relative) });
+            // One fault in a window is the fault of the test it comes in, and the others go on.
+            app.DispatcherUnhandledException += (_, x) => { Faults.Add(x.Exception); x.Handled = true; };
             on = Dispatcher.CurrentDispatcher;
             ready.Set();
             Dispatcher.Run();
@@ -86,6 +88,24 @@ public sealed class Pc : IDisposable
     }
 }
 
+/// <summary>What went wrong in a window while nobody waited for it. The test it came in fails by it, with all it says.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class FaultsAttribute : Xunit.Sdk.BeforeAfterTestAttribute
+{
+    public override void After(System.Reflection.MethodInfo of) => Faults.Say(of.Name);
+}
+public static class Faults
+{
+    private static readonly List<Exception> All = [];
+    public static void Add(Exception e) { lock (All) All.Add(e); }
+    public static void Say(string where)
+    {
+        List<Exception> now;
+        lock (All) { now = [.. All]; All.Clear(); }
+        if (now.Count > 0) Assert.Fail($"In a window, during {where}:\n{string.Join("\n\n", now)}");
+    }
+}
+
 public sealed class Going : IDisposable
 {
     private readonly StringBuilder _out = new();
@@ -95,4 +115,38 @@ public sealed class Going : IDisposable
     public Going(Launch l) { _ = Pc.One; It = Running.Start(l, s => { lock (_out) _out.Append(s); }, Done.SetResult); }
     public bool Until(string words, int seconds = 30) { for (var i = 0; i < seconds * 10; i++) { if (Runner.Plain(Out).Contains(words)) return true; Thread.Sleep(100); } return false; }
     public void Dispose() => It.Kill();
+}
+
+/// <summary>
+/// Beetle's parts as the app itself has them, with a stand-in for its server: who is signed in, and this PC as each has it.
+/// What was there before is there again after.
+/// </summary>
+public sealed class Stage : IDisposable
+{
+    public const string At = "http://127.0.0.1:9";
+    private readonly (Accounts, Computers, Calls, Updates, Views.Shell) _was = (Here.Accounts, Here.Pcs, Here.Calls, Here.Updates, Here.Shell);
+    public Accounts Accounts { get; }
+    public Computers Pcs { get; }
+    public Hub Hub => Accounts.Now;
+
+    /// <param name="name">What its folder is called.</param>
+    /// <param name="server">What answers in the server's place.</param>
+    /// <param name="who">Who is signed in, the one in use first. Nobody named: c:ana, as "sid-1".</param>
+    public Stage(string name, System.Net.Http.HttpMessageHandler server, params SignIn[] who)
+    {
+        var places = new Places(Pc.One.Folder($"{name}-{Guid.NewGuid().ToString("N")[..6]}"));
+        var seal = new DpapiSeal();
+        var list = new SignIns(places, seal);
+        foreach (var s in who.Length == 0 ? [new SignIn(At, "sid-1", "c:ana")] : who) list.Put(s, s == who.FirstOrDefault() || who.Length == 0);
+        Accounts = Here.Accounts = new Accounts(places, seal, At, "test", server);
+        var (facts, folders) = (new PcFacts(), new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root]));
+        Pcs = Here.Pcs = new Computers(Accounts, (h, may) => new PcLink(h, facts, new WindowsPc(), folders, () => false, "1.0", 1, may));
+    }
+
+    public void Dispose()
+    {
+        Pcs.Dispose();
+        (Here.Accounts, Here.Pcs, Here.Calls, Here.Updates, Here.Shell) = _was;
+        Accounts.Dispose();
+    }
 }

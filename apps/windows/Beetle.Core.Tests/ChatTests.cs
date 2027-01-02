@@ -21,7 +21,65 @@ public class ChatTests
         return (t, b, Make.Hub(t, b));
     }
 
+    /// <summary>A turn that Beetle's own restart cut off can be asked again in one press; one that couldn't start tells what happened. Neither once they went on.</summary>
+    [Fact]
+    public void A_failed_answer_can_be_asked_again()
+    {
+        J Bad(string cause, string? detail = null) => J.Obj(("id", "b1"), ("role", "silicon"), ("text", ""), ("at", "2026-12-25T10:01:00Z"), ("error", "Scout stopped before it was done."), ("cause", cause), ("detail", detail));
+        var (t, b, hub) = Scout(Message("a1", text: "Count the boats"), Bad("stopped"));
+        using (t)
+        {
+            b.On("POST", "/api/silicons/scout/chat", J.Obj(("ok", true)));
+            Pump.Run(async () =>
+            {
+                var c = hub.Chats.Of("s:scout");
+                await c.Load();
+                Assert.Equal(("a1", null), (c.Failed?.Asked?.Id, c.Failed?.Turn.Detail));
+                c.AskAgain();
+                Assert.Null(c.Failed);
+                await Until.True(() => Posts(b, "/api/silicons/scout/chat").Count == 1);
+                Assert.Equal("Count the boats", Posts(b, "/api/silicons/scout/chat")[0].Body.S("text"));
+            });
+        }
+        var (t2, _, other) = Scout(Message("a1"), Bad("start", "model not found"));
+        using (t2) Pump.Run(async () =>
+        {
+            var c = other.Chats.Of("s:scout");
+            await c.Load();
+            Assert.Equal((null, "model not found"), (c.Failed?.Asked, c.Failed?.Turn.Detail));
+            Assert.Equal("model not found", new Entry(c.Entries[^1].Json).Detail);
+        });
+    }
+
     private static List<FakeBeetle.Asked> Posts(FakeBeetle b, string path) => b.Heard.Where(a => a.Method == "POST" && a.Path.StartsWith(path, StringComparison.Ordinal)).ToList();
+
+    [Fact]
+    public void Files_taken_out_come_back_and_what_was_typed_stays()
+    {
+        var (t, b, hub) = Scout();
+        using var _t = t;
+        b.On("POST", "/api/silicons/scout/chat/upload*", a => J.Obj(("attachment", J.Obj(("kind", "file"), ("name", "a.txt"), ("url", "/f/1"), ("ref", "f1")))));
+        var file = Path.Combine(t["beetle"], "a.txt");
+        Directory.CreateDirectory(t["beetle"]);
+        File.WriteAllText(file, "Hi");
+        Pump.Run(async () =>
+        {
+            var c = hub.Chats.Of("s:scout");
+            c.Start();
+            await Until.True(() => !c.Loading);
+            c.Typed("Look", 4);
+            c.Attach(file);
+            var all = c.DetachAll();
+            Assert.Equal((0, 1, "Look"), (c.Attachments.Count, all.Count, c.Input));
+            c.PutBack(all);
+            c.PutBack(all);
+            Assert.Equal("a.txt", Assert.Single(c.Attachments).Name);
+            await Until.True(() => c.Attachments[0].Ref == "f1", "it was never sent up again");
+            // The chat is closed with it half written: all of it is there when it is opened again.
+            c.Stop();
+            Assert.Equal(("Look", 1), (c.Input, c.Attachments.Count));
+        });
+    }
 
     [Fact]
     public void A_message_shows_at_once_and_arrives_once()
@@ -497,7 +555,7 @@ public class ChatTests
 
 public class CallTests
 {
-    private sealed class Quiet : ICallAudio
+    internal sealed class Quiet : ICallAudio
     {
         public event Action? Lost;
         public event Action<bool>? Speaking;

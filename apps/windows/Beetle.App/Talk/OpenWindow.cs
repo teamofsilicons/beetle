@@ -9,11 +9,13 @@ namespace Beetle.App.Talk;
 /// <summary>What a document's window needs of the rest of Beetle.</summary>
 public sealed record OpenHost(Api Api, Places Places)
 {
+    /// <summary>The account it is opened with, which it stays with when another one is in use.</summary>
+    public Hub? By { get; init; }
     public Action<string> Browser { get; init; } = Web.Open;
     public Action<string> Follow { get; init; } = Opening.Link;
     /// <summary>A link to send: they choose the chat.</summary>
-    public Action<string> Send { get; init; } = SendFiles.Link;
-    public Action SignIn { get; init; } = SignInPage.Again;
+    public Action<string> Send { get; init; } = l => SendFiles.Link(l, Here.Hub);
+    public Action SignIn { get; init; } = () => SigningIn.Again(Here.Hub);
     /// <summary>Where a file goes: the path they chose, or null.</summary>
     public Func<Window, string, string?> Where { get; init; } = (w, name) => { var d = new Microsoft.Win32.SaveFileDialog { FileName = name, Filter = "All files|*.*", OverwritePrompt = true }; return d.ShowDialog(w) == true ? d.FileName : null; };
     /// <summary>Another program of this PC, with the care a program itself needs.</summary>
@@ -23,7 +25,7 @@ public sealed record OpenHost(Api Api, Places Places)
 /// <summary>
 /// One document, open inside Beetle: a file or a folder in Briefcase, a Write document, a Calc sheet,
 /// or a file from a chat. What is shown is Beetle's own viewer page; the bar above it is this window's, drawn from what
-/// the page says of itself (docs/open-natively.md). Everything else in Beetle is native: this is its only web view.
+/// the page says of itself (docs/open-natively.md). Everything else in Beetle is native, but for the pages about its terms (Trust/Papers.cs).
 /// </summary>
 public sealed class OpenWindow : Window
 {
@@ -33,22 +35,25 @@ public sealed class OpenWindow : Window
     /// <param name="file">The file it is, when it came in a chat: another program can have it too.</param>
     public static OpenWindow Show(OpenWhat what, OpenHost host, Attachment? file = null)
     {
-        if (All.TryGetValue(what.Hash, out var there))
+        if (All.TryGetValue(Named(what, host), out var there))
         {
             if (there.WindowState == WindowState.Minimized) there.WindowState = WindowState.Normal;
             there.Activate();
             return there;
         }
-        var w = All[what.Hash] = new OpenWindow(what, host, file);
+        var w = All[Named(what, host)] = new OpenWindow(what, host, file);
         w.Show();
         _ = w.Fresh();
         return w;
     }
 
+    // The same document, opened with two accounts, is two windows: what one may do in it the other may not.
+    private static string Named(OpenWhat what, OpenHost host) => $"{host.Places.Account}|{what.Hash}";
+
     /// <summary>Signed out: nothing opened with that sign-in stays.</summary>
-    public static void CloseAll() { foreach (var w in All.Values.ToList()) { w._sure = true; w.Close(); } }
-    /// <summary>Signed in again: the one that asked opens its document anew, and the others go on where they are.</summary>
-    public static void Renewed() { foreach (var w in All.Values.ToList()) _ = w._asked ? w.Fresh() : w.Again(); }
+    public static void CloseAll(Hub of) { foreach (var w in All.Values.Where(w => w._host.By == of).ToList()) { w._sure = true; w.Close(); } }
+    /// <summary>Signed in again: the one that asked opens its document anew, and the others of that account go on where they are.</summary>
+    public static void Renewed(Hub? of) { foreach (var w in All.Values.Where(w => w._host.By == of).ToList()) _ = w._asked ? w.Fresh() : w.Again(); }
     public static bool Any => All.Count > 0;
     /// <summary>Beetle is about to end: the first with something not saved asks, and it does not end yet.</summary>
     public static async Task<bool> Keeps()
@@ -129,7 +134,7 @@ public sealed class OpenWindow : Window
         PreviewKeyDown += (_, e) => { if (e.Key == Key.W && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Close(); } };
         _lineGoes.Tick += (_, _) => { _lineGoes.Stop(); _line.Show(false); };
         Closing += (_, e) => Closes(e);
-        Closed += (_, _) => { _gone = true; _turn++; _lineGoes.Stop(); All.Remove(_what.Hash); Clear(); };
+        Closed += (_, _) => { _gone = true; _turn++; _lineGoes.Stop(); All.Remove(Named(_what, _host)); Clear(); };
         Draw();
     }
 
@@ -463,32 +468,37 @@ public static class Opening
 {
     private static bool _told;
 
-    public static OpenHost Host => new(Here.Api, Here.Hub.Places);
+    private static OpenHost Host(Hub by) => new(by.Api, by.Places) { By = by, Follow = l => Link(l, by), Send = l => SendFiles.Link(l, by), SignIn = () => SigningIn.Again(by) };
 
     /// <summary>A link was followed, anywhere in Beetle.</summary>
-    public static void Link(string url)
+    public static void Link(string url) => Link(url, Here.Hub);
+    public static void Link(string url, Hub by)
     {
-        if (GroupJoin.Token(url, Here.Api.Base) is { } group) { Here.Shell.Raise(); GroupJoinSheet.Open(group); return; }
-        Here.Do(async () => Go(await Here.Hub.Openings.Of(url), null, () => Web.Open(url)));
+        if (GroupJoin.Token(url, by.Api.Base) is { } group) { Here.Shell.Raise(); Here.Accounts.Use(by); GroupJoinSheet.Open(group); return; }
+        // An invitation to an organization of this Beetle has its page here.
+        if (OrgWords.PageIn(url) is { } page && Begin.Page(page) is not null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.GetLeftPart(UriPartial.Authority) == new Uri(by.Api.Base).GetLeftPart(UriPartial.Authority)) { Here.Shell.Raise(); Here.Accounts.Use(by); Here.Shell.Go(page); return; }
+        Here.Do(async () => Go(by, await by.Openings.Of(url), null, () => Web.Open(url)));
     }
+    /// <summary>The page of an invitation that was pasted. What has none here opens in the browser.</summary>
+    public static void Page(string page, string url) { if (!Here.Shell.Begins(page)) Web.Open(url); }
 
     /// <summary>A file of a chat was opened. False when it is nothing Beetle can show itself.</summary>
     public static bool File(Attachment a, Action otherwise)
     {
         if (Here.Hub.Openings.Of(a) is not { } leads) return false;
-        Go(leads, a, otherwise);
+        Go(Here.Hub, leads, a, otherwise);
         return true;
     }
 
-    public static void Briefcase() => Go(new Leads.Window(OpenWhat.Browse()), null, () => { });
+    public static void Briefcase() => Go(Here.Hub, new Leads.Window(OpenWhat.Browse()), null, () => { });
 
-    private static void Go(Leads to, Attachment? file, Action otherwise)
+    private static void Go(Hub by, Leads to, Attachment? file, Action otherwise)
     {
         switch (to)
         {
             case Leads.Browser b: Web.Open(b.Url); break;
-            case Leads.Chat c: Here.Shell.Raise(); Here.Shell.OpenChat(c.Key); break;
-            case Leads.Window w when WebParts.There: OpenWindow.Show(w.What, Host, file); break;
+            case Leads.Chat c: Here.Shell.Raise(); Here.Shell.OpenChat(c.Key, by); break;
+            case Leads.Window w when WebParts.There: OpenWindow.Show(w.What, Host(by), file); break;
             case Leads.Window:
                 otherwise();
                 // Said once: what is missing, and where it is from.

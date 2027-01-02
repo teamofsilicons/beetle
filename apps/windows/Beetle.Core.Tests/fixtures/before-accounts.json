@@ -1,0 +1,32 @@
+{
+ "Cache/p-0123": {
+  "text": "a picture"
+ },
+ "Files/0123456789abcdef/Plan.docx": {
+  "text": "a file"
+ },
+ "Files/Pasted 2026-12-25 10.00.00.png": {
+  "text": "a pasted picture"
+ },
+ "Private/Drafts/71a0d45b02133ff596ffb5925f9499f5/cd6ed3840fd554fb67f4c42ad876db599d7ac73d10435632d642b6f5a78765a9": {
+  "text": "{\"key\":\"t:s:scout\",\"value\":[{\"id\":\"m1\",\"role\":\"silicon\",\"text\":\"Hello\",\"at\":\"2026-12-25T10:00:00Z\"}]}"
+ },
+ "Private/Drafts/71a0d45b02133ff596ffb5925f9499f5/ddf0d2c802f875d0e0f43e59947e6b02d880cbd669687114545657ee1db37d9f": {
+  "text": "{\"key\":\"o:s:scout\",\"value\":[{\"nonce\":\"win-1\",\"text\":\"Not sent yet\",\"attachments\":[],\"at\":\"2026-12-25T10:00:00Z\",\"failed\":false,\"waiting\":true}]}"
+ },
+ "Private/Drafts/71a0d45b02133ff596ffb5925f9499f5/ea9ed4a0619d71bd43e65c4e21f4146e64a3b2a84c6c1c2a75e34e4850b9139e": {
+  "text": "{\"key\":\"d:s:scout\",\"value\":{\"draft\":{\"text\":\"Half a thou\",\"attachments\":[{\"kind\":\"file\",\"url\":\"\",\"name\":\"Pasted.png\",\"mime\":\"image/png\",\"voice\":false,\"duration\":0,\"transcript\":\"\",\"local\":\"@ROOT@/Files/Pasted 2026-12-25 10.00.00.png\"}]},\"version\":\"\",\"change\":\"c-1\",\"attempted\":false,\"otherVersion\":\"\"}}"
+ },
+ "Private/Log/71a0d45b02133ff596ffb5925f9499f5/log.jsonl": {
+  "text": "{\"at\":\"2027-01-02T06:43:48.195Z\",\"id\":\"j1\",\"silicon\":\"si:scout\",\"name\":\"Scout\",\"what\":\"started\",\"about\":\"dir\"}\n"
+ },
+ "Private/permissions": {
+  "sealed": "c2VhbFHK5L7tawTKh310tswy4LtU9+IWJ5LRvAv0wdg70XvaIXgpMzYzOTU0KXhgIXgvdyk5NS8ueGAheDM+eGB4KTNgKTk1Ly54dngtMjV4YCF4Mz54YHgpM2ApOTUvLnh2eDQ7Nz94YHgJOTUvLnh2eC8vMz54YHgvdyk5NS8ueCd2eCo7KC4peGAheC4/KDczNDs2eGAheDY/LD82eGB4OykxeHZ4PDU2Pj8oKXhgAQcndngpOSg/PzR4YCF4Nj8sPzZ4YHg+PzQjeCcnJyd2eCoyNTQ/BTspMSl4YC4oLz92eCo7KSk/PnhgAXgdEgUOFREfFHgHJw=="
+ },
+ "Private/settings.json": {
+  "text": "{\n  \"last_account\": \"71a0d45b02133ff596ffb5925f9499f5\",\n  \"device_id\": \"win-b41dfe4cb71747ae8aad2ef417e901ef\",\n  \"window\": {\n    \"x\": 10,\n    \"y\": 20,\n    \"w\": 1000,\n    \"h\": 700,\n    \"max\": false\n  },\n  \"notify_sound\": false,\n  \"me\": {\n    \"account\": {\n      \"id\": \"c:ana\",\n      \"uuid\": \"u-ana\",\n      \"display_name\": \"Ana\"\n    },\n    \"member\": true\n  },\n  \"features\": {\n    \"dm\": true\n  },\n  \"rail\": {\n    \"dm\": true,\n    \"items\": [\n      {\n        \"key\": \"s:scout\",\n        \"kind\": \"silicon\",\n        \"handle\": \"scout\",\n        \"title\": \"Scout\",\n        \"state\": \"running\",\n        \"unread\": 0,\n        \"at\": \"2026-12-25T10:00:00Z\",\n        \"last\": {\n          \"text\": \"Hello\",\n          \"at\": \"2026-12-25T10:00:00Z\"\n        }\n      }\n    ],\n    \"hidden\": []\n  },\n  \"chat\": \"s:scout\",\n  \"filters\": [\n    \"Silicons\"\n  ],\n  \"chat_sides\": {\n    \"s:scout\": {\n      \"open\": false,\n      \"width\": null\n    }\n  },\n  \"inbox_seq\": 7,\n  \"clocks\": [\n    {\n      \"id\": \"a1\",\n      \"title\": \"Tea\",\n      \"time\": \"08:00\",\n      \"days\": [\n        \"mon\"\n      ]\n    }\n  ],\n  \"call_notice_by\": \"71a0d45b02133ff596ffb5925f9499f5\",\n  \"call_notice\": 3\n}"
+ },
+ "Private/sign-in": {
+  "sealed": "c2VhbCF4ODspP3hgeDIuLiopYHV1OD8/LjY/dC4/KS54dngpMz54YHgpMz53NTY+eHZ4Ozk5NS80LhM+eGB4OWA7NDt4Jw=="
+ }
+}

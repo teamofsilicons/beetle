@@ -41,7 +41,8 @@ public sealed partial class ChatView : Grid, IThread
         chat.Arrived += Came;
         chat.Ran += Ran;
         chat.Interface.Said += Say.Line_;
-        Here.Repo.DoingChanged += Does;
+        _repo.DoingChanged += Does;
+        _blocks.Changed += Blocks_;
         DragEnter += Over;
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
@@ -52,6 +53,8 @@ public sealed partial class ChatView : Grid, IThread
 
     // ---------- what is pinned ----------
 
+    private readonly Repo _repo = Here.Repo;
+    private readonly Blocks _blocks = Here.Hub.Trust.Blocks;
     private List<Entry> _pins = [];
     private string _pinsAre = "";
     private int _pinAt;
@@ -80,7 +83,7 @@ public sealed partial class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; _repo.DoingChanged -= Does; _blocks.Changed -= Blocks_; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -105,10 +108,10 @@ public sealed partial class ChatView : Grid, IThread
     /// <summary>The thread, or what stands in for it while there is nothing in it.</summary>
     private void Middle()
     {
-        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
+        FrameworkElement want = Chat.Shut && !_unfolded ? new Border() : Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
             : Chat.Problem is { } bad ? Empty("cloud-slash", "This chat can’t be read now", bad, Btn("Try again", Kind.Second, null, () => _ = Chat.Load()))
             : Chat.Loading ? new Dots { HorizontalAlignment = HorizontalAlignment.Center }
-            : Col(12, new Avatar(Chat.Who, 72).Middle(), Title(Chat.Title).Middle(), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);
+            : Col(12, new Avatar(Chat.Who, 72).Middle(), Ai.Beside(Title(Chat.Title).Middle(), Chat.Who), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);
         if (want is Thread_ && _middle.Child is Thread_) return;
         _middle.Child = want;
     }
@@ -146,15 +149,15 @@ public sealed partial class ChatView : Grid, IThread
         _under = Can("status") ? Tiny("").Id("chat-state") : null;
         How();
         var custom = c.Interface.Now;
-        var who = Tap(Row(11, _face, Col(0, Text(c.Title, 16, null, FontWeights.SemiBold, false), _under).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}").Id("chat-title");
+        var who = Tap(Row(11, _face, Col(0, c.Group ? Text(c.Title, 16, null, FontWeights.SemiBold, false) : Ai.Beside(Text(c.Title, 16, null, FontWeights.SemiBold, false), c.Who), _under).At(v: VerticalAlignment.Center)), () => Side("info"), 10, new(7, 5, 12, 5)).Called($"About {c.Title}{(!c.Group && Ai.Needs(c.Who) ? ", AI" : "")}").Id("chat-title");
         var acts = Row(1);
         var own = custom.At("header").ToList();
         var room = _wide == 1 ? 1 : 4;
         foreach (var a in own.Take(room)) acts.Children.Add(ActionButton(a, () => Run(a)));
         // A column the window has no room for gets a button, so that nobody loses it.
         if (_wide == 1) foreach (var p in custom.Panels.Where(p => p.Place == "sidebar" && own.Take(room).All(a => a.Opens != p.Id))) acts.Children.Add(IconBtn(Skin.HasIcon(p.Icon) ? p.Icon! : "squares-four", p.Title, () => OpenPanel(p), 36));
-        if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36));
-        if (Can("call") && (c.Cid is not null || c.Silicon))
+        if (c.Live is not null && c.Silicon) acts.Children.Add(IconBtn("stop", "Stop the reply", () => _ = c.StopReply(), 36).Counts("composer.stop"));
+        if (!c.Shut && Can("call") && (c.Cid is not null || c.Silicon))
         {
             acts.Children.Add(IconBtn("phone", "Call", () => Call(), 36).Id("call"));
             if (_films) acts.Children.Add(IconBtn("video-camera", "Video call", () => Call(true), 36).Id("video-call"));
@@ -165,7 +168,7 @@ public sealed partial class ChatView : Grid, IThread
         _sideTurn = Mirrored(IconBtn("sidebar-simple", "Hide side panel", TurnSide, 36)).Id("side-panel");
         acts.Children.Add(_sideTurn);
         Sides();
-        _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(9, 5, 11, 5), MinHeight = 56, Background = Skin.White };
+        _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(7, 0, 9, 0), MinHeight = 52, Background = Skin.White };
     }
 
     public static Press ActionButton(ChatAction a, Action go, bool row = false)
@@ -178,11 +181,11 @@ public sealed partial class ChatView : Grid, IThread
     {
         var (c, f) = (Chat, Here.Repo.Features);
         foreach (var a in own) yield return Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => Run(a));
-        if (f.Search) yield return Item("Search", "magnifying-glass", () => Side("search"), keys: "Ctrl+F");
-        if (f.Shared) yield return Item("Shared files", "files", () => Side("shared"));
-        if (f.Pins) yield return Item("Pinned messages", "push-pin", () => Side("pins"));
+        if (f.Search) yield return Item("Search", "magnifying-glass", () => Side("search"), keys: "Ctrl+F").Counts("chat.search");
+        if (f.Shared) yield return Item("Shared files", "files", () => Side("shared")).Counts("chat.shared");
+        if (f.Pins) yield return Item("Pinned messages", "push-pin", () => Side("pins")).Counts("chat.pinned");
         if (c.Item is { } it) yield return Item(it.Muted ? "Unmute" : "Mute", it.Muted ? "bell" : "bell-slash", () => _ = Here.Repo.Mute(it, !it.Muted));
-        yield return Item("Chat info", "info", () => Side("info"));
+        yield return Item("Chat info", "info", () => Side("info")).Counts("chat.info");
         yield return new Separator();
         yield return More("More", "dots-three", [.. Rarer().OfType<object>()]);
     }
@@ -194,15 +197,16 @@ public sealed partial class ChatView : Grid, IThread
         if (c is { Silicon: true, Guest: false })
         {
             if (Can("settings")) yield return Item("Settings", "gear-six", () => Here.Shell.Go("silicon/" + c.Handle));
-            if (Can("share")) yield return Item("Share", "user-plus", () => Here.Shell.Go("silicon/" + c.Handle + "/share"));
-            yield return Item("Start fresh", "note-pencil", Fresh);
+            if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle)).Counts("silicon.share");
+            yield return Item("Start fresh", "note-pencil", Fresh).Counts("composer.fresh");
         }
+        else if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle)).Counts("silicon.share");
         var item = c.Item;
         if (item is not null)
         {
             yield return Item(item.Pin is null ? "Pin to the top" : "Unpin", "push-pin", () => _ = Here.Repo.Pin(item, item.Pin is null));
         }
-        yield return Item("Open in its own window", "arrow-square-out", () => Views.ChatWindow.Open(c.Key));
+        yield return Item("Open in its own window", "arrow-square-out", () => Views.ChatWindow.Open(c.Key)).Counts("chat.window");
     }
 
     public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }
@@ -231,16 +235,27 @@ public sealed partial class ChatView : Grid, IThread
     private string _footIs = "";
     private void Foot()
     {
-        var want = Selecting ? "select" : Chat.Asked ? "asked" : "write";
-        if (want == _footIs && want != "select") return;
+        var want = Selecting ? "select" : Chat.Shut ? "shut" : Chat.Asked ? "asked" : "write";
+        if (want == _footIs && want is not ("select" or "shut")) return;
         _footIs = want;
         _foot.Child = want switch
         {
             "select" => Picking(),
-            "asked" => Round(Col(12, Text($"{Chat.Title} wants to chat with you", 15, null, FontWeights.SemiBold).Middle(), Row(8, Btn("Remove", Kind.Danger, null, () => _ = Chat.RemoveChat()), Btn("Accept", Kind.Primary, null, () => _ = Chat.Keep()).Id("accept-chat")).Middle(), Tiny("Answering also accepts.").Middle()), Skin.Canvas, 16, new(16), Skin.Line).Pad(22, 0, 22, 18),
+            "shut" => Shut(),
+            "asked" => Round(Col(12, Text($"{Chat.Title} wants to chat with you", 15, null, FontWeights.SemiBold).Middle(), Row(8, Blocking.About(Chat.Who) ? Btn("Block", Kind.Quiet, null, () => Blocking.Ask(Chat.Who)).Id("block") : null, Btn("Remove", Kind.Danger, null, () => _ = Chat.RemoveChat()), Btn("Accept", Kind.Primary, null, () => _ = Chat.Keep()).Id("accept-chat")).Middle(), Tiny("Answering also accepts.").Middle()), Skin.Canvas, 16, new(16), Skin.Line).Pad(22, 0, 22, 18),
             _ => Composer,
         };
     }
+
+    // They blocked whoever this is with: it is folded up, and stays so until they want to read it.
+    private bool _unfolded;
+    private FrameworkElement Shut()
+    {
+        var all = Here.Hub.Trust.Blocks.Words;
+        return Round(Row(8, Text(TrustWords.Filled(all.S("done"), ("name", Chat.Title)), 14.5).Grow(), Btn(_unfolded ? "Hide messages" : "Show messages", Kind.Second, null, () => { _unfolded = !_unfolded; _footIs = ""; Middle(); Foot(); if (_unfolded) Thread.ToEnd(); }).Id("shut-show"),
+            Btn(all["unblock"].Said("button") ?? "Unblock", Kind.Second, null, () => Blocking.Undo(Chat.Who)).Id("unblock")).Breaks(120), Skin.Canvas, 16, new(16, 9, 9, 9), Skin.Line).Pad(22, 0, 22, 16).Id("shut");
+    }
+    private void Blocks_() { _unfolded = false; _footIs = ""; Head(); Foot(); Middle(); Thread.Again(); }
 
     private FrameworkElement Picking()
     {
@@ -283,6 +298,7 @@ public sealed partial class ChatView : Grid, IThread
             case Act.Unpin: _ = Chat.Pin(e, false); break;
             case Act.Select: Selecting = true; _picks.Clear(); _picks.Add(e.Id); Thread.Again(); Foot(); break;
             case Act.Save: if (Acts.Saved(e) is { } a) Here.Do(() => ChatFiles.Save(a)); break;
+            case Act.Report: ReportSheet.Open(About.Message(Chat.Cid ?? Chat.Key, e.Id)); break;
             case Act.Delete: Delete([e.Id]); break;
             case Act.Info: Here.Shell.Sheet("Info", Facts(Acts.InfoRows(e, FromOf(e)))); break;
             case Act.Reactions: Here.Shell.Sheet("Reactions", Card([.. e.Reactions.SelectMany(r => (r.Who.Count > 0 ? r.Who : [.. r.Names.Select(n => new Who("", n))]).Select(w => (UIElement)ListRow(w.Label, null, null, new Avatar(w, 30), Emoji.Show(r.Emoji, 20, r.Image))))])); break;
@@ -302,7 +318,7 @@ public sealed partial class ChatView : Grid, IThread
 
     private async void Delete(List<string> ids)
     {
-        if (ids.Count == 0 || !await Here.Shell.Confirm(ids.Count == 1 ? "Delete this message?" : $"Delete {ids.Count} messages?", "It is deleted for everyone in this chat.", "Delete", true)) return;
+        if (ids.Count == 0 || !await Here.Shell.Confirm(SureWords.Delete(ids.Count, Chat.Key.StartsWith("s:", StringComparison.Ordinal) ? Chat.Title : null, Chat.Blocked is null && Chat.Entries.Where(e => ids.Contains(e.Id)).All(e => e.Mine)))) return;
         Select(false);
         await Chat.Remove(ids);
     }
@@ -352,7 +368,7 @@ public sealed partial class ChatView : Grid, IThread
             case "shared": Side("shared"); break;
             case "search": Side("search", rest); break;
             case "settings": Here.Shell.Go("silicon/" + Chat.Handle); break;
-            case "share": Here.Shell.Go("silicon/" + Chat.Handle + "/share"); break;
+            case "share": LetIn.Ask(Chat.Handle); break;
             case "info": Side("info"); break;
         }
     }
@@ -449,12 +465,22 @@ public sealed partial class ChatView : Grid, IThread
         else if (a.Tells) _ = Chat.Interface.Tap(a, about);
     }
 
+    /// <summary>Esc: closes what is on top in this chat, one thing at a time. False when there is nothing but the chat.</summary>
+    public bool Back()
+    {
+        if (Chat.Suggestions.Count > 0) Chat.CloseSuggestions();
+        else if (Selecting) Select(false);
+        else if (_open == "search") Side(null);
+        else if (Composer.Back()) { }
+        else if (_open is not null) Side(null);
+        else return false;
+        return true;
+    }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && Here.Repo.Features.Search) { e.Handled = true; Side("search"); }
         else if (e.Key == Key.I && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Side("info"); }
-        else if (e.Key == Key.Escape && Selecting) { e.Handled = true; Select(false); }
-        else if (e.Key == Key.Escape && _open is not null && Chat.Suggestions.Count == 0 && Chat.Editing is null && Chat.Reply is null) { e.Handled = true; Side(null); }
     }
 }

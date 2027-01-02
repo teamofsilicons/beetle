@@ -16,6 +16,8 @@ public class AttentionTests
         public readonly FakeBeetle B = new();
         public readonly FakeBeetle.Pipe Feed = new();
         public readonly TestDesk Desk = new();
+        public readonly Accounts All;
+        /// <summary>The only account here: with one, everything is as it was when there could be no other.</summary>
         public readonly Hub Hub;
         public DateTimeOffset Now = new(2026, 12, 25, 10, 0, 0, TimeSpan.Zero);
         public readonly Dictionary<string, J> List = [];
@@ -27,8 +29,9 @@ public class AttentionTests
 
         public House()
         {
-            Hub = new Hub(new Places(_t["beetle"]), new PlainSeal(), "https://beetle.test", "test", B, () => Now) { Desk = Desk };
-            Hub.Session.Save(new SignIn("https://beetle.test", "sid-1", "c:ana"));
+            All = Make.Accounts(_t, B, clock: () => Now);
+            Hub = All.Now;
+            Hub.Desk = Desk;
             B.On("GET", "/api/feed", _ => Feed).On("GET", "/api/rail", _ => J.Obj(("dm", true), ("items", J.Arr(List.Values)))).On("POST", "/api/feed/*", J.Obj(("ok", true)));
             B.On("POST", $"/api/feed/{Hub.Repo.Tab}/here", a => Here_(a));
             Hub.Attention.Tell += (k, e, how) => Told.Add((k, e.Text, how));
@@ -61,7 +64,7 @@ public class AttentionTests
         public void Look(double after = 1) { Now = Now.AddSeconds(after); Hub.Attention.Look(); }
         public void Message(string key, string at, string text = "News", bool? seen = null, string role = "other") =>
             Hub.Repo.OnFeed(J.Obj(("type", "message"), ("key", key), ("seen", seen is { } s ? (J)s : null), ("entry", J.Obj(("id", "m-" + at), ("role", role), ("text", text), ("at", at)))));
-        public void Dispose() { Hub.Dispose(); _t.Dispose(); }
+        public void Dispose() { All.Dispose(); _t.Dispose(); }
     }
 
     private static void With(Func<House, Task> what) => Pump.Run(async () => { using var h = new House(); await what(h); });
@@ -86,7 +89,7 @@ public class AttentionTests
         h.Hub.Repo.StartFeed();
         await h.Feed.Send(J.Obj(("type", "hello"), ("dm", true)));
         await Until.True(() => h.Words.Count == 1, "Nothing was said.");
-        Assert.EndsWith("&says=1", h.B.Heard.Single(a => a.Path.StartsWith("/api/feed?")).Path);
+        Assert.Contains("&says=1", h.B.Heard.Single(a => a.Path.StartsWith("/api/feed?")).Path);
         Assert.Equal((true, 3, true, true, true), Of(h.Words[0]));
         await Task.Delay(100);
         Assert.Single(h.Focus);
@@ -395,7 +398,47 @@ public class AttentionTests
         c.Stop();
     });
 
-    /// <summary>As after a start with Windows: the last chat is open, in a window that nobody has looked at.</summary>
+    [Fact]
+    public void What_comes_behind_settings_or_a_question_is_not_read() => With(async h =>
+    {
+        h.B.On("GET", "/api/chats/k1/chat", J.Obj(("entries", J.Arr()), ("older", J.Null)));
+        h.Item("c:k1", 2, T1, "Hi");
+        await h.Open();
+        (h.Hub.Foreground, h.Hub.Covered) = (true, true);
+        var c = h.Hub.Chats.Of("c:k1");
+        c.Start();
+        await Until.True(() => !c.Loading);
+        await h.Hello();
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.Equal(2, h.Hub.Repo.Item("c:k1")!.Unread);
+        h.Hub.Covered = false;
+        c.Resumed();
+        await Until.True(() => h.Focus[^1].Body.So("cid") == "k1", "Beetle never heard that they look at it.");
+        Assert.Equal(0, h.Hub.Repo.Item("c:k1")!.Unread);
+        c.Stop();
+    });
+
+    [Fact]
+    public void Starting_marks_nothing_as_read() => With(async h =>
+    {
+        h.Item("c:k1", 2, T1, "Hi");
+        await h.Open();
+        h.Hub.Foreground = true;
+        await h.Hello();
+        Assert.Equal(2, h.Hub.Repo.Item("c:k1")!.Unread);
+        Assert.All(h.Focus, f => Assert.True(f.Body["cid"].IsNull));
+        Assert.DoesNotContain(h.B.Heard, a => a.Path.StartsWith("/api/chats/", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public void Only_an_update_leads_back_to_the_chat()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(20000);
+        var kept = Stay.At("c:k1", now);
+        Assert.Equal(new[] { "c:k1", null, null, null }, new[] { Stay.Where(kept, now.AddMinutes(1)), Stay.Where(kept, now.AddMinutes(6)), Stay.Where(kept, now.AddMinutes(-1)), Stay.Where(J.Null, now) });
+    }
+
+    /// <summary>As after a start with Windows: a chat is open in a window that nobody has looked at.</summary>
     [Fact]
     public void A_chat_in_a_window_nobody_sees_is_not_on_screen() => With(async h =>
     {
@@ -515,7 +558,7 @@ public class AttentionTests
         var c = h.Hub.Chats.Of("c:k1");
         c.Start();
         await Until.True(() => !c.Loading);
-        await h.Hub.Repo.RedeemAgain("https://beetle.test", "code", "verifier");
+        await h.All.Redeem("https://beetle.test", "code", "verifier", "c:ana");
         await Until.True(() => h.Feed.Times == 2, "The feed ended with the old sign-in.");
         Assert.Equal("beetle_sid=sid-2", h.B.Heard.Last(a => a.Path.StartsWith("/api/feed?")).Request.Headers.GetValues("Cookie").Single());
         await h.Hello();

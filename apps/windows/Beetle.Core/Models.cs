@@ -12,8 +12,57 @@ public sealed record Account(string? Uuid, string Id, string? Kind, string? Disp
 
 public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, bool ViaInterface, string? RingUrl, string? DmUrl)
 {
+    /// <summary>"choose": they have to say how they will use Beetle. "later": they came by a link to one silicon, and are asked once they want a Home or a silicon.</summary>
+    public string? Start { get; init; }
+    public Space Space { get; init; } = Space.Own;
+    /// <summary>The organization of this account. Null: it is an individual's.</summary>
+    public MyOrg? Org { get; init; }
+    public Can Can { get; init; } = Can.None;
+    /// <summary>An owner of their organization wants them to own it too, and waits for an answer.</summary>
+    public bool Offered { get; init; }
+    /// <summary>A guest has no Home, and in an organization it is a right to see it.</summary>
+    public bool SeesHome => Member && Can.Home;
+    /// <summary>False: there is no Home yet, and the first silicon begins with it.</summary>
+    public bool HomeMade { get; init; } = true;
+    /// <summary>Something has to be settled before Beetle opens, or it can't be used now (<see cref="Trust"/>). Nothing else is answered until then.</summary>
+    public bool Must { get; init; }
+    /// <summary>This Beetle has terms. One from before has nothing to say about them.</summary>
+    public bool Terms { get; init; }
+
     public Me(J j) : this(j.Opt("account", x => new Account(x)), j.So("mode"), j.B("member"),
-        j["host"].B("dev"), j["host"].B("interface"), j["host"].So("ringUrl"), j["host"].So("dmUrl")) { }
+        j["host"].B("dev"), j["host"].B("interface"), j["host"].So("ringUrl"), j["host"].So("dmUrl"))
+    {
+        Start = j.Said("start");
+        Space = j["space"].IsObject ? new(j["space"]) : Space.Own;
+        Org = j.Opt("org", x => new MyOrg(x));
+        // A Beetle from before organizations says only whether they have a Home.
+        Can = j["can"].IsObject ? new(j["can"]) : Member ? Can.Alone : Can.None;
+        HomeMade = j["home_made"].Flag ?? true;
+        (Terms, Must) = (j["trust"].IsObject, j["trust"].B("must"));
+    }
+}
+
+/// <summary>What somebody may do in Beetle (<c>can</c> of <c>GET /api/me</c>). Screens go by this and never by a role.</summary>
+public sealed record Can(bool Home, bool Usage, bool Configure, bool Make, bool Ask, bool Invite, string? Members, bool Teams, List<string> TeamAdmin, bool Settings, string? Activity, bool Security, bool Owners, bool Bring)
+{
+    public static readonly Can None = new(false, false, false, false, false, false, null, false, [], false, null, false, false, false);
+    public static readonly Can Alone = None with { Home = true, Usage = true, Configure = true, Make = true };
+    public Can(J j) : this(j.B("home"), j.B("usage"), j.B("configure"), j.B("make"), j.B("ask"), j.B("invite"), j.Said("members"), j.B("teams"), j.Strings("team_admin"), j.B("settings"), j.Said("activity"), j.B("security"), j.B("owners"), j.B("bring")) { }
+    public bool Equals(Can? o) => o is not null && ToString() == o.ToString() && TeamAdmin.SequenceEqual(o.TeamAdmin);
+    public override int GetHashCode() => HashCode.Combine(Home, Usage, Configure, Make, Members, Activity);
+}
+
+/// <summary>A team of theirs, and whether they look after it.</summary>
+public sealed record MyTeam(string Id, string Name, bool Admin) { public MyTeam(J j) : this(j.S("id"), j.S("name"), j.B("admin")) { } }
+
+/// <summary>The organization an account belongs to, and what they are in it.</summary>
+public sealed record MyOrg(string Id, string Name, string? Logo, string Role, bool ManageAdmins, List<MyTeam> Teams, string State)
+{
+    public MyOrg(J j) : this(j.S("org_id"), j.Said("name") ?? j.S("org_id"), j.Said("logo_url"), j.Said("role") ?? "member", j.B("manage_admins"), j.List("teams", x => new MyTeam(x)), j.Said("state") ?? "ok") { }
+    /// <summary>Whether somebody, or a silicon, is one of its own: their id ends with its.</summary>
+    public bool Has(string? id) => id?.EndsWith("." + Id, StringComparison.OrdinalIgnoreCase) == true;
+    public string RoleWord => Word(Role) ?? "Member";
+    public static string? Word(string? role) => role switch { "owner" => "Owner", "admin" => "Admin", "member" => "Member", _ => null };
 }
 
 /// <summary>Someone as Beetle's pages show them: a person, a silicon, or (for a list) a group.</summary>
@@ -89,6 +138,8 @@ public sealed record RailItem
     public bool Request { get; init; }
     public int? Pin { get; init; }
     public bool Muted { get; init; }
+    /// <summary>They blocked whom it is with: it shows no count, and nothing in it rings or is announced.</summary>
+    public bool Blocked { get; init; }
 
     public RailItem() { }
 
@@ -97,7 +148,7 @@ public sealed record RailItem
         Key = j.S("key"); Kind = j.So("kind") ?? "carbon"; Cid = j.So("cid"); Title = j.S("title"); AccountId = j.So("id");
         Uuid = j.So("uuid"); Seed = j.So("seed"); Pfp = j.So("pfp"); Handle = j.So("handle"); Role = j.So("role");
         Stage = j.So("stage"); State = j.So("state"); Last = j.Opt("last", x => new Last(x)); Unread = j.I("unread"); At = j.So("at");
-        DraftPreview = j.Said("draftPreview"); DraftVersion = j.S("draftVersion"); Request = j.B("request"); Pin = j.Io("pin"); Muted = j.B("muted");
+        DraftPreview = j.Said("draftPreview"); DraftVersion = j.S("draftVersion"); Request = j.B("request"); Pin = j.Io("pin"); Muted = j.B("muted"); Blocked = j.B("blocked");
     }
 
     public bool IsSilicon => Kind == "silicon";
@@ -259,6 +310,9 @@ public sealed record Entry
     public string? Nonce { get; init; }
     public int? Ms { get; init; }
     public J Error { get; init; } = J.Null;
+    /// <summary>Why a turn failed, where Beetle knows: "stopped" (Beetle or its silicon was restarted under it) or "start" (it couldn't begin). With <see cref="Detail"/>, what was said about it there.</summary>
+    public string? Cause { get; init; }
+    public string? Detail { get; init; }
     /// <summary>The turn was stopped before it was done.</summary>
     public bool Stopped { get; init; }
     public bool Changed { get; init; }
@@ -277,7 +331,7 @@ public sealed record Entry
         Id = j.S("id"); Code = j.So("code"); Role = j.So("role") ?? "other"; Text = j.S("text"); At = j.So("at");
         Steps = j.List("steps", x => new Step(x)); From = j.Opt("from", x => new Who(x)); Attachments = j.List("attachments", x => new Attachment(x));
         Edited = j.B("edited"); EditedAt = j.So("edited_at"); Reply = j.Opt("reply", x => new Reply(x)); Status = j.So("status");
-        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"]; Stopped = j.S("stopReason") == "cancelled";
+        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"]; Cause = j.Said("cause"); Detail = j.Said("detail"); Stopped = j.S("stopReason") == "cancelled";
         Changed = j.B("changed"); Deletable = j.B("deletable"); Forwarded = j["forwarded"].IsObject; ForwardedSilicon = j["forwarded"].B("silicon");
         Reactions = j.List("reactions", x => new Reaction(x)).Where(r => r.Emoji.Length > 0).ToList();
         Pinned = j["pinned"].IsObject ? new Pinned(j["pinned"].So("by") ?? j["pinned"]["by"].So("id"), j["pinned"].So("at")) : null;
@@ -291,7 +345,7 @@ public sealed record Entry
         ("attachments", Attachments.Count == 0 ? null : J.Arr(Attachments.Select(a => a.Json))),
         ("edited", Edited ? true : null), ("edited_at", EditedAt), ("reply", Reply?.Json), ("status", Status),
         ("delivered_at", DeliveredAt), ("read_at", ReadAt), ("nonce", Nonce),
-        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("stopReason", Stopped ? "cancelled" : null), ("deletable", Deletable ? true : null),
+        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("cause", Cause), ("detail", Detail), ("stopReason", Stopped ? "cancelled" : null), ("deletable", Deletable ? true : null),
         ("forwarded", Forwarded ? J.Obj(("silicon", ForwardedSilicon)) : null),
         ("reactions", Reactions.Count == 0 ? null : J.Arr(Reactions.Select(r => r.Json))),
         ("pinned", Pinned is { } p ? J.Obj(("by", p.By), ("at", p.At)) : null),
@@ -318,19 +372,24 @@ public sealed record Blocked(string Reason, List<string> Providers, string? Rese
 {
     public Blocked(J j) : this(j.So("reason") ?? "signed_out", j.Strings("providers").Where(p => !p.IsBlank()).ToList(), j.Said("resets"), j.B("canFix"), j.Said("custodian")) { }
 
-    public string Words(DateTimeOffset? now = null)
+    /// <param name="silicon">Its name.</param>
+    /// <param name="shared">It thinks with an organization's accounts, which are nobody's own.</param>
+    public string Words(string silicon, bool shared = false, DateTimeOffset? now = null)
     {
-        var who = Providers.Count == 0 ? "its provider" : Core.Words.Listed(Providers);
+        var who = Providers.Count == 0 ? "its AI account" : Core.Words.Listed(Providers);
         var many = Providers.Count > 1;
+        // Providers sign people out after a while: it is normal, and nobody's mistake.
+        var accounts = Providers.Count == 0 ? "AI account" : $"{who} {(many ? "accounts" : "account")}";
         if (Reason != "limit")
-            return $"Can’t answer: {who} {(many ? "are" : "is")} signed out.{(!CanFix && Custodian is not null ? $" Ask {Custodian} to sign it in again." : "")}";
-        var back = "";
+            return $"{silicon} can’t answer right now: " + (CanFix ? $"{who} {(many ? "want" : "wants")} you to sign in again. Once you have, write to {silicon} again."
+                : $"its {accounts} {(many ? "need" : "needs")} a new sign-in.{(Custodian is null ? "" : $" {Custodian} can do that.")}");
+        var (back, it) = ("", many ? "They’re" : "It’s");
         if (When.Parse(Resets) is { } t)
-            back = t.ToLocalTime().Date == (now ?? DateTimeOffset.Now).ToLocalTime().Date ? $" Back at {When.Clock(Resets)}." : $" Back on {t.ToLocalTime():ddd d MMM} at {When.Clock(Resets)}.";
-        return $"Can’t answer: {who} {(many ? "have reached their limits" : "has reached its limit")}.{back}";
+            back = t.ToLocalTime().Date == (now ?? DateTimeOffset.Now).ToLocalTime().Date ? $" {it} back at {When.Clock(Resets)}." : $" {it} back on {t.ToLocalTime():ddd d MMM} at {When.Clock(Resets)}.";
+        return $"{silicon} can’t answer right now: {(CanFix && !shared ? "your" : "its")} {accounts} {(many ? "have reached their limits" : "has reached its limit")}.{back}";
     }
 
-    public string? Button => !CanFix ? null : Reason == "limit" ? "Add an account" : "Sign in";
+    public string? Button => !CanFix ? null : Reason == "limit" ? "Use another account" : "Sign in";
 }
 
 public sealed record History(List<Entry> Entries, Live? Live, Blocked? Blocked, string? Older)
@@ -358,6 +417,23 @@ public sealed record SiliconSpec(J Raw)
     public List<(string Name, string? Address)> Models => Raw["omni"].List("models", x => (x.S("name"), x.So("address")));
     public string? DefaultModel => Raw["omni"].So("default");
     public Who Who => new(Id, Name, Raw.So("pfp"), "silicon", Raw.So("uuid"), Raw.So("seed"));
+
+    /// <summary>The organization it belongs to. Null: it is somebody's own.</summary>
+    public string? OrgId => Raw["org"].Said("org_id");
+    public string? OrgName => Raw["org"].Said("name");
+    /// <summary>Who made it, in an organization.</summary>
+    public string? Maker => Raw["maker"].Said("name");
+    /// <summary>It was made and is running, or could be.</summary>
+    public bool Deployed => Stage is null or "deployed";
+    public bool Runs => State is "running" or "starting";
+    public SiliconCan Can => new(this);
+}
+
+/// <summary>What somebody may do with a silicon. A Beetle from before organizations says only whether they look after it: then all of it is theirs.</summary>
+public sealed record SiliconCan(bool Manage, bool Log, bool Files, bool Who, bool Guests, bool Remove)
+{
+    public SiliconCan(SiliconSpec s) : this(Of(s, "manage"), Of(s, "log"), Of(s, "files"), s.OrgId is not null && Of(s, "who"), Of(s, "guests"), Of(s, "remove")) { }
+    private static bool Of(SiliconSpec s, string what) => s.Raw["can"][what].Flag ?? s.Role is null or "custodian";
 }
 
 public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, string Description, string? Pfp, List<Who> Members, bool CanManage)
@@ -427,7 +503,11 @@ public sealed record Provider(string Id, string? Plugin, string Name, bool Ready
 
 public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers, bool Live = true)
 {
-    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) { }
+    /// <summary>Whether limits and use are theirs to see, and whether they may connect, remove and choose.</summary>
+    public bool Usage { get; init; } = true;
+    public bool Configure { get; init; } = true;
+    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) =>
+        (Usage, Configure) = (j["usage"].Flag ?? j["can"]["usage"].Flag ?? true, j["can"]["configure"].Flag ?? true);
 }
 
 // ---------- calls ----------
@@ -508,12 +588,16 @@ public sealed record RingDevice(string Id, string? Name, string? Platform, strin
 /// <summary>A call sent from one of the person's devices to another, which has a minute to take it (server/oncall.js).</summary>
 public sealed record CallOffer(string RingId, Who With, bool Group, List<Who> Others, bool Video, RingDevice From, RingDevice To, int? ExpiresInMs)
 {
+    /// <summary>The account whose call it is.</summary>
+    public Hub? By { get; init; }
     public CallOffer(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", "Your call"), j.B("group"), j.List("others", x => new Who(x)), j.B("video"), new RingDevice(j["from"]), new RingDevice(j["to"]), j.Io("expires_in_ms")) { }
 }
 
 /// <summary>A call that goes on in a group without the carbon, as the feed says it (server/ringing.js): they can join it. <paramref name="Cid"/>: the group's chat here.</summary>
 public sealed record GroupCall(string RingId, string Cid, int Count, List<Who> On, bool Video)
 {
+    /// <summary>The account whose group it is.</summary>
+    public Hub? By { get; init; }
     public GroupCall(J j) : this(j.S("ringid"), j.S("cid"), j.I("count"), j.List("on", x => new Who(x)), j.B("video")) { }
     public string Key => "c:" + Cid;
 }
@@ -530,6 +614,8 @@ public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Other
 {
     /// <summary>It is on this very PC: Beetle was started again while it was on.</summary>
     public bool Here { get; init; }
+    /// <summary>The account whose call it is.</summary>
+    public Hub? By { get; init; }
     public OnCall(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x)), j["device"].Said("name") ?? j["device"].Said("app") ?? j.Said("device"), j.Said("client")) => Here = j.B("here");
 }
 
@@ -537,5 +623,7 @@ public sealed record OnCall(string RingId, Who With, bool Group, List<Who> Other
 public sealed record Ringing(string RingId, string? Invitation, int? ExpiresInMs, Who From, bool Group, List<Who> Others)
 {
     public bool Video { get; init; }
+    /// <summary>The account it rings for. Null: the one in use.</summary>
+    public Hub? By { get; init; }
     public Ringing(J j) : this(j.S("ringid"), j.So("invitation"), j.Io("expires_in_ms"), j.Opt("from", x => new Who(x)) ?? new Who("", ""), j.B("group"), j.List("others", x => new Who(x))) => Video = j.B("video");
 }

@@ -13,6 +13,7 @@ using Beetle.App.Ui;
 namespace Beetle.App.Tests;
 
 /// <summary>What silicons add to a chat (docs/standard-interface.md), drawn with Beetle's own controls in a real window.</summary>
+[Faults]
 public class PanelTests
 {
     private static List<J> Examples() => Regex.Matches(File.ReadAllText("fixtures/standard-interface.md"), "```json\n(.*?)\n```", RegexOptions.Singleline).Select(m => J.Parse(m.Groups[1].Value)!).Where(j => j.Has("panels")).ToList();

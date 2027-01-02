@@ -190,6 +190,14 @@ public sealed class Creating(Hub hub, string? resume = null)
     public bool IdTaken { get; private set; }
     public Approval? Asks { get; private set; }
     public SiliconSpec? Made { get; private set; }
+    /// <summary>The organization it will belong to, and who can use it there. Null: it is their own.</summary>
+    public MyOrg? Org { get; } = hub.Repo.Me?.Org;
+    public Org.Use Use { get; set; } = Core.Org.Use.Rest;
+    /// <summary>It couldn't be made in the name it is made in, so the organization's owners and admins were asked for it.</summary>
+    public bool Wished { get; private set; }
+    /// <summary>What its id ends with there: ".acme".</summary>
+    public string After => Org is { } o ? "." + o.Id : "";
+    private string Whole(string handle) => $"si:{handle}{After}";
     /// <summary>Said once it is live: the apps that couldn't be installed.</summary>
     public string? Missed { get; private set; }
 
@@ -236,10 +244,11 @@ public sealed class Creating(Hub hub, string? resume = null)
         if (mine != _seq) return;
         try
         {
+            // (Beetle knows by the account that it is about one of the organization's.)
             var r = await Api.Get($"/api/ids/available?id={$"si:{v}".Enc()}");
             if (mine != _seq) return;
             IdOk = r["available"].Flag != false;
-            Hinted(IdOk ? $"si:{v} is free." : r.Said("message") ?? $"si:{v} is taken. Try another.", IdOk);
+            Hinted(IdOk ? $"{Whole(v)} is free." : r.Said("message") ?? $"{Whole(v)} is taken. Try another.", IdOk);
         }
         catch (ApiError)
         {
@@ -269,7 +278,7 @@ public sealed class Creating(Hub hub, string? resume = null)
     public void Edit()
     {
         if (Deploying || Spec is not null) return;
-        if (IdTaken) { IdOk = false; Hint = Problem ?? $"si:{Handle} is taken. Try another."; HintGood = false; }
+        if (IdTaken) { IdOk = false; Hint = Problem ?? $"{Whole(Handle)} is taken. Try another."; HintGood = false; }
         Steps = []; Failed = false; Problem = null; IdTaken = NeedsHome = false;
         Tell();
     }
@@ -294,7 +303,7 @@ public sealed class Creating(Hub hub, string? resume = null)
         Tell();
         var made = await Run();
         Deploying = false;
-        if (made is not null) Made = made; else Failed = true;
+        if (Wished) Steps = []; else if (made is not null) Made = made; else Failed = true;
         Tell();
     }
 
@@ -327,7 +336,9 @@ public sealed class Creating(Hub hub, string? resume = null)
             Mark("account", StepState.Run);
             try
             {
-                s = new SiliconSpec(await Making.Account(Handle, J.Obj(("request", Asked?.Id), ("rev", Asked?.Rev), ("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent ?? (Asked is not null && Setup.Here == true ? J.Null : null)))));
+                var got = await Making.Account(Handle + After, J.Obj(("request", Asked?.Id), ("rev", Asked?.Rev), ("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("use", Org is null ? null : Use.Json), ("advanced", Setup.Sent ?? (Asked is not null && Setup.Here == true ? J.Null : null))));
+                if (got["request"].IsObject && got.S("handle").Length == 0) { Wished = true; _ = hub.Asks.Load(); return null; }
+                s = new SiliconSpec(got);
             }
             catch (ApiError e)
             {

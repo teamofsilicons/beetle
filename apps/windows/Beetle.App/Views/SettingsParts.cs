@@ -22,7 +22,7 @@ public sealed class GeneralPart : RowsPart
         Shortcut();
         Body.Child = Col(0,
             Section("Look"),
-            Card(Mark("text", ListRow("Text size", "Of the words in your chats", null, null, Choice(ChatSize.All, Prefs["chat_size"].Text ?? "usual", to => { Prefs["chat_size"] = to == "usual" ? null : to; Here.Shell.Again(); }).Called("Text size").Id("text-size")))),
+            Card(Mark("text", ListRow("Text size", "Of the words in your chats", null, null, Choice(ChatSize.All, Prefs["chat_size"].Text ?? "usual", to => { Prefs["chat_size"] = to == "usual" ? null : to; Here.Shell.Again(); }).Called("Text size").Id("text-size"))), new CelebrateRows()),
             Section("This PC"),
             Card(Mark("startup", ListRow("Open Beetle when Windows starts", "It starts small, in the taskbar.", null, null, Toggle(Startup.On, on => Startup.On = on, "Open Beetle when Windows starts"))),
                 Mark("awake", ListRow("Keep the PC awake while a silicon works on it", null, null, null, Toggle(Prefs.On("awake", true), on => { Prefs["awake"] = on; Awake.Look(); }, "Keep awake"))),
@@ -59,17 +59,21 @@ public sealed class NotificationsPart : RowsPart
 
     public NotificationsPart() : base("Notifications")
     {
+        var loud = LoudPart.Belongs;
+        var others = loud ? new LoudOthers() : null;
         Body.Child = Col(0,
             Toasts.Off ? Note("Windows keeps Beetle’s notifications off. Turn on Beetle in its settings.").Pad(0, 14, 0, 0) : null,
             Section("On this PC"),
             Card(Pref("notify", "notify", "Notify me", "While Beetle is behind another app or its window is closed"), Pref("words", "notify_words", "Show what they say", "Off: only who wrote"), Pref("sound", "notify_sound", "Sounds", "When a message comes in"),
                 Mark("still", _still), ListRow("Windows’ own settings for Beetle", null, null, null, Btn("Open", Kind.Second, null, () => Settings_.Open("ms-settings:notifications")))),
+            loud ? Section($"{(Here.Repo.Space.IsOrg ? Here.Repo.Space.Name : "This account")}, on all your devices") : null, loud ? Mark("loud", new LoudPart(Here.Hub)) : null,
+            others is { Any: true } ? Section("Your other accounts") : null, others is { Any: true } ? Mark("loud-others", others) : null,
             _phone, Section("Each chat"), _chats,
             Under_("A chat that is off says nothing on any of your devices. It still counts what’s new, and calls still ring."));
         Still();
         Chats();
-        While(() => Here.Pc.Changed += Phone, () => Here.Pc.Changed -= Phone);
-        While(() => Here.Repo.RailChanged += Chats, () => Here.Repo.RailChanged -= Chats);
+        While(Here.Pc, x => x.Changed += Phone, x => x.Changed -= Phone);
+        While(Here.Repo, x => x.RailChanged += Chats, x => x.RailChanged -= Chats);
         Phone();
         // It may have been changed on another device.
         _ = Here.Pc.Reread();
@@ -136,7 +140,7 @@ public sealed class CallsPart : RowsPart
                 Section("Camera and microphone"),
                 Mark("camera", Card(Sense("Microphone", "microphone", "microphone", "ms-settings:privacy-microphone"), Sense("Camera", "video-camera", "webcam", "ms-settings:privacy-webcam"))),
                 Section("Recording"),
-                Card(Mark("recording", ListRow("Calls are recorded and transcribed", agreed ? "You said yes to this, and to silicons seeing your video while your camera is on." : "Beetle tells you all of it before your next call, and asks.", null, null,
+                Card(Mark("recording", ListRow("Calls are recorded and written down", agreed ? "You said yes to this, and to silicons seeing your camera or your screen while you share them." : "Beetle tells you all of it before your next call, and asks.", null, null,
                     agreed || calls.Notice.Before ? Btn("Ask me again", Kind.Second, null, () => { calls.Notice.AskAgain(); Say.Line("Beetle asks you again before your next call."); Draw(); }).Id("ask-recording") : null))));
         }
         Draw();
@@ -200,7 +204,7 @@ public sealed class SiliconsPart : RowsPart
     private string _drawn = "";
     public SiliconsPart() : base("Your silicons")
     {
-        While(() => Here.Repo.RailChanged += Draw, () => Here.Repo.RailChanged -= Draw);
+        While(Here.Repo, x => x.RailChanged += Draw, x => x.RailChanged -= Draw);
         Draw();
     }
 
@@ -221,7 +225,7 @@ public sealed class WidgetsPart : RowsPart
     private string _drawn = "";
     public WidgetsPart() : base("Widgets")
     {
-        While(() => Here.Pc.Changed += Draw, () => Here.Pc.Changed -= Draw);
+        While(Here.Pc, x => x.Changed += Draw, x => x.Changed -= Draw);
         Draw();
     }
 
@@ -248,12 +252,14 @@ public sealed class AccountPart : RowsPart
             Section("Your Silicon apps"), Mark("apps", _apps),
             Section("This Beetle"),
             Card(ListRow(new Uri(Here.Api.Base).Authority, me?.Member == true ? "You are a member: you can make silicons here." : "You are a guest here.", "globe-simple")),
-            Mark("out", Card(ListRow("Sign out", "Messages you haven’t sent and drafts on this PC go. What silicons may do here ends.", "sign-out", null, null, SettingsPage.SignOut, true).Id("sign-out"))).Pad(0, 22, 0, 0));
-        While(() => SignInPage.SignedAgain += ReadAccess, () => SignInPage.SignedAgain -= ReadAccess);
+            Mark("out", Card(ListRow(Here.Accounts.Several ? "Sign out of this account" : "Sign out", "Messages you haven’t sent and drafts on this PC go. What silicons may do here ends.", "sign-out", null, null, SettingsPage.SignOut, true).Id("sign-out"),
+                Here.Accounts.Several ? ListRow("Sign out of all", "Every account on this PC.", "sign-out", null, null, SettingsPage.SignOutAll, true).Id("sign-out-all") : null)).Pad(0, 22, 0, 0));
+        While(() => SigningIn.Renewed += Again, () => SigningIn.Renewed -= Again);
         Apps();
         ReadAccess();
     }
 
+    private void Again(Hub _) => ReadAccess();
     private void ReadAccess() => Here.Do(async () => { try { _access = await Here.Api.Get("/api/access"); Here.Hub.Access.Take(_access); } catch (ApiError e) when (e.Status == 404) { _access = J.Obj(("missing", true)); } catch (ApiError) { _access = J.Obj(("away", true)); } Apps(); });
 
     private void Apps()
@@ -270,7 +276,7 @@ public sealed class AccountPart : RowsPart
                 var (words, ink, ground) = a.Value.S("state") switch { "allowed" => ("Connected", Skin.Good, Skin.GoodSoft), "not_asked" => ("Not asked yet", Skin.AccentStrong, Skin.AccentSoft), "denied" => ("You said no", Skin.Second, Skin.Muted), _ => ("Doesn’t answer now", Skin.Warn, Skin.WarnSoft) };
                 return (UIElement)ListRow(a.Value.Said("name") ?? a.Key, a.Value.S("state") == "denied" ? "Its links open its own website." : null, a.Key switch { "briefcase" => "briefcase", "write" => "note-pencil", "calc" => "table", "ring" => "phone", _ => "chat-circle" }, null, Badge(words, ink, ground), a.Key == "briefcase" && a.Value.S("state") == "allowed" ? Talk.Opening.Briefcase : null);
             })]),
-            ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, SignInPage.Again)) : null);
+            ask ? Row(10, Small("Sign in again once, and Beetle can open these too. Your drafts stay.").Grow(), Btn("Sign in again", Kind.Primary, null, () => SigningIn.Again(Here.Hub))) : null);
     }
 }
 
@@ -283,7 +289,7 @@ public sealed class DevicesPart : RowsPart
     public DevicesPart(string? id) : base("Devices")
     {
         _id = id is { Length: > 0 } ? id : null;
-        While(() => Here.Pc.Changed += Draw, () => Here.Pc.Changed -= Draw);
+        While(Here.Pc, x => x.Changed += Draw, x => x.Changed -= Draw);
         Draw();
         _ = Here.Pc.Reread();
     }
@@ -335,7 +341,7 @@ public sealed class DevicesPart : RowsPart
                 pick.IsEnabled = s["access"][part].Text != "no" && !(there && now == "deny");
                 return (UIElement)ListRow(who.Label, null, null, new Avatar(who, 28), pick.Called($"{who.Label}, {cap.S("label")}"));
             })]));
-            c.Children.Add(Under_(there ? $"{cap.S("about").TrimEnd('.')}. You allow this on {name} itself; here you can deny it." : cap.S("about")));
+            c.Children.Add(Under_(there ? $"{cap.S("about").TrimEnd('.')}. You can only allow this on {name} itself, so nobody else can do it from far away. Here you can deny it." : cap.S("about")));
         }
         return c;
     }

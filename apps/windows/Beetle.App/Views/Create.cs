@@ -7,18 +7,34 @@ public sealed class CreatePage : Page_
     private readonly Border _photo = new(), _hint = new(), _foot = new();
     private bool _advanced, _typedId;
     private string _is = "";
+    private UseField? _use;
 
-    public CreatePage(string? resume) : base(resume is null ? "New silicon" : "Finish your silicon", 520)
+    private readonly bool _second;
+
+    /// <param name="resume">One that was begun before.</param>
+    /// <param name="second">It is their first one, and its Home was just made.</param>
+    public CreatePage(string? resume, bool second = false) : base(resume is null ? "New silicon" : "Finish your silicon", 520)
     {
+        _second = second;
         _m = new Creating(Here.Hub, resume);
         if (resume is null && Here.Hub.Asks.Take() is { } asked) { _m.Fill(asked); _advanced = asked.Form["advanced"].IsObject; }
         While(() => _m.Changed += Draw, () => _m.Changed -= Draw);
         Draw();
         _ = _m.Load();
     }
+    public override void Dispose() { base.Dispose(); _use?.Close(); }
 
     private void Draw()
     {
+        // It couldn't be made in the name it is made in: the organization's owners and admins were asked for it.
+        if (_m.Wished && _m.Org is { } asked)
+        {
+            if (_is == "asked") return;
+            _is = "asked";
+            Head.Show(false);
+            Body.Child = AskPage.Asked_(asked, _m.Name.Trim());
+            return;
+        }
         if (_m.Made is { } made)
         {
             if (_is == "made") return;
@@ -52,9 +68,10 @@ public sealed class CreatePage : Page_
         name.Changes(v => { _m.Named(v); if (!_typedId) { setting = true; id.Text = _m.Handle; setting = false; } });
         id.Changes(v => { if (setting) return; _typedId = v.Length > 0; var c = SiliconId.Clean(v); if (c != v) { setting = true; id.Text = c; id.CaretIndex = c.Length; setting = false; } _m.Handled(c); });
         about.Changes(v => _m.About = v);
-        Body.Child = Col(18, _m.Asked is { } by ? Row(8, Small($"{by.By} asked for this one. Change what you like, then create it.").Grow(), Btn("Start an empty one", Kind.Quiet, null, () => Here.Shell.Go("new")).Id("start-empty")) : null,
+        Body.Child = Col(18, _second ? FirstHome.Steps(Here.Repo.Me?.Org, 2).Pad(0, 0, 0, 0) : null, _m.Asked is { } by ? Row(8, Small($"{by.By} asked for this one. Change what you like, then create it.").Grow(), Btn("Start an empty one", Kind.Quiet, null, () => Here.Shell.Go("new")).Id("start-empty")) : null,
             Col(9, _photo.Middle(), Row(6, Btn("Another face", Kind.Quiet, "shuffle", _m.Shuffle), Btn("Use a photo", Kind.Quiet, "camera", () => { if (Photos.Choose() is { } p) _m.Pick(p.Data, p.Mime); })).Middle()),
-            Col(5, Small("Name"), name), Col(5, Small("Id"), Row(6, Text("si:", 15, Skin.Soft), id.Grow()), _hint), Col(5, Small("About"), about),
+            Col(5, Small("Name"), name), Col(5, Small("Id"), Row(6, Text("si:", 15, Skin.Soft), id.Grow(), _m.After.Length == 0 ? null : Text(_m.After, 15, Skin.Soft, null, false).AtMost(200).Id("silicon-after")), _hint), Col(5, Small("About"), about),
+            _m.Org is { } org ? Small($"It belongs to {org.Name}.", Skin.Second).Id("belongs") : null, _m.Org is { } its && _m.Spec is null ? _use ??= new UseField(_m, its) : null,
             More("Advanced", Advanced, _advanced, on => _advanced = on), _foot);
         name.Loaded += (_, _) => name.Focus();
         Bits();
