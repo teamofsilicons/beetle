@@ -95,7 +95,12 @@ struct ChatsScreen: View {
             }
         }
         .listStyle(.plain)
-        .safeAreaInset(edge: .bottom, spacing: 0) { UsageFoot() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if !nav.finding { CountedCard(seen: Beetle.foreground && !Beetle.calls.busy && (beside || nav.path.isEmpty)).background(Ui.background) }
+                UsageFoot()
+            }
+        }
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)

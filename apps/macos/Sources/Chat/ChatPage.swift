@@ -218,6 +218,7 @@ final class ChatPage {
     func beside(_ b: Beside) { withAnimation(Slide.animation) { Beetle.nav.beside = Beetle.nav.beside == b ? nil : b } }
 
     func act(_ act: ChatAct, _ e: Entry) {
+        Counted.control(act)
         switch act {
         case .reply: model.startReply(e); focus.focus()
         case .copy: Board.copy(ChatActs.copyable(e))

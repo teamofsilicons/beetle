@@ -71,6 +71,8 @@ private struct RootOfAccount: View {
         // Over whatever page is open: what a silicon of this account asks to use.
         .modifier(PhoneHost())
         .task(id: repo.signIn) { load() }
+        .onChange(of: nav.path, initial: true) { _, p in if repo.me != nil { Counted.show(p.last) } }
+        .onChange(of: repo.me?.start) { _, s in if s == .choose { Counted.screen("start") } else { Counted.show(nav.path.last) } }
         .onChange(of: width, initial: true) { _, now in
             nav.wide = now == .regular
             let path = Nav.settled(nav.path, wide: nav.wide)

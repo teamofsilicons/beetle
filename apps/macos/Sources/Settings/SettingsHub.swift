@@ -54,7 +54,7 @@ struct SettingsHub: View {
         case .silicons: SiliconSettings()
         case .widgets: WidgetSettings()
         case .account: AccountSettings()
-        case .privacy: OwnActivity()
+        case .privacy: CountedPart(); OwnActivity()
         case .devices: DevicesPart()
         case .updates: UpdatesPart()
         case .help: HelpSettings()

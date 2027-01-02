@@ -211,6 +211,7 @@ struct Sidebar: View {
 
     private var foot: some View {
         VStack(spacing: 0) {
+            CountedCard(seen: Beetle.watched && !Beetle.calls.busy && !SettingsPlace.shared.open && Begin.shared.path.isEmpty)
             UpdateBanner().padding(.horizontal, 8).padding(.top, 8)
             FootPanel()
         }

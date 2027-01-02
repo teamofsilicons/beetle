@@ -42,6 +42,10 @@ enum DoList {
         case "type": (Windows.mainWindow?.firstResponder as? NSTextView)?.insertText(with, replacementRange: NSRange(location: NSNotFound, length: 0))
         case "close": Windows.mainWindow?.performClose(nil)
         case "main": Windows.main()
+        // As if somebody had it in front (started so, another app is), and as if it went to the back.
+        case "front": Beetle.foreground = true; Counted.shared.front()
+        case "back": Beetle.foreground = false; Counted.shared.back()
+        case "answer": await Counted.shared.answer(with == "yes")
         case "keys":
             let at = Windows.mainWindow?.firstResponder, row = at as? ChatListRow
             print("do: keys \(at.map { "\(type(of: $0))" } ?? "-") \(row?.key ?? "") · open \(Beetle.nav.page?.chatKey ?? "nothing") · beside \(Beetle.nav.beside != nil) · draft \(Beetle.repo.items.compactMap { i in Beetle.repo.draftPreview(for: i).map { "\(i.key)=\($0)" } }) · unread \(Beetle.repo.items.map(\.unread).reduce(0, +))"); fflush(stdout)

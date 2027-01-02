@@ -222,7 +222,7 @@ final class Accounts {
     }
 
     /// A row was chosen. One that ended somewhere else, or that its organization doesn't let in, says what can be done.
-    func choose(_ a: AccountHere) { if a.state == .ok { use(a.owner) } else { asking = .ended(a) } }
+    func choose(_ a: AccountHere) { Counted.control("account.switch"); if a.state == .ok { use(a.owner) } else { asking = .ended(a) } }
 
     /// The one with this place in the list (⌥⌘1 to ⌥⌘9).
     func choose(at i: Int) { let r = rows; if r.indices.contains(i) { choose(r[i]) } }
@@ -415,6 +415,7 @@ final class Accounts {
         case "attention": loud[id] = ev.so("how")
         case "account.gone": return ended(who, why: ev.s("why"), name: ev.so("name"))
         case "notify": Loudness.shared.heard(who, ev); look()
+        case "accounts": heard += 1; look()
         default: break
         }
         // Its own list goes on, where it was opened since Beetle started.

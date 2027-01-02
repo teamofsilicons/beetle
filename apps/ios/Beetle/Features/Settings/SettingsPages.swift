@@ -21,7 +21,7 @@ struct SettingsPartScreen: View {
                     case .silicons: SiliconsPart()
                     case .widgets: EverywhereSection(show: .widgets)
                     case .account: AccountPart()
-                    case .privacy: OwnActivity()
+                    case .privacy: CountedPart(); OwnActivity()
                     case .devices: DevicesPart()
                     case .updates: UpdatesPart()
                     default: HelpPart()

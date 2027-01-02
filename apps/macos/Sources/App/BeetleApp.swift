@@ -214,6 +214,7 @@ enum AppHooks {
         Beetle.foreground = now
         Beetle.here.look()
         Beetle.repo.looking()
+        if now { if Beetle.repo.me != nil { Counted.shared.front() } } else { Counted.shared.back() }
         if now {
             ChatModel.resumeDrafts()
             Outbox.later()
@@ -242,12 +243,14 @@ enum AppHooks {
         Accounts.shared.look()
         Task { await Access.shared.load() }
         OrgIn.shared.opened()
+        if Beetle.foreground { Counted.shared.front() }
         Links.flush()
         Handed.flush()
     }
 
     /// Another account is about to show: what is over the window goes, and the drafts are kept.
     static func leaving() {
+        Counted.shared.leave()
         ChatModel.backgroundDrafts()
         Beetle.repo.rests()
         SettingsPlace.shared.close()
@@ -269,6 +272,7 @@ enum AppHooks {
         Beetle.calls.switched()
         Accounts.shared.look()
         OrgIn.shared.opened()
+        if Beetle.foreground { Counted.shared.front() }
     }
 
     /// Signed in again as the same carbon.

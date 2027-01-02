@@ -472,6 +472,7 @@ final class Repo {
     func put(back item: RailItem) { upsert(item) }
 
     func pin(_ item: RailItem, _ on: Bool, target: RailItem? = nil) {
+        Counted.control(target == nil ? "list.pin" : "list.move")
         if let target, let from = items.firstIndex(where: { $0.key == item.key }),
            let to = items.firstIndex(where: { $0.key == target.key }) {
             var list = items
@@ -483,6 +484,7 @@ final class Repo {
     }
 
     func setHidden(_ item: RailItem, _ on: Bool) {
+        Counted.control("list.hide")
         change(item, "hidden", .of(["hidden": on]))
     }
 
@@ -500,6 +502,7 @@ final class Repo {
     /// Mutes a chat, or lets it be heard again: shown at once, and put back if Beetle would not.
     /// After that the list's own news of the chat (`rail`) is what holds.
     func mute(_ key: String, _ on: Bool) {
+        Counted.control("list.mute")
         guard let i = items.firstIndex(where: { $0.key == key }), items[i].muted != on else { return }
         withAnimation(.snappy(duration: 0.2)) { items[i].muted = on }
         saveMuted()
@@ -521,6 +524,7 @@ final class Repo {
 
     /// An invitation was answered: it leaves the list at once. Beetle's refusal puts it back.
     func answer(_ inv: Invitation, _ how: String, then: (() -> Void)? = nil) {
+        Counted.control(how == "accept" ? "list.accept" : "list.refuse")
         guard let at = invitations.firstIndex(where: { $0.id == inv.id }) else { return }
         withAnimation(.snappy(duration: 0.22)) { invitations.remove(at: at) }
         Task {

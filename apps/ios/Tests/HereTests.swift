@@ -26,7 +26,7 @@ final class HereTests: XCTestCase {
         h.came()
         await h.settle()
         XCTAssertEqual(sent.last, .init(here: true, idle: 0, speaks: true))
-        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 0, "speaks": true, "front": true, "items": true]))
+        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 0, "speaks": true, "notices": "on", "front": true, "items": true]))
 
         // Touches in a row are no news; the first after a while is.
         clock += 4; h.touch(); clock += 9; h.touch()

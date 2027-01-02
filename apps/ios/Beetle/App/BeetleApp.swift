@@ -170,7 +170,7 @@ enum AppHooks {
         Beetle.repo.startFeed()
         Beetle.here.came()
         Beetle.repo.tellFocus()
-        if Beetle.repo.me != nil { Task { await Beetle.repo.loadRail() } }
+        if Beetle.repo.me != nil { Task { await Beetle.repo.loadRail() }; Counted.shared.front() }
         signed { Beetle.phones.of($0).checkIn() }
         Accounts.shared.look()
         SiliconLive.onForeground()
@@ -186,6 +186,7 @@ enum AppHooks {
 
     static func background() {
         Beetle.foreground = false
+        Counted.shared.back()
         Task { await ChatBackfill.shared.update(front: false) }
         // Nobody sees the chat that is open any more, nor this phone.
         let app = UIApplication.shared
@@ -218,6 +219,7 @@ enum AppHooks {
         Push.refresh()
         Accounts.shared.look()
         OrgIn.shared.opened()
+        if Beetle.foreground { Counted.shared.front() }
         Links.flush()
         Sharing.shared.arrive()
         Task { await Access.shared.load(now: true) }
@@ -225,6 +227,7 @@ enum AppHooks {
 
     /// Another account is about to show: what is over the page goes, and the drafts are kept.
     static func leaving() {
+        Counted.shared.leave()
         ChatModel.backgroundDrafts()
         Beetle.repo.rests()
         OpenSheet.close()
@@ -240,6 +243,7 @@ enum AppHooks {
         Beetle.calls.switched()
         Accounts.shared.look()
         OrgIn.shared.opened()
+        if Beetle.foreground { Counted.shared.front() }
         Bridge.save()
     }
 

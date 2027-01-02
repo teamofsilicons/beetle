@@ -29,7 +29,7 @@ final class HereTests: XCTestCase {
         desk = .init(idle: 7, open: true, front: true)
         h.opened(); await h.told()
         XCTAssertEqual(sent, [.init(here: true, idle: 7, speaks: true, front: true)])
-        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 7, "speaks": true, "front": true, "items": true, "rings": true]))
+        XCTAssertEqual(sent.last?.json, JSON.of(["here": true, "idle": 7, "speaks": true, "notices": "on", "front": true, "items": true, "rings": true]))
     }
 
     /// A page in a browser on this Mac rings then instead.

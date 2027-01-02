@@ -25,7 +25,7 @@ final class Here {
         var front: Bool
         /// With false, a page of Beetle's in a browser on this Mac rings. It is quiet beside an app that does.
         var rings = true
-        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "front": front, "items": true, "rings": rings]) }
+        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "notices": speaks ? "on" : "off", "front": front, "items": true, "rings": rings]) }
     }
 
     enum How: String { case aloud, quiet, not }

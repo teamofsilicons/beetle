@@ -434,7 +434,7 @@ final class Calls {
         }
     }
 
-    func decline(_ r: Ringing) { decline(ringid: r.ringid, invitation: r.invitation, of: r.owner) }
+    func decline(_ r: Ringing) { Counted.control("call.decline"); decline(ringid: r.ringid, invitation: r.invitation, of: r.owner) }
 
     func decline(ringid: String, invitation: String? = nil, of owner: Owner? = nil) {
         let r = ringing.first { $0.ringid == ringid }, inv = invitation ?? r?.invitation, api = Api.of(r?.owner ?? owner ?? Beetle.store.owner)
@@ -445,7 +445,7 @@ final class Calls {
 
     /// Answer, on Beetle's own incoming screen: the recording notice first if it was never agreed to, then the microphone.
     /// The camera opens only when it was answered with video.
-    func answer(_ r: Ringing, camera: Bool = false) { Accounts.shared.during(r.owner) { proceed(.answer(r, camera: camera)) } }
+    func answer(_ r: Ringing, camera: Bool = false) { Counted.control(camera ? "call.answer_video" : "call.answer"); Accounts.shared.during(r.owner) { proceed(.answer(r, camera: camera)) } }
 
     /// Answers a call ringing here; a call on now ends, as "End & Accept" does on a phone. The system's screen
     /// has one button for it, which says nothing about a camera: that one stays off until it is pressed in Beetle.
@@ -485,6 +485,7 @@ final class Calls {
     /// Calls the chat `key`: a silicon here (`s:`), or the people of a chat (`c:`), one or several.
     /// The first time it asks for Ring's recording notice, then for the microphone.
     func place(key: String, title: String, who: Who, group: Bool, video: Bool = false) {
+        Counted.control(video ? "chat.video" : "chat.call")
         if busy {
             // One call at a time: the one that is on comes forward.
             expanded = true
@@ -884,6 +885,7 @@ final class Calls {
         guard let ui = now else { return }
         if ui.over { now = nil; return }
         Feel.tap()
+        Counted.control("call.hang_up")
         hangUp()
     }
 
@@ -911,6 +913,9 @@ final class Calls {
         let wasOn = ui.joined
         Task { await media.disconnect() }
         if wasOn { tones.play(.ended) }
+        if wasOn || cause == .failed {
+            Counted.call(video: ui.video, seconds: wasOn ? ui.answeredAt.map { Date().timeIntervalSince($0) } ?? 0 : 0, ended: cause == nil ? "left" : cause == .failed ? (wasOn ? "lost" : "failed") : "over", people: ui.people.count)
+        }
         if cause == .answeredElsewhere { Feel.tick() } else if cause != nil { Feel.warn() }
         ui.phase = .over
         ui.words = text

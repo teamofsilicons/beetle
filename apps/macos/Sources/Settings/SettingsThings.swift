@@ -8,7 +8,8 @@ extension MacSection {
         switch self {
         case .home: return Beetle.repo.me?.member != false
         case .computer: return Beetle.mac.available
-        case .org, .privacy: return Beetle.repo.me?.org != nil
+        case .org: return Beetle.repo.me?.org != nil
+        case .privacy: return Beetle.repo.me?.org != nil || CountedPart.has
         default: return true
         }
     }
@@ -77,6 +78,10 @@ extension SettingsFind {
             t(.help, "features", "Everything Beetle can do", "", "features guide how to"),
             t(.help, "docs", "How Beetle works", "", "docs documentation manual"),
         ]
+        if let t = Counted.shared.state?.rows {
+            all += [t_(t.s("title"), "analytics tracking usage data share opt out statistics"), t_(t["copy"].s("title"), "my data export what beetle counted"), t_(t["remove"].s("title"), "erase my data analytics")]
+            func t_(_ title: String, _ words: String) -> SettingThing { SettingThing(title: title, about: "", words: words, spot: SettingsSpot(.privacy), at: nil) }
+        }
         if Loudness.has { all.append(t(.notifications, "account", "Mute \(repo.me?.org?.name ?? "this account")", "And its quiet hours, on all your devices", "silence do not disturb dnd snooze off night sleep schedule weekend account")) }
         if Beetle.mac.phoneWaits != nil { all.append(t(.notifications, "phone", "Keep my phone quiet while I’m at a computer", "", "quiet phone notify mobile")) }
         all += OrgSection.mine.map { s in SettingThing(title: s.label, about: "", words: s.words, spot: SettingsSpot(OrgRoute(s)), at: nil) }

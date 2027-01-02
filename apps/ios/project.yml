@@ -291,6 +291,7 @@ targets:
       - path: ../macos/Tests/NewerTests.swift
       - path: ../macos/Tests/WorkRunsTests.swift
       - path: ../macos/Tests/AccountsTests.swift
+      - path: ../macos/Tests/CountingTests.swift
     dependencies:
       - target: Beetle
     settings:

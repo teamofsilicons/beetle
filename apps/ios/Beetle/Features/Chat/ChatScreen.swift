@@ -551,6 +551,7 @@ private struct ChatPage: View {
     private func sticker(_ ask: StickerAsk) { shown = .sticker(ask) }
 
     private func act(_ act: ChatAct, _ e: Entry) {
+        Counted.control(act)
         switch act {
         case .pack: if let pack = StickerAsk.of(e.attachments.first) { shown = .sticker(pack) }
         case .reply:

@@ -116,8 +116,13 @@ final class Api: @unchecked Sendable {
             req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
         }
         dress(&req)
-        return try await run(req, on: slow ? patient : http)
+        guard method != "GET", let told = Api.ended else { return try await run(req, on: slow ? patient : http) }
+        let from = Date()
+        func end(_ status: Int, _ code: String?) { told(owner, method, path, body, status, code, Int(Date().timeIntervalSince(from) * 1000)) }
+        do { let j = try await run(req, on: slow ? patient : http); end(200, nil); return j } catch let e as ApiError { end(e.status, e.code); throw e }
     }
+    /// A request that changes something has ended: as whom, what it was, and how it went (0: there was no answer). App/Counted.swift.
+    nonisolated(unsafe) static var ended: (@Sendable (Owner?, String, String, JSON?, Int, String?, Int) -> Void)?
 
     @discardableResult func get(_ path: String) async throws -> JSON { try await request("GET", path) }
     @discardableResult func post(_ path: String, _ body: JSON? = nil) async throws -> JSON { try await request("POST", path, body) }

@@ -9,11 +9,21 @@ struct Root: View {
 
     var body: some View {
         RootOfAccount().id(accounts.now)
+            .background(ShownNow())
             .overlay { BeginLayer() }
             .modifier(OrgShareHost())
             .overlay { ToastHost() }
             .beetleSheet(item: Binding { accounts.asking } set: { accounts.asking = $0 }, width: 400) { AccountAskCard(ask: $0) }
             .beetleSheet(item: Binding { OrgIn.shared.note } set: { OrgIn.shared.note = $0 }, width: 440) { OrgInNote(note: $0) }
+    }
+}
+
+/// Says which page is open, for counting. (A view of its own, so the window isn't drawn again for it.)
+private struct ShownNow: View {
+    private var nav: Nav { Beetle.nav }
+    var body: some View {
+        Color.clear.accessibilityHidden(true)
+            .onChange(of: [AnyHashable(nav.page), AnyHashable(nav.over), AnyHashable(nav.beside), AnyHashable(SettingsPlace.shared.open), AnyHashable(SettingsPlace.shared.spot), AnyHashable(Begin.shared.path), AnyHashable(Accounts.shared.now)], initial: true) { if Beetle.repo.me != nil { Counted.show() } }
     }
 }
 

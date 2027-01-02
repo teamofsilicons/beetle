@@ -11,6 +11,7 @@ extension Calls {
     }
 
     func toggleSharing() {
+        Counted.control("call.screen")
         Feel.tap()
         if sharing { stopSharing() } else if canShare { CallShare.shared.ask() }
     }

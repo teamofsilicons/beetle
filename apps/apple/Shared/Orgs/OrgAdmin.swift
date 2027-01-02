@@ -226,6 +226,7 @@ struct OrgSecurity: View {
                 } else { Under("Which apps people may use is set at Silicon Organizations.") }
             }
             .sure($sure)
+            CountedTeam()
         }
     }
 }

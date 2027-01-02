@@ -335,6 +335,9 @@ final class ChatModel {
         #endif
     }
 
+    @ObservationIgnored private var opening: Date?
+    private func showed() { if let opening { Counted.time("open_chat", since: opening) }; opening = nil }
+
     private func readLocal() {
         guard reading == nil, entries.isEmpty, !topKnown, let owner else { return }
         reading = Task { [weak self,key] in
@@ -343,6 +346,7 @@ final class ChatModel {
             reading = nil
             guard here, entries.isEmpty, !topKnown, !kept.entries.isEmpty else { return }
             entries = kept.entries
+            showed()
             pageFirst = entries.first?.id
             topKnown = known
             older = kept.older
@@ -368,6 +372,9 @@ final class ChatModel {
         recoverVoice()
         syncDraft()
         loading = true
+        // (Until there is something to see: from this device, or from Beetle.)
+        opening = entries.isEmpty ? Date() : nil
+        if entries.isEmpty == false { Counted.time("open_chat", since: Date()) }
         readLocal()
         tasks.append(Task { [weak self] in
             guard let self else { return }
@@ -552,6 +559,7 @@ final class ChatModel {
         }
         early = result.remaining
         if let next = result.next { entries = next }
+        showed()
         pageFirst = result.page.first?.id
         if result.noHead {
             if let fresh {
@@ -1198,6 +1206,7 @@ final class ChatModel {
 
     /// Sends what is in the composer; a whole "/command" runs instead.
     func send() {
+        Counted.control("composer.send")
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if editing != nil { saveEdit(text); return }
         if attachments.isEmpty && text.hasPrefix("/") {

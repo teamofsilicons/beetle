@@ -10,7 +10,7 @@ final class Here {
         var idle: Int
         /// Beetle may show notifications on this phone.
         var speaks: Bool
-        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "front": here, "items": true]) }
+        var json: JSON { .of(["here": here, "idle": idle, "speaks": speaks, "notices": speaks ? "on" : "off", "front": here, "items": true]) }
     }
 
     enum How: String { case aloud, quiet, not }

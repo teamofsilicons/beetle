@@ -28,7 +28,7 @@ extension Calls {
         if CallChoice(j).video { videoChats.insert(key) } else { videoChats.remove(key) }
     }
 
-    func toggleCamera() { Feel.tap(); setCamera(!camera) }
+    func toggleCamera() { Feel.tap(); Counted.control("call.camera"); setCamera(!camera) }
 
     func setCamera(_ on: Bool) {
         guard busy, !on || now?.canVideo == true else { return }

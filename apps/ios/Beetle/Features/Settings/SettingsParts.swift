@@ -48,7 +48,7 @@ enum SettingsPart: String, CaseIterable, Identifiable, Hashable {
 
     /// How the list is grouped, each group under its heading.
     @MainActor static var groups: [(String?, [SettingsPart])] {
-        [(nil, [.general, .notifications, .calls, .storage]), ("Silicons", [.home, .silicons, .widgets]), ("This \(Device.kind)", [.computer]), ("Account", [.account] + (Beetle.repo.me?.org != nil ? [.privacy] : []) + [.devices, .updates, .help])]
+        [(nil, [.general, .notifications, .calls, .storage]), ("Silicons", [.home, .silicons, .widgets]), ("This \(Device.kind)", [.computer]), ("Account", [.account] + (Beetle.repo.me?.org != nil || CountedPart.has ? [.privacy] : []) + [.devices, .updates, .help])]
     }
 
     /// From a link: `beetle://settings/<id>`, and `?tab=` as it was before.
