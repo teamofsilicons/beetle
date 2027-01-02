@@ -39,7 +39,7 @@ const withToken = (session) => { if (!auth.hasApp(session, orgs.APP)) throw orgs
 const onField = (e, code = 'handle_taken') => {
   if (e.code !== 'conflict') return e;
   if (/org id/i.test(e.message)) return new HttpError(409, 'org_taken', 'That id is taken. Choose another one.');
-  if (/last owner|without an owner/i.test(e.message)) return new HttpError(409, 'last_owner', 'Make someone else an owner first.');
+  if (/last owner|without an owner/i.test(e.message)) return new HttpError(409, 'last_owner', 'The organization needs an owner.', 'Hand it on first. Then you can leave, or stop being an owner.');
   if (/pending invite/i.test(e.message)) return new HttpError(409, 'already_invited', 'They are invited already, or that handle is kept for somebody who is.');
   return /handle/i.test(e.message) ? new HttpError(409, code, 'That handle is taken. Choose another one.') : e;
 };

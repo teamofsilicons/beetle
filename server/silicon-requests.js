@@ -81,6 +81,13 @@ function save(carbon) {
   for (const e of answered.slice(0, Math.max(0, answered.length - LIMITS.answered))) f.list.splice(f.list.indexOf(e), 1);
   writeJson(fileOf(carbon), { version: 1, carbon, list: f.list, blocked: f.blocked });
 }
+// Somebody has another id: what waits with them is theirs under it, and what they asked for says it.
+export function renamed(was, id) {
+  for (const who of [was, id]) files.delete(who);
+  const d = readJson(fileOf(id), null);
+  if (d?.carbon === was) writeJson(fileOf(id), { ...d, carbon: id });
+  for (const carbon of everyone()) { const mine = of(carbon).list.filter((e) => e.by.kind === 'carbon' && e.by.id === was); for (const e of mine) e.by.id = id; if (mine.length) save(carbon); }
+}
 // Everyone who was ever asked.
 function everyone() {
   let names = [];

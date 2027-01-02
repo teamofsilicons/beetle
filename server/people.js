@@ -69,9 +69,10 @@ records.filedBy((id) => {
   return taken(own) ? nameFor(id, '') : own;
 });
 
-const listeners = new Set();
+const listeners = [new Set(), new Set()];
 // fn({ uuid, was, id }): a person has another id than before. What is kept in memory by the old one is theirs under the new one.
-export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+// `first`: what puts that right (renames.js), before whoever goes on with the new id.
+export const watch = (fn, { first = false } = {}) => { listeners[first ? 0 : 1].add(fn); };
 
 // An account asks something here. Only a work account's first time, and a change of its id, write anything.
 export function meet(account) {
@@ -84,7 +85,7 @@ export function meet(account) {
   people[account.uuid] = had ? { ...had, id: account.id } : { id: account.id, file: taken(own, account.uuid) ? nameFor(account.id, account.uuid) : own, chose: 'organization', at: now() };
   save();
   if (!had?.id) return;
-  for (const fn of listeners) { try { fn({ uuid: account.uuid, was: had.id, id: account.id }); } catch (e) { console.error('[beetle] a new id:', e); } }
+  for (const fn of listeners.flatMap((l) => [...l])) { try { fn({ uuid: account.uuid, was: had.id, id: account.id }); } catch (e) { console.error('[beetle] a new id:', e); } }
 }
 // Organizations says what a person's id is now.
 orgs.watch(({ change, uuid, id }) => { if (change === 'id' && uuid && id) { auth.renamed(uuid, id); meet({ uuid, id }); } });

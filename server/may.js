@@ -103,14 +103,14 @@ const SAYS = {
   manage: ['not_custodian', (s) => `You are not the custodian of ${s.id}.`],
 };
 const WORDS = {
-  use: 'You can’t use this silicon.', manage: 'Only who manages this silicon can do that.', log: 'Only who manages this silicon can open its work log.',
+  use: 'This silicon isn’t available to you.', manage: 'Only who manages this silicon can do that.', log: 'Only who manages this silicon can open its work log.',
   who: 'Only who manages this silicon decides who can use it.', guests: 'You can’t let guests in to this silicon.', remove: 'Only owners and admins can remove a silicon.',
   home: 'You can’t see this Home.', usage: 'You can’t see this Home’s usage.', configure: 'You can’t change this Home.', make: 'You can’t make silicons here.',
 };
 export function refuse(who, right, spec) {
   const org = spec ? isOrg(spec.owner) : !!orgs.orgOf((who?.account || who)?.id);
   if (!org && spec) { const [code, text] = SAYS[right === 'use' ? 'use' : 'manage']; return new HttpError(403, code, text(spec)); }
-  return new HttpError(403, 'no_right', WORDS[right] || 'Only owners and admins can do that.', 'Ask an owner or admin.', { right });
+  return new HttpError(403, 'no_right', WORDS[right] || 'Only owners and admins can do that.', right === 'use' ? 'If you need it, ask an owner or admin.' : 'Ask an owner or admin.', { right });
 }
 // Throws when they may not. Answers the spec, when it is about one.
 export function need(who, right, spec) {

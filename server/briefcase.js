@@ -50,7 +50,7 @@ async function failure(res, session) {
   const body = tryJson(await res.text().catch(() => ''), null);
   const e = body?.error || {};
   const status = res.status;
-  if (status === 404) return new HttpError(404, 'not_found', 'That isn’t in Briefcase, or it wasn’t shared with you.');
+  if (status === 404) return new HttpError(404, 'not_found', 'This isn’t in Briefcase any more, or it isn’t shared with you.');
   if (status === 401) return needsSignIn(session);
   if (status === 403) return new HttpError(403, e.code || 'forbidden', e.message || 'Briefcase doesn’t let you do that.');
   if (status === 429) return new HttpError(429, e.code || 'rate_limited', e.message || 'Briefcase is busy.', 'Try again later.');

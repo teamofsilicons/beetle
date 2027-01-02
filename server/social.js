@@ -660,11 +660,35 @@ export function removeGuest(session, spec, carbon, origin) {
   return stateOf(d, spec, origin, session.old);
 }
 
+// Somebody has another id: a guest of silicons here stays one, under it. Who had it before them isn't one by that.
+export function renamed(was, id) {
+  const d = read();
+  let dirty = false;
+  for (const spec of silicons.all()) {
+    if (!(spec.guests || []).some((g) => g === was || g === id)) continue;
+    const theirs = spec.guests.includes(was);
+    spec.guests = [...spec.guests.filter((g) => g !== was && g !== id), ...(theirs ? [id] : [])];
+    silicons.save(spec);
+    const meta = d.guests[spec.handle] || {};
+    const row = meta[was];
+    delete meta[was];
+    delete meta[id];
+    if (theirs && row) meta[id] = row;
+    dirty = true;
+  }
+  for (const a of d.asked) if (a.who.id === was) { a.who.id = id; dirty = true; }
+  if (dirty) write(d);
+}
+
 export function removeInvite(session, spec, which, origin) {
   const d = read();
-  const before = d.invites.length;
-  d.invites = d.invites.filter((i) => !(i.handle === spec.handle && i.id === which));
-  if (d.invites.length !== before) write(d);
+  const gone = d.invites.find((i) => i.handle === spec.handle && i.id === which);
+  if (gone) {
+    d.invites = d.invites.filter((i) => i !== gone);
+    write(d);
+    const name = session.account.display_name || session.account.id;
+    if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'link.silicon', gone.kind === 'email' ? `${name} took back an invitation to ${spec.displayName || spec.id}.` : `${name} removed a link that lets people in to ${spec.displayName || spec.id}.`, { silicon: spec.handle, link: gone.id });
+  }
   return stateOf(d, spec, origin, session.old);
 }
 
@@ -737,5 +761,6 @@ export function answerAsked(session, spec, which, yes, origin) {
   d.asked = d.asked.filter((x) => x !== a);
   write(d);
   if (yes) for (const fn of letThem) fn(spec, a.who);
+  else if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'asked.no', `${session.account.display_name || session.account.id} said no to ${a.who.name || a.who.id}, who asked to talk to ${spec.displayName || spec.id}.`, { silicon: spec.handle });
   return stateOf(d, spec, origin, session.old);
 }

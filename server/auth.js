@@ -439,7 +439,7 @@ export async function interfaceCallback(query, res, secure, req = null) {
     headers: { 'Idempotency-Key': id(12) },
     json: { grant_type: 'authorization_code', interface_id: config.interfaceId, client_secret: config.interfaceSecret || undefined, redirect_uri: p.redirect_uri, code: query.code, code_verifier: p.verifier },
   });
-  if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details, r.error.message);
+  if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details);
   if (!r.ok) throw new HttpError(502, r.error.code, `Silicon Accounts refused the sign-in: ${r.error.message}`);
   const account = accountFrom(r.data.account || {});
   await heard(account, r.data.account);
@@ -458,9 +458,15 @@ export async function interfaceCallback(query, res, secure, req = null) {
   return { account, back: `/@${account.id.replace(/^c:/, '')}/${hash}` };
 }
 // An organization doesn't allow an app Beetle needs: Accounts then gives no sign-in at all.
-function blocked(d, message) {
+const APP_NAMES = { dm: 'Silicon DM', ring: 'Ring', briefcase: 'Briefcase', write: 'Silicon Write', calc: 'Silicon Calc', present: 'Silicon Present', 'silicon-organizations': 'Silicon Organizations' };
+let orgName = (org) => org;
+export const namesOrgs = (fn) => { orgName = fn; };          // what is known of an organization is in orgs.js
+export function blocked(d) {
   const app = d?.app_id || d?.app || '';
-  return new HttpError(403, 'organization_blocks_app', message || 'This organization doesn’t allow all the apps Beetle needs.', 'Ask an owner or admin of the organization.', { org: d?.org || d?.org_id || '', app });
+  const org = d?.org || d?.org_id || '';
+  const who = org ? orgName(org) : 'This organization';
+  const text = app === 'beetle' ? `${who} hasn’t allowed Beetle yet.` : `${who} hasn’t allowed ${APP_NAMES[app] || 'an app'}${APP_NAMES[app] ? ', and Beetle needs it' : ' that Beetle needs'}.`;
+  return new HttpError(403, 'organization_blocks_app', text, 'An owner or admin can turn it on.', { org, app });
 }
 
 // ---------- the Android app ----------
@@ -548,7 +554,7 @@ async function refresh(sid) {
         throw new HttpError(401, 'session_expired', 'Your Silicon Accounts sign-in ended.', 'Sign in again.');
       }
       if (r.error.code === 'organization_app_not_allowed') {                 // it isn't over: it goes on once the organization allows the app
-        const no = blocked(r.error.details, r.error.message);
+        const no = blocked(r.error.details);
         s.blocked = { ...no.details, at: Date.now() };
         save();
         throw no;
