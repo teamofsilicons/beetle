@@ -100,8 +100,9 @@ files sent before they came, while the one who sent them is signed in to Beetle
 (`server/latecomers.js`).
 
 **Settings hold the rest.** Settings is one place for everything that is not a chat, with a
-search, in every app. At the foot of the chat list stands how much of each AI account is used; on
-the web, the Mac and Windows that panel opens Settings.
+search, in every app. On the web, the Mac and Windows its button stands beside **+**. The foot of the
+chat list there has two more: your name opens a menu with your accounts, Settings and **Sign out**,
+and the rings, how much of each AI account is used, open your Home.
 
 **Attach a file.** On the web, drag files onto a chat in the sidebar to open it and
 add them to its draft. Review the attachments before you press **Send**.

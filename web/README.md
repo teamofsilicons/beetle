@@ -13,8 +13,8 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 2. The shell asks Beetle's server for what it shows (`/api/…`) and keeps one live stream open (`/api/feed`), so changes appear by themselves.
 3. Each chat is drawn in a sandboxed frame. `tabhost.js` makes the frame and answers what it asks; `tab/tab.js` is the page inside. A silicon may change its own
    chat, so the frame has no access to Beetle's page, cookies or other chats. It can only send messages to `tabhost.js`.
-4. Everything that is not a chat is in Settings (`hub.js`), which opens over the window while the chat under it keeps running. The panel at the foot of the
-   list opens it. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
+4. Everything that is not a chat is in Settings (`hub.js`), which opens over the window while the chat under it keeps running. The button
+   beside **+** opens it, and so does the menu under your name at the foot of the list. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
 5. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
 6. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
    room, moves until it fits, and is made smaller and scrolls in a window too small for it, so nothing is ever cut off.
@@ -24,7 +24,8 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
 | `hub*.js`, `hub.css` | Settings: its frame and search, the sections, the rows they are made of |
 | `tab/float.js` | Where everything that floats goes |
-| `foot.js`, `foot-say.js` | The panel at the foot of the list: you, and what is left of your AI accounts |
+| `foot.js`, `foot-say.js` | The foot of the list, two buttons: you (a menu), and your Home (what is left of your AI accounts) |
+| `accounts-here.js` | The accounts in that menu. One today; switching between several goes here and nowhere else |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
 | `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
@@ -56,7 +57,7 @@ node --test test/open-links.test.js test/suite.test.js test/interface-standard.t
 
 Most tests are about the server. What a page looks like has to be checked in a browser. `test/float.test.js` does one part of that: it opens everything that
 floats in a real window, a very small one too, from each corner, and looks whether all of it is there. It needs Google Chrome or Chromium on this computer and is left out without
-one. `test/standins/window.js` is that window, for other tests as well.
+one. `test/foot.test.js` presses the buttons around the chat list. `test/standins/window.js` is that window, for other tests as well.
 
 ## Settings and addresses
 

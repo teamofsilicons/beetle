@@ -195,9 +195,9 @@ test('the menus, cards, notes and dialogs of the page', { skip, timeout: 120000 
       await win.run(async () => {
         const [{ hoverTip }, { usageTip }] = await Promise.all([import('/ui.js'), import('/home.js')]);
         const soon = new Date(Date.now() + 9e6).toISOString();
-        const meters = ['Session', 'Weekly', 'Weekly, the large model', 'Credits'].map((label, i) => ({ label, remaining_ratio: 0.2 * i, percent_left: 20 * i, resets_at: soon }));
+        const meters = [['5 hour limit', 18000, 0.22], ['Weekly limit', 604800, 0.93]].map(([label, windowSecs, used]) => ({ label, windowSecs, used, unit: 'ratio', resetAt: soon }));
         const n = document.querySelector('#corner');
-        if (!n.tip) { n.tip = true; hoverTip(n, () => { const d = document.createElement('div'); d.append(usageTip({ provider: 'claude', name: 'Claude Max #1', plan: 'Max', usage: { meters } }), ...['One more line', 'and another'].map((t) => Object.assign(document.createElement('p'), { textContent: t }))); return d; }); }
+        if (!n.tip) { n.tip = true; hoverTip(n, () => { const d = document.createElement('div'); d.append(usageTip({ provider: 'claude', name: 'Claude Max #1', named: true, plan: 'Max', meters }), ...['One more line', 'and another'].map((t) => Object.assign(document.createElement('p'), { textContent: t }))); return d; }); }
         n.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
       });
       await win.until(() => !!document.querySelector('.tip'));

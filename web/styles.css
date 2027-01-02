@@ -544,6 +544,7 @@ body:has(> .fresh) > #app { flex: 1; min-height: 0; height: auto; }
 .menu button:focus-visible { background: var(--surface-muted); outline: 0; }
 .menu button:active { background: color-mix(in oklab, var(--foreground) 6%, var(--surface)); }
 .menu button .ic { font-size: 17px; color: var(--text-secondary); }
+.menu button > .avatar.xs { margin-inline: -1.5px; }                /* as wide as an icon, so the words line up */
 .menu button .menu-tick { margin-left: auto; color: var(--foreground); font-size: 15px; }
 .menu button.danger, .menu button.danger .ic { color: var(--danger); }
 @media (hover: hover) and (pointer: fine) { .menu button.danger:hover { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); } }
