@@ -35,6 +35,7 @@ import { modelOptions } from './model-options.js';
 import * as mutes from './mutes.js';
 import * as phone from './phone.js';
 import * as silicons from './silicons.js';
+import * as rights from './may.js';
 import * as sup from './supervisor.js';
 import * as whose from './interface-whose.js';
 import { safe } from './records.js';
@@ -285,7 +286,9 @@ const isBlocked = (spec, carbon) => {
   return !!session && contacts.saved(session, spec)?.blocked === true;
 };
 function asked(spec, wanted) {
-  const who = wanted === undefined || wanted === null || wanted === '' ? spec.owner : String(wanted).trim().toLowerCase();
+  const none = wanted === undefined || wanted === null || wanted === '';
+  if (none && rights.isOrg(spec.owner)) throw bad('Whom do you ask?', `Add --carbon c:ID. You belong to ${rights.nameOfHome(spec.owner)}: ask one of the people who talk to you.`);
+  const who = none ? spec.owner : String(wanted).trim().toLowerCase();
   if (/^si:/.test(who)) throw bad(`${who} is a silicon. Only a carbon can say yes to a new silicon.`, 'Give a carbon’s id, like c:ana.');
   if (!CARBON.test(who)) throw bad(`“${who.slice(0, 80)}” is not a carbon’s id.`, 'It looks like c:ana.');
   if (who === spec.owner) return who;
@@ -318,7 +321,7 @@ async function free(handle) {
 // muted, or whose notifications they turned off. It waits in their Requests all the same.
 function isQuiet(spec, carbon) {
   if (!knows(spec, carbon)) return true;
-  const mine = spec.owner === carbon || (spec.guests || []).includes(carbon);
+  const mine = !!rights.why({ id: carbon }, spec);
   const cid = whose.cidOf({ handle: spec.handle, carbon });
   return mutes.muted(carbon, mine ? `s:${spec.handle}` : `c:${cid}`) || phone.choiceOf(phone.read(carbon), spec.handle, 'notify') === 'deny';
 }
@@ -336,7 +339,7 @@ async function ask(spec, body, wanted, origin) {
   const carbon = asked(spec, wanted);
   const who = `${nameOf(carbon)} (${carbon})`;
   if (isBlocked(spec, carbon)) throw new HttpError(403, 'blocked', `${who} doesn’t take requests for silicons from you.`, 'Only they can change that, in Beetle.');
-  const { wish, picture } = await read(body, null, carbon === spec.owner ? carbon : null);
+  const { wish, picture } = await read(body, null, rights.isCustodian(spec, carbon) ? carbon : null);
   const mine = allFrom(spec).filter((x) => x.e.state === 'waiting');
   const same = mine.find((x) => x.carbon === carbon && x.e.wish.handle === wish.handle);
   if (same) throw new HttpError(409, 'asked', `You asked ${who} for si:${wish.handle} already, and they have not answered yet.`, `Change that request instead: beetle-interface silicon change ${same.e.id} …`);
@@ -388,7 +391,7 @@ const revOf = (e) => e.rev || 0;
 async function change(spec, which, body) {
   const { carbon, e } = ownOne(spec, which);
   if (isBlocked(spec, carbon)) throw gone();
-  const { wish, picture } = await read(body, e.wish, carbon === spec.owner ? carbon : null);
+  const { wish, picture } = await read(body, e.wish, rights.isCustodian(spec, carbon) ? carbon : null);
   if (wish.handle !== e.wish.handle) await free(wish.handle);
   often('change', spec, LIMITS.changes);
   ownOne(spec, e.id);                      // answered while it was checked
@@ -511,7 +514,7 @@ async function detail(carbon, e) {
 async function answer(carbon, e, message) {
   const spec = asker(e);
   if (!spec) return;
-  const chat = knows(spec, carbon) ? carbon : spec.owner;
+  const chat = knows(spec, carbon) || rights.isOrg(spec.owner) ? carbon : spec.owner;
   const cid = whose.cidOf({ handle: spec.handle, carbon: chat });
   await sup.requestTing(spec.handle, carbon, message, { kind: 'silicon-request', request: e.id, state: e.state, carbon, silicon: e.made ? `si:${e.made.handle}` : `si:${e.wish.handle}`, ...(e.changed?.length ? { changes: e.changed } : {}), ...(e.reason ? { reason: e.reason } : {}) }, cid || `beetle:${chat}`, `${e.id}:${e.state}`);
 }

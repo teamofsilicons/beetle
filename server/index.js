@@ -18,6 +18,8 @@ import * as home from './home.js';
 import * as homeChat from './home-chat.js';
 import * as homeRouting from './home-routing.js';
 import * as minds from './minds.js';
+import * as may from './may.js';
+import * as orgs from './orgs.js';
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
@@ -56,7 +58,7 @@ if (config.isolate && !config.publicUrl) {
   process.exit(1);
 }
 // Anyone may have a Home here only while Homes are walled off from each other.
-if (config.open && !config.isolate && !config.dev) {
+if (config.open && !config.isolate && !config.dev && !config.standin) {
   console.error('[beetle] BEETLE_OPEN=1 is ignored: without BEETLE_ISOLATE=1 a silicon could read every other Home. Only the owners get a Home.');
   config.open = false;
 }
@@ -130,64 +132,82 @@ on('POST', '/api/auth/logout', ({ req, res, session }) => {
 
 // ---------- the carbon's Home: where their silicons run and their model accounts live ----------
 
-home.watch((carbon) => feed.tell(carbon, { type: 'home' }));
+// What a page shows of a Home. Nothing is made by looking at one: where there is none yet, it is the providers one could
+// connect. Limits and use only for who may see them. An app from before organizations gets what it always got.
+async function homeFor(session, key, query) {
+  const org = may.isOrg(key);
+  if (session.old && !org) return home.snapshot(key, query);
+  const made = home.exists(key);
+  const v = made ? await home.snapshot(key, query) : home.unmade(key);
+  const can = { usage: may.may(session, 'usage'), configure: may.may(session, 'configure') };
+  return { ...(can.usage ? v : home.withoutUsage(v)), made, key_name: org ? `${may.nameOfHome(key)}’s Home` : 'Your Home', can };
+}
+// The Home somebody works in, when they have the right this takes (may.js). An organization's people share its Home.
+const homeOf = (session, right = 'configure') => { may.need(session, right); return may.keyOf(session); };
+home.watch((key) => { for (const id of may.homeAudience(key)) feed.tell(id, { type: 'home' }); });
 on('GET', '/api/home', ({ session, query }) => {
-  if (query.refresh === '1') catalog.clearCatalog(home.omniHome(session.account.id));
-  return home.snapshot(session.account.id, query);
+  const key = homeOf(session, 'home');
+  if (query.refresh === '1' && home.exists(key)) catalog.clearCatalog(home.omniHome(key));
+  return homeFor(session, key, query);
 }, { member: true });
-on('POST', '/api/home/accounts/:id/ping', ({ session, params }) => home.ping(session.account.id, params.id), { member: true });
-on('GET', '/api/home/targets', ({ session }) => homeRouting.targets(session.account.id), { member: true });
-on('POST', '/api/home/chats', ({ session, body }) => homeChat.start(session, body), { member: true });
+on('POST', '/api/home/accounts/:id/ping', ({ session, params }) => home.ping(homeOf(session), params.id), { member: true });
+on('GET', '/api/home/targets', ({ session }) => homeRouting.targets(homeOf(session, 'home')), { member: true });
+on('POST', '/api/home/chats', ({ session, body }) => { homeOf(session); return homeChat.start(session, body); }, { member: true });
 on('POST', '/api/home/chats/:key', ({ session, params, body }) => homeChat.send(session, params.key, body), { member: true });
 on('DELETE', '/api/home/chats/:key', ({ session, params }) => homeChat.close(session, params.key), { member: true });
-on('GET', '/api/home/routing', ({ session }) => homeRouting.editor(session.account.id), { member: true });
+on('GET', '/api/home/routing', ({ session }) => homeRouting.editor(homeOf(session, 'home')), { member: true });
 // Back to Omni's lists, or on to its newest: what would change ({ to: 'defaults' | 'latest' }), then do it
 // for the lists picked there ({ to, only: [ids], stamp }).
-on('POST', '/api/home/routing/reset/preview', ({ session, body }) => homeRouting.resetPreview(session.account.id, body), { member: true });
-on('POST', '/api/home/routing/reset', ({ session, body }) => routed(session, homeRouting.reset(session.account.id, body)), { member: true });
-on('POST', '/api/home/routing/:id/preview', ({ session, params, body }) => homeRouting.preview(session.account.id, params.id, body), { member: true });
+on('POST', '/api/home/routing/reset/preview', ({ session, body }) => homeRouting.resetPreview(homeOf(session), body), { member: true });
+on('POST', '/api/home/routing/reset', ({ session, body }) => routed(session, homeRouting.reset(homeOf(session), body)), { member: true });
+on('POST', '/api/home/routing/:id/preview', ({ session, params, body }) => homeRouting.preview(homeOf(session), params.id, body), { member: true });
 // Every silicon that follows the Home has a changed list with its next message (beetle_runner.py, settle).
 const routed = async (session, done) => {
   const saved = await done;
-  sup.refreshModelOptions(session.account.id);
-  blocked.changed(session.account.id);
+  sup.refreshModelOptions(may.keyOf(session));
+  blocked.changed(may.keyOf(session));
   return saved;
 };
-on('PUT', '/api/home/routing/:id', ({ session, params, body }) => routed(session, homeRouting.save(session.account.id, params.id, body)), { member: true });
+on('PUT', '/api/home/routing/:id', ({ session, params, body }) => routed(session, homeRouting.save(homeOf(session), params.id, body)), { member: true });
 // Several lists in one go: { lists: { id: { revision, models, options } } }.
-on('PUT', '/api/home/routing', async ({ session, body }) => ({ categories: await routed(session, homeRouting.saveAll(session.account.id, body.lists)) }), { member: true });
+on('PUT', '/api/home/routing', async ({ session, body }) => ({ categories: await routed(session, homeRouting.saveAll(homeOf(session), body.lists)) }), { member: true });
 // Which of the carbon's silicons think with what the Home decides, and which have a choice of their own.
-on('GET', '/api/home/followers', ({ session }) => ({ silicons: minds.followers(session.account.id) }), { member: true });
+on('GET', '/api/home/followers', ({ session }) => ({ silicons: minds.followers(homeOf(session, 'home')) }), { member: true });
+// Who makes silicons, or looks after the Home they are made in.
+const toMake = (session) => { if (!may.may(session, 'configure')) may.need(session, 'make'); return may.keyOf(session); };
 // What a new silicon is made of when nothing is changed: its minds, their prompts, genes and apps.
-on('GET', '/api/blueprint', () => minds.blueprint(), { member: true });
+on('GET', '/api/blueprint', ({ session }) => { toMake(session); return minds.blueprint(); }, { member: true });
 // Whether { advanced } would be taken by POST /api/silicons, as someone fills it in. Nothing is made.
-on('POST', '/api/blueprint/check', async ({ session, body }) => { await minds.readSetup(session.account.id, body.advanced); return { ok: true }; }, { member: true });
+on('POST', '/api/blueprint/check', async ({ session, body }) => { await minds.readSetup(toMake(session), body.advanced); return { ok: true }; }, { member: true });
 // A new account for a provider and the first step of signing it in (a link, and a code to type
 // there or to bring back). `account` continues one that was started and not finished.
 on('POST', '/api/home/connect', async ({ session, body }) => {
-  try { return await home.connect(session.account.id, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot, listens: body.listens === true }); } finally { modelsChanged(session.account.id); }
+  const key = homeOf(session);
+  try { return await home.connect(key, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot, listens: body.listens === true }); } finally { modelsChanged(key); }
 }, { member: true });
 on('POST', '/api/home/auth', async ({ session, body }) => {
-  const step = await home.next(session.account.id, body);
-  if (step.kind === 'done') modelsChanged(session.account.id);
+  const key = homeOf(session);
+  const step = await home.next(key, body);
+  if (step.kind === 'done') modelsChanged(key);
   return step;
 }, { member: true });
-on('PATCH', '/api/home/accounts/:id', ({ session, params, body }) => home.rename(session.account.id, params.id, body.name), { member: true });
+on('PATCH', '/api/home/accounts/:id', ({ session, params, body }) => home.rename(homeOf(session), params.id, body.name), { member: true });
 on('DELETE', '/api/home/accounts/:id', async ({ session, params }) => {
-  try { return await home.remove(session.account.id, params.id); } finally { modelsChanged(session.account.id); }
+  const key = homeOf(session);
+  try { return await home.remove(key, params.id); } finally { modelsChanged(key); }
 }, { member: true });
 // What the Home can think with: every model on every connected account, and the kinds of work omni picks for,
 // each with the models omni would run it on now, in order.
-on('GET', '/api/home/models', ({ session }) => catalog.homeModels(home.omniHome(session.account.id)), { member: true });
-const modelsChanged = (carbon) => { catalog.forgetModels(home.omniHome(carbon)); blocked.changed(carbon); sup.refreshModelOptions(carbon); };
+on('GET', '/api/home/models', ({ session }) => catalog.homeModels(home.omniHome(homeOf(session, 'home'))), { member: true });
+const modelsChanged = (key) => { catalog.forgetModels(home.omniHome(key)); blocked.changed(key); sup.refreshModelOptions(key); };
 // Dev only (stand-in mode): a pretend account signed out, signed in again, or at its limit for
 // { limit } seconds, to see what a chat says when its silicon can't think.
-if (config.fakeOmni) on('POST', '/api/dev/home/accounts/:id', ({ session, params, body }) => { try { return home.pretend(session.account.id, params.id, body); } finally { modelsChanged(session.account.id); } }, { member: true });
+if (config.fakeOmni) on('POST', '/api/dev/home/accounts/:id', ({ session, params, body }) => { const key = homeOf(session); try { return home.pretend(key, params.id, body); } finally { modelsChanged(key); } }, { member: true });
 // What each of a silicon's minds runs on right now, read from its runtime's state folder and omni.
 on('GET', '/api/silicons/:h/models/now', ({ params, session }) => {
   const spec = silicons.owned(session, params.h);
   const stateDir = path.join(silicons.homeOf(spec.handle), '.silicon', (silicons.anonMode() ? 'anon' : spec.id).replace(/[^\w.-]/g, '_'));
-  return catalog.minds(spec, { omniHome: home.omniHome(spec.owner), stateDir, file: silicons.fileOf(spec.handle) });
+  return catalog.minds(spec, { omniHome: home.omniHome(may.homeKey(spec)), stateDir, file: silicons.fileOf(spec.handle) });
 });
 
 on('GET', '/api/host', async () => {
@@ -220,11 +240,11 @@ async function prepare(spec, session) {
   await silicons.applyBase(spec);
   await minds.applySetup(spec);
   if (spec.modelList) {
-    spec.omni.models = await silicons.defaultModels(session.account.id);
+    spec.omni.models = await silicons.defaultModels(may.homeKey(spec));
     spec.omni.default = spec.omni.models[0]?.name || '';
   }
   silicons.save(spec);
-  rail.changed(session.account.id);                       // their open pages list it
+  for (const who of may.audience(spec)) rail.changed(who);                       // their open pages list it
   await silicons.materialize(spec, { serverUrl: interfaceUrl() });
   return { ...withStatus(spec, session), check: await silicons.check(spec) };
 }
@@ -249,14 +269,38 @@ async function withDeployment(handle, run) {
 }
 
 async function requireHome(session) {
-  if (!(await home.ready(session.account.id))) throw new HttpError(409, 'home_not_ready', 'Connect an account to your Home first.', 'A silicon thinks with the accounts in your Home.');
+  const key = may.keyOf(session);
+  if (may.isOrg(key)) {
+    if (!home.made(key) || !(await home.ready(key))) throw new HttpError(409, 'home_not_ready', `${may.nameOfHome(key)}’s Home isn’t ready.`, may.may(session, 'configure') ? 'Connect a model account to it first.' : 'Ask an owner or admin to connect a model account.');
+  } else if (!(await home.ready(key))) throw new HttpError(409, 'home_not_ready', 'Connect an account to your Home first.', 'A silicon thinks with the accounts in your Home.');
+}
+
+// The id a silicon goes by here, from the one that was typed: in an organization it has the organization after a dot, which
+// is put there if it is missing. Another organization's is nobody's to make or bring here.
+function handleFor(session, typed) {
+  const org = orgs.orgOf(session.account.id);
+  const given = String(typed || '').trim().toLowerCase().replace(/^si:/, '');
+  const own = org && given.endsWith(`.${org}`) ? given.slice(0, -org.length - 1) : given;
+  return silicons.HANDLE.test(own) ? (org ? `${own}.${org}` : own) : null;
+}
+// Who a new silicon of an organization is for, as it was chosen while making it.
+function useGiven(use) {
+  if (use === undefined || use === null) return { who: null, teams: [], people: [] };
+  const list = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && x && x.length <= 80))].slice(0, 2000) : []);
+  if (typeof use !== 'object' || ![null, undefined, 'everyone', 'chosen'].includes(use.who)) throw bad('Say who can use it: everyone, or the teams and people you choose.');
+  return { who: use.who ?? null, teams: list(use.teams), people: list(use.people) };
 }
 
 // Making a silicon: its account is created with the carbon as custodian and its key is stored in
 // Beetle's private records. A Home needs one connected account first.
+// Who made an organization's silicon, by what never changes; `as`: the admin it was made in the name of, when they may not make one there themself.
+const makerOf = (session, as = null) => ({ uuid: session.account.uuid, id: session.account.id, name: session.account.display_name || session.account.id, ...(as ? { as } : {}) });
+
 on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origin }) => {
-  const handle = String(body.handle || '').trim().toLowerCase().replace(/^si:/, '');
-  if (!silicons.HANDLE.test(handle)) throw bad('An id is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
+  const key = toMake(session);
+  const handle = handleFor(session, body.handle);
+  if (!handle) throw bad('An id is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
+  const use = may.isOrg(key) ? useGiven(body.use) : null;
   // Its creature: the one the carbon was shown while making it (their page picked the seed), else one
   // picked here. Always in colour. It is painted into a photo of Beetle's and its account is given
   // that picture, so the one on the Review step is the one every app shows.
@@ -264,36 +308,39 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
   if (given && !creature.SEED.test(given)) throw bad('A picture’s seed is a lowercase uuid, like crypto.randomUUID() makes.');
   const pfpSeed = given && creature.isColourful(given) ? given : creature.pickSeed();
   // Asked again while it is being made, or after: their app never heard back. It is the same silicon, as it is typed now.
-  const on = making.joined('make', handle, session.account.id);
+  const on = making.joined('make', handle, key, session.account.id);
   if (on) return on;
   if (silicons.exists(handle)) {
     const there = silicons.load(handle);
-    if (!making.sameOne(there, session.account.id, given)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
-    const setup = await minds.readSetup(session.account.id, body.advanced);
+    if (!making.sameOne(there, key, given)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
+    const setup = await minds.readSetup(key, body.advanced);
+    if (use) there.use = use;
     if (setup) there.setup = setup;                       // its next deploy writes it
     const nameBefore = there.displayName;
     await silicons.update(there, { displayName: body.displayName, description: body.description });
-    if (there.displayName !== nameBefore && there.uuid) accounts.updateSilicon(session, there.uuid, { display_name: there.displayName }).catch(() => {});
+    if (there.displayName !== nameBefore && there.uuid) accounts.updateSilicon(session, there, { display_name: there.displayName }).catch(() => {});
     return withStatus(there, session);
   }
-  return making.make(handle, session.account.id, () => withDeployment(handle, async () => {
+  return making.make(handle, key, () => withDeployment(handle, async () => {
+    await may.fresh(session);
+    toMake(session);
     await requireHome(session);
     // What the advanced form changed is checked first: a mistake there leaves no account behind.
-    const setup = await minds.readSetup(session.account.id, body.advanced);
+    const setup = await minds.readSetup(key, body.advanced);
     startClean(handle);
     const displayName = String(body.displayName || handle).trim().slice(0, 60);
     const photo = paint(handle, pfpSeed, origin);
     let made;
     try {
-      made = await accounts.createSilicon(session, { sid: `si:${handle}`, displayName, timezone: body.timezone, pfpUrl: /^https:/.test(photo.pfp) ? photo.pfp : null });
+      made = await accounts.createSilicon(session, { sid: `si:${handle}`, displayName, timezone: body.timezone, teams: use?.teams, pfpUrl: /^https:/.test(photo.pfp) ? photo.pfp : null });
     } catch (e) {
       fs.rmSync(path.join(photoDir, photo.pfpFile), { force: true });
       throw e;
     }
-    const { silicon, stk } = made;
+    const { silicon, stk, as } = made;
     // Should Accounts not have taken the picture, it is given it again when its custodian next opens it (syncPhoto).
     const pfpSynced = !/^https:/.test(photo.pfp) || silicon.pfp_url === photo.pfp;
-    const spec = silicons.draft({ handle, account: session.account, silicon, description: String(body.description || '').slice(0, 400), displayName, pfpSeed, photo: { ...photo, pfpSynced }, setup });
+    const spec = silicons.draft({ handle, account: session.account, org: may.isOrg(key) ? { owner: key, maker: makerOf(session, as), use } : null, silicon, description: String(body.description || '').slice(0, 400), displayName, pfpSeed, photo: { ...photo, pfpSynced }, setup });
     silicons.storeKey(handle, stk);
     setFace(handle);
     // It exists from here on. Should writing its files fail, its next deploy writes them.
@@ -301,13 +348,14 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
       console.error(`si:${handle}: its files were not written yet (${e.message}).`);
       return withStatus(silicons.load(handle), session);
     }
-  }));
+  }), session.account.id);
 }), { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
 on('POST', '/api/silicons/adopt', async ({ body, session }) => {
-  const handle = String(body.handle || '').trim().toLowerCase().replace(/^si:/, '');
-  if (!silicons.HANDLE.test(handle)) throw bad('Which silicon? Give its id, like si:scout.');
+  const handle = handleFor(session, body.handle);
+  if (!handle) throw bad('Which silicon? Give its id, like si:scout.');
+  if (may.isOrg(may.keyOf(session))) { await may.fresh(session); may.need(session, 'bring'); }
   const sid = `si:${handle}`;
   if (body.confirm !== sid || !body.uuid) throw bad(`Confirm that you want to reuse ${sid}.`);
   const local = body.here === true ? silicons.owned(session, handle) : null;
@@ -321,18 +369,19 @@ on('POST', '/api/silicons/adopt', async ({ body, session }) => {
     if (!silicon) throw new HttpError(404, 'not_custodian', `You are not the custodian of ${sid}.`);
     if (silicon.uuid !== body.uuid) throw new HttpError(409, 'changed', `${sid} has changed. Select it again.`);
     let stk;
-    if (body.rotate === true) stk = (await accounts.rotateStk(session, silicon.uuid)).stk;
+    if (body.rotate === true) stk = (await accounts.rotateStk(session, silicon)).stk;
     else {
       stk = saved ? silicons.keyOf(handle) : typeof body.stk === 'string' && body.stk.trim();
       await accounts.verifyStk(silicon, stk);
     }
     if (!local) startClean(handle);
-    const spec = local ? readAgain(session, local) : silicons.draft({ handle, account: session.account, silicon });
+    const spec = local ? readAgain(session, local) : silicons.draft({ handle, account: session.account, org: may.isOrg(may.keyOf(session)) ? { owner: may.keyOf(session), maker: makerOf(session) } : null, silicon });
     if (!saved) silicons.storeKey(handle, stk);
     return local ? withStatus(spec, session) : prepare(spec, session);
   });
 }, { member: true });
 on('GET', '/api/accounts/silicons', async ({ session }) => {
+  if (may.isOrg(may.keyOf(session))) may.need(session, 'bring');
   const list = await accounts.listSilicons(session);
   return { items: list.map((s) => ({ id: s.id, uuid: s.uuid, display_name: s.display_name, pfp_url: realPhoto(s.pfp_url), here: silicons.exists(String(s.id).replace(/^si:/, '')) })) };
 }, { member: true });
@@ -348,7 +397,7 @@ on('PATCH', '/api/silicons/:h', async ({ params, session, body }) => {
   const spec = silicons.owned(session, params.h);
   const nameBefore = spec.displayName;
   await silicons.update(spec, { displayName: body.displayName, description: body.description, apps: body.apps, dna: body.dna, models: body.models, modelOptions: body.modelOptions, stream: body.stream });
-  if (spec.displayName !== nameBefore && spec.uuid) accounts.updateSilicon(session, spec.uuid, { display_name: spec.displayName }).catch(() => {});
+  if (spec.displayName !== nameBefore && spec.uuid) accounts.updateSilicon(session, spec, { display_name: spec.displayName }).catch(() => {});
   return withStatus(spec, session);
 });
 
@@ -378,7 +427,7 @@ function readAgain(session, spec) {
 }
 // Only a file this silicon uploaded is ever removed, by the name it was written with. Its photo can be
 // an address from Accounts too (one brought here keeps its own), and that may name any file here.
-const ownName = (spec, name) => new RegExp(`^${spec.handle}-[0-9a-f]{10}\\.(png|jpg|webp|gif)$`).test(String(name || ''));
+const ownName = (spec, name) => new RegExp(`^${spec.handle.replace('.', '\\.')}-[0-9a-f]{10}\\.(png|jpg|webp|gif)$`).test(String(name || ''));
 function ownFile(spec, origin) {
   if (spec.pfpFile) return ownName(spec, spec.pfpFile) ? spec.pfpFile : null;
   // Uploaded before Beetle kept the name: only at this Beetle's own address.
@@ -416,7 +465,7 @@ on('PUT', '/api/silicons/:h/photo', siliconRequests.photos(async ({ params, sess
     // here all the same and given to Accounts later (syncPhoto). An approval Accounts needs is asked for first.
     let synced = true;
     if (spec.uuid && /^https:/.test(pfp)) {
-      try { await accounts.updateSilicon(session, spec.uuid, { pfp_url: pfp }); } catch (e) {
+      try { await accounts.updateSilicon(session, spec, { pfp_url: pfp }); } catch (e) {
         if (e.code === 'needs_account_approval') { unlink(spec, name); throw e; }
         synced = false;
       }
@@ -491,7 +540,7 @@ const pixelFace = ({ params, session, origin }, seed) => inTurn(params.h, async 
   const toAccounts = back && /^https:/.test(back.pfp) ? back.pfp : null;
   let got = null;
   try {
-    got = spec.uuid ? await accounts.updateSilicon(session, spec.uuid, { pfp_url: toAccounts }) : null;
+    got = spec.uuid ? await accounts.updateSilicon(session, spec, { pfp_url: toAccounts }) : null;
   } catch (e) {
     if (back) fs.rmSync(path.join(photoDir, back.pfpFile), { force: true });
     throw e;
@@ -515,12 +564,12 @@ const pixelFace = ({ params, session, origin }, seed) => inTurn(params.h, async 
 // opens the silicon, one try at a time. Once Accounts has it, the photo Accounts had before goes.
 const syncing = new Set();
 function syncPhoto(session, spec) {
-  if (spec.pfpSynced !== false || spec.owner !== session.account.id || syncing.has(spec.handle)) return;
+  if (spec.pfpSynced !== false || !may.may(session, 'manage', spec) || syncing.has(spec.handle)) return;
   syncing.add(spec.handle);
   inTurn(spec.handle, async () => {
     const was = readAgain(session, spec);
     if (was.pfpSynced !== false) return;                           // an upload or a removal since has seen to it
-    await accounts.updateSilicon(session, was.uuid, { pfp_url: was.pfp });
+    await accounts.updateSilicon(session, was, { pfp_url: was.pfp });
     const cur = readAgain(session, was);
     const gone = cur.pfpOld;
     Object.assign(cur, { pfpSynced: true, pfpOld: null });
@@ -539,17 +588,17 @@ const faceSet = new Map();                  // handle -> when its photo was last
 const setFace = (handle) => faceSet.set(handle, Date.now());
 function syncFaces(session, origin) {
   if (session.mode === 'dev' || !auth.isMember(session.account)) return;
-  const me = session.account.id;
-  if (Date.now() - (faceChecks.get(me) || 0) < 120000) return;
+  const key = may.keyOf(session);                         // an organization's are looked at by whoever sees them, once for all its people
+  if (Date.now() - (faceChecks.get(key) || 0) < 120000) return;
   const asked = Date.now();
-  faceChecks.set(me, asked);
+  faceChecks.set(key, asked);
   accounts.listSilicons(session).then((list) => {
     for (const acc of list) {
       const handle = String(acc?.id || '').replace(/^si:/, '');
       if (!silicons.exists(handle)) continue;
       inTurn(handle, async () => {
         const spec = silicons.load(handle);
-        if (spec.owner !== me || spec.uuid !== acc.uuid || spec.pfpSynced === false) return;
+        if (spec.owner !== key || spec.uuid !== acc.uuid || spec.pfpSynced === false) return;
         if ((faceSet.get(handle) || 0) >= asked) return;            // set here since Accounts was asked: its answer is the older one
         if (spec.pfp && !/^https:/.test(spec.pfp)) return;
         const theirs = realPhoto(acc.pfp_url);
@@ -569,7 +618,7 @@ on('POST', '/api/silicons/:h/deploy', siliconRequests.deploying(({ params, sessi
   const say = (step, detail) => sup.notify(spec.handle, { type: 'deploy', step, detail });
   return withDeployment(spec.handle, async () => {
     // What its Home can run may have changed since it was made: a new account, or one removed.
-    const models = spec.modelList ? await silicons.defaultModels(spec.owner).catch(() => null) : null;
+    const models = spec.modelList ? await silicons.defaultModels(may.homeKey(spec)).catch(() => null) : null;
     if (models?.length) { spec.omni.models = models; if (!models.some((m) => m.name === spec.omni.default)) spec.omni.default = models[0].name; }
     say('files', 'Writing its files');
     const made = await silicons.materialize(spec, { serverUrl: interfaceUrl() });
@@ -577,7 +626,7 @@ on('POST', '/api/silicons/:h/deploy', siliconRequests.deploying(({ params, sessi
     const checked = await silicons.check(spec);
     if (!checked.ok) return { ok: false, stage: 'check', check: checked, missingGenes: made.missingGenes, silicon: withStatus(spec, session) };
     let apps = [];
-    if (config.dev) {
+    if (config.dev || config.standin) {
       apps = [];                                    // dev mode never installs anything on your machine
     } else {
       say('apps', 'Installing its apps');
@@ -629,7 +678,7 @@ on('POST', '/api/silicons/:h/action', async ({ params, session, body }) => {
 });
 
 on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
-  const spec = silicons.owned(session, params.h);
+  const spec = silicons.need(session, 'remove', params.h);
   if (body.confirm !== spec.id) throw bad(`To remove it, confirm with its id: ${spec.id}.`);
   if (removing.has(spec.handle)) throw new HttpError(409, 'busy', 'It is already being removed.');
   if (deploying.has(spec.handle)) throw new HttpError(409, 'busy', 'It is being deployed.', 'Remove it once that is done.');
@@ -638,7 +687,7 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
     await sup.stop(spec.handle);
     let account = 'kept';
     if (body.deleteAccount && spec.uuid) {
-      await accounts.deleteSilicon(session, spec.uuid, spec.id);
+      await accounts.deleteSilicon(session, spec);
       account = 'deleted';
     }
     // Stopped again right before it is moved: a Restart pressed just before this starts it again as the
@@ -658,7 +707,7 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
 });
 
 // Its logs, all that Beetle kept, a page at a time, and as a file (logbook.js). Its custodian's only.
-logbook.register(on, silicons.owned);
+logbook.register(on, (session, handle) => silicons.need(session, 'log', handle));
 
 // ---------- its files, to read ----------
 // The custodian can see what it runs on: the .silicon file and its prompts. Nothing here is edited.
@@ -718,8 +767,9 @@ interfaces.routes(on, iface);     // what it shows in its chats: changes, versio
 phone.routes(on, iface);
 // Everything Beetle can do, with what its own carbon uses already (explored.js).
 iface('GET', '/features', async ({ spec, origin }) => {
-  const used = await explored.of(spec, origin);
-  return { carbon: spec.owner, page: features.address(origin), used, text: features.markdown({ used, carbon: spec.owner, origin }) };
+  const used = may.isOrg(spec.owner) ? null : await explored.of(spec, origin);      // what its people use is theirs to say
+  const carbon = may.isOrg(spec.owner) ? null : spec.owner;             // an organization's has no one carbon of its own
+  return { carbon, page: features.address(origin), used, text: features.markdown({ used, carbon, origin }) };
 });
 actions.routes(on, iface);        // and what they do with its calendar, contacts, clipboard… (actions.js)
 computer.routes(on, iface);       // and their Macs and PCs (computer.js): terminals, commands, files, the screen
@@ -754,7 +804,7 @@ const badRequest = (res) => { res.writeHead(400, { 'Content-Type': 'text/plain' 
 function serveStatic(req, res, pathname) {
   let rel;
   try { rel = decodeURIComponent(pathname); } catch { return badRequest(res); }      // a broken %-escape
-  const photo = /^\/pfp\/([\w-]+\.(png|jpg|webp|gif))$/.exec(rel);
+  const photo = /^\/pfp\/([\w-]+(?:\.[a-z0-9_-]{3,30}-[0-9a-f]{10})?\.(png|jpg|webp|gif))$/.exec(rel);      // an organization's silicon has a dot in its handle
   if (photo) {
     const file = path.join(photoDir, photo[1]);
     const st = isFile(file);
@@ -830,6 +880,12 @@ function serveHealth(req, res, ready) {
   res.end(req.method === 'HEAD' ? undefined : ok ? 'ok' : 'not ready');
 }
 
+// An app from before organizations doesn't say that it knows them (docs/organizations.md, "Older apps"). An address no header
+// can be given to, as a stream's, says it by naming its account.
+const knowsOrgs = (req, url) => /\borgs\b/.test(String(req.headers['beetle-knows'] || '')) || url.searchParams.has('as') || url.searchParams.has('beside');
+// Someone who isn't in their organization any more is signed out of it here.
+orgs.watch(({ change, sid }) => { if (change === 'gone' && sid) auth.end(sid, 'removed').catch(() => {}); });
+
 async function handle(req, res) {
   let url;
   try { url = new URL(req.url, 'http://x'); } catch { return badRequest(res); }      // Node accepts some request lines no URL can be made of ("//[")
@@ -859,6 +915,11 @@ async function handle(req, res) {
     }
     if (route.opts.silicon && req.headers.origin) throw new HttpError(403, 'origin_not_allowed', 'The interface app is not for browsers.');
     const session = route.opts.open ? auth.sessionOf(req) : auth.requireCarbon(req);
+    if (session && !route.opts.silicon) {
+      session.old = !knowsOrgs(req, url);
+      // What they are in their organization is known before anything of it is answered (orgs.js). Signing out needs none of it.
+      if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session);
+    }
     if (route.opts.member) auth.requireMember(session);
     // A route with rawBody reads or streams the upload itself.
     const body = !route.opts.rawBody && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : {};

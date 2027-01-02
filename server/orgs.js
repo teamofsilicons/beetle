@@ -1,0 +1,239 @@
+// Silicon Organizations, as the people signed in here see it: who is in an organization, their role and their teams.
+// It is the truth about all of that. Beetle keeps only a short copy (docs/organizations.md, "Asking Silicon Organizations"):
+//
+//   - what a person is in their own organization (`standing`) is used for a minute, then renewed in the background; before
+//     anything that matters it is asked again (`fresh`);
+//   - what the organization looks like (`look`) is as the last person who saw all of it saw it: an admin sees everybody, a
+//     member only themself, who runs it and their teams;
+//   - while Organizations doesn't answer, the last copy goes on for a day, and nothing can be changed.
+//
+//   data/org-copies.json   { standings: { "<uuid>": {…} }, looks: { "<org_id>": {…} } }: the last answers, so a restart while
+//                          Organizations is away locks nobody out
+//
+// An organization's people are c:<handle>.<org_id>, its silicons si:<handle>.<org_id>. A handle holds no dot, so an id with one
+// belongs to an organization, and the part after it says to which.
+import path from 'node:path';
+import { config } from './config.js';
+import * as auth from './auth.js';
+import { HttpError, api, id, now, readJson, realPhoto, writeJson } from './util.js';
+
+export const APP = 'silicon-organizations';
+export const ORG_ID = /^[a-z0-9_-]{3,30}$/;
+export const FRESH = 60000;                // how long a copy is used without asking
+const RECENT = 10000;                      // how old one may be before a change
+const STALE = 10 * 60000;                  // older than this, a request waits for the answer
+export const KEEP = 24 * 3600000;          // how long the last answer goes on while Organizations is away
+
+// ---------- ids ----------
+
+export const orgOf = (who) => /^(?:c|si):[a-z0-9_-]+\.([a-z0-9_-]{3,30})$/i.exec(String(who || ''))?.[1]?.toLowerCase() || null;
+// The handle inside the organization: alex of c:alex.acme, and of c:alex.
+export const shortOf = (who) => String(who || '').replace(/^\w+:/, '').split('.')[0];
+// Dev mode has one account, an individual's, and asks nobody.
+export const on = () => !config.dev;
+export const isWork = (session) => !!orgOf(session?.account?.id);
+
+// ---------- what was last heard ----------
+
+const file = () => path.join(config.dataDir, 'org-copies.json');
+let kept = null;
+const copies = () => (kept ||= { standings: {}, looks: {}, ...readJson(file(), {}) });
+let saving = null;
+function save() {
+  if (saving) return;
+  saving = setTimeout(() => { saving = null; try { writeJson(file(), copies()); } catch (e) { console.error(`[beetle] What Silicon Organizations said was not kept: ${e.message}`); } }, 300);
+  saving.unref?.();
+}
+export function flush() { if (saving) { clearTimeout(saving); saving = null; writeJson(file(), copies()); } }
+
+const listeners = new Set();
+// fn({ org, change, uuid? }): something about an organization is known to be different. `gone`: that person is no longer in it.
+export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+const say = (event) => { for (const fn of listeners) { try { fn(event); } catch (e) { console.error('[beetle] organizations:', e); } } };
+
+// ---------- asking ----------
+
+// Organizations says it in words: its code is the same as for anything else one may not do.
+const gone = (r) => r.status === 404 || (r.status === 403 && /not a current member/i.test(String(r.error?.message)));
+export const away = (r) => r.status === 0 || r.status >= 500 || r.status === 429;
+export const unavailable = () => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering.', 'You can chat. Changes have to wait.');
+export const signInAgain = () => new HttpError(409, 'organizations_sign_in', 'To show your organizations, Silicon Accounts asks once more.', 'Sign in again, and allow Silicon Organizations.', { start: '/auth/start?again=1' });
+// What any other app's token may ask of Organizations (its integration addresses). The rest needs its own.
+const VIA_DM = /^\/orgs\/[^/?]+(\/actions)?$/;
+
+// The session's own request. Answers the data; what Organizations refuses is thrown with its words.
+export async function ask(session, method, route, { json, key, body, type, timeout = 15000, soft = false } = {}) {
+  const send = async (fresh) => {
+    let token = await auth.tokenFor(session, APP, { fresh });
+    let base = '/v1';
+    if (!token && VIA_DM.test(route)) { token = await auth.tokenFor(session, 'dm', { fresh }); base = '/v1/integrations/dm'; }
+    if (!token) throw signInAgain();
+    return api(`${config.orgsApiUrl}${base}${route}`, {
+      method, json, body, timeout,
+      headers: { Authorization: `Bearer ${token}`, ...(type ? { 'Content-Type': type } : {}), ...(method === 'GET' ? {} : { 'Idempotency-Key': String(key || `beetle-${id(12)}`) }) },
+    });
+  };
+  let r = await send(false);
+  if (r.status === 401) r = await send(true);
+  if (r.ok) return r.data;
+  if (soft) return { refused: r };
+  if (away(r)) throw unavailable();
+  throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint, r.error?.details);
+}
+// One of Organizations' actions in the person's own organization. Its answer is the organization as it is then, so the copy is new.
+// `key`: the same key does it once, however often it is asked.
+export async function act(session, body, { key, change } = {}) {
+  const d = await ask(session, 'POST', `/orgs/${orgOf(session.account.id)}/actions`, { json: body, key });
+  if (d?.org && d.members) take(session, d);
+  if (change) changed(orgOf(session.account.id), change, { by: session.account.uuid });
+  return d || {};
+}
+// What anyone may ask: whether an id is free.
+export async function askOpen(route) {
+  const r = await api(`${config.orgsApiUrl}/v1${route}`, { timeout: 10000 });
+  if (r.ok) return r.data;
+  if (away(r)) throw unavailable();
+  throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
+}
+
+// ---------- the copy ----------
+
+const personOf = (m) => ({
+  uuid: m.uuid, id: m.id, kind: m.kind || 'carbon', name: m.display_name || m.id, pfp: realPhoto(m.pfp_url), owner: !!m.owner,
+  admin: !!(m.owner || m.admin || m.effective_admin), manage_admins: !!(m.owner || (m.manage_admins && (m.admin || m.effective_admin))), joined_at: m.joined_at || null,
+});
+const teamOf = (t) => ({ id: t.id, name: t.name, description: t.description || '', members: t.members || [], admins: t.admins || [], admin_team: !!t.admin_team });
+
+// Takes in what one person saw. Someone who sees everyone replaces the look; anyone else adds what they see to it.
+function take(session, view) {
+  const c = copies();
+  const org = view.org || view.organization || {};
+  const me = session.account.uuid;
+  const members = (view.members || []).filter((m) => !m.removed_at).map(personOf);
+  const teams = (view.teams || []).map(teamOf);
+  const cap = view.capabilities || {};
+  const all = !!cap.admin;
+  const was = c.looks[org.org_id];
+  const people = all ? {} : { ...(was?.people || {}) };
+  for (const m of members) people[m.uuid] = m;
+  const inTeams = all ? {} : { ...(was?.teams || {}) };
+  for (const t of teams) inTeams[t.id] = t;
+  const look = {
+    org_id: org.org_id, name: org.name || org.org_id, logo_url: org.logo_url || null, created_at: org.created_at || was?.created_at || null, version: org.version ?? null,
+    admins_manage_teams: org.admin_team_permissions ? org.admin_team_permissions.enabled !== false : was?.admins_manage_teams ?? true,
+    team_permissions: org.admin_team_permissions || was?.team_permissions || null,
+    people, teams: inTeams, at: Date.now(), full_at: all ? Date.now() : was?.full_at || 0,
+  };
+  const mine = teams.filter((t) => t.members.includes(me));
+  // Somebody who sees part says for sure only what they are themself: a team they left isn't theirs any more.
+  if (!all) for (const t of Object.values(look.teams)) if (!mine.some((x) => x.id === t.id) && t.members.includes(me)) t.members = t.members.filter((u) => u !== me);
+  const had = c.standings[me];
+  const standing = {
+    uuid: me, id: people[me]?.id || session.account.id, org_id: org.org_id, owner: !!cap.owner, admin: !!cap.admin, manage_admins: !!cap.manage_admins,
+    teams: mine.map((t) => t.id), team_admin: cap.team_admins || [], team_members: !!cap.team_members, team_structure: !!cap.team_structure, team_admins_manage: !!cap.team_admins_manage,
+    at: Date.now(), state: auth.hasApp(session, APP) ? 'ok' : 'sign_in',
+  };
+  c.looks[org.org_id] = look;
+  c.standings[me] = standing;
+  save();
+  if (had && roleOf(had) !== roleOf(standing)) say({ org: org.org_id, change: 'standing', uuid: me });
+  else if (had && JSON.stringify([had.teams, had.team_admin, had.state]) !== JSON.stringify([standing.teams, standing.team_admin, standing.state])) say({ org: org.org_id, change: 'standing', uuid: me });
+  if (!was || was.name !== look.name || was.logo_url !== look.logo_url) say({ org: org.org_id, change: 'profile' });
+  return { view, standing };
+}
+const roleOf = (s) => (s?.owner ? 'owner' : s?.admin ? 'admin' : 'member') + (s?.manage_admins ? '+' : '');
+
+const loading = new Map();                 // uuid -> the answer to come
+// Asks Organizations now, for what this person is and sees. `{ view, standing }`.
+export function load(session) {
+  const me = session.account.uuid;
+  if (loading.has(me)) return loading.get(me);
+  const work = (async () => {
+    const org = orgOf(session.account.id);
+    const got = await ask(session, 'GET', `/orgs/${org}`, { soft: true });
+    if (got?.refused) {
+      const r = got.refused;
+      if (gone(r)) {
+        const s = copies().standings[me];
+        delete copies().standings[me];
+        const look = copies().looks[org];
+        if (look?.people?.[me]) { delete look.people[me]; for (const t of Object.values(look.teams)) t.members = t.members.filter((u) => u !== me); }
+        save();
+        say({ org, change: 'gone', uuid: me, id: session.account.id, sid: session.sid, had: !!s });
+        throw new HttpError(403, 'not_in_organization', `You’re no longer in ${look?.name || org}.`);
+      }
+      if (/app_not_allowed|app_access/.test(String(r.error?.code))) throw new HttpError(403, 'organization_blocks_app', r.error.message, r.error.hint, { org, app: r.error?.details?.app_id || APP });
+      if (away(r)) throw unavailable();
+      throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
+    }
+    return take(session, got);
+  })().finally(() => loading.delete(me));
+  loading.set(me, work);
+  return work;
+}
+
+// Before a request of a work account is answered: what they are is known. Waits only when nothing is, or it is old.
+export async function ready(session) {
+  if (!on() || !isWork(session)) return;
+  const s = copies().standings[session.account.uuid];
+  const age = s ? Date.now() - s.at : Infinity;
+  if (age < FRESH) return;
+  const work = load(session);
+  if (age < STALE) { work.catch(() => {}); return; }
+  const late = new Promise((r) => { setTimeout(r, s ? 3000 : 8000).unref(); });
+  try { await Promise.race([work, late]); } catch (e) {
+    if (e.code === 'not_in_organization') throw e;      // the rest is said by what needs it
+  }
+  work.catch(() => {});
+}
+// Before a change: asked again unless it was a moment ago. No answer, no change.
+export async function fresh(session) {
+  const s = copies().standings[session.account.uuid];
+  if (s && Date.now() - s.at < RECENT) return s;
+  return (await load(session)).standing;
+}
+// Everything the person sees of their organization, as Organizations has it now.
+export const view = async (session) => (await load(session)).view;
+
+// What a person is in their organization, from the copy; null when nothing is known, or it is too old to go by.
+export function standing(uuid) {
+  const s = copies().standings[uuid];
+  return s && Date.now() - s.at < KEEP ? s : null;
+}
+// How good the copy is: 'ok', 'old' (Organizations isn't answering), 'sign_in' (no token to change anything with).
+export function stateOf(session) {
+  const s = copies().standings[session.account.uuid];
+  if (!s) return auth.hasApp(session, APP) || auth.hasApp(session, 'dm') ? 'old' : 'sign_in';
+  if (!auth.hasApp(session, APP)) return 'sign_in';
+  return Date.now() - s.at > FRESH * 2 ? 'old' : 'ok';
+}
+export const seenAt = (uuid) => { const s = copies().standings[uuid]; return s ? new Date(s.at).toISOString() : null; };
+
+// What is known of an organization: its name, its people and teams, as far as anyone here sees them.
+export const look = (org) => copies().looks[org] || null;
+export const nameOf = (org) => look(org)?.name || org;
+// A person of it by uuid or id, signed in here or not: as they said themself, else as an admin last saw them.
+export function person(org, who) {
+  const l = look(org);
+  const m = l?.people?.[who] || Object.values(l?.people || {}).find((p) => p.id === who) || null;
+  const s = standing(m?.uuid || who);
+  if (s && s.org_id === org) return { uuid: s.uuid, id: m?.id || s.id, owner: s.owner, admin: s.admin, manage_admins: s.manage_admins, teams: s.teams, team_admin: s.team_admin };
+  if (!m) return null;
+  const teams = Object.values(l.teams);
+  return { uuid: m.uuid, id: m.id, owner: m.owner, admin: m.admin, manage_admins: m.manage_admins, teams: teams.filter((t) => t.members.includes(m.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(m.uuid)).map((t) => t.id) };
+}
+
+// Something changed through Beetle: the next look is a new one, and whoever has Beetle open hears of it.
+export function changed(org, change, { by } = {}) {
+  for (const s of Object.values(copies().standings)) if (s.org_id === org && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
+  say({ org, change, by });
+}
+// A person who is out: nothing of them is gone by any more.
+export function forget(uuid) {
+  const s = copies().standings[uuid];
+  delete copies().standings[uuid];
+  const l = s && look(s.org_id);
+  if (l) { delete l.people[uuid]; for (const t of Object.values(l.teams)) { t.members = t.members.filter((u) => u !== uuid); t.admins = t.admins.filter((u) => u !== uuid); } }
+  save();
+}
+export { now };

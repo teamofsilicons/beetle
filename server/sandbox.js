@@ -78,7 +78,7 @@ export function ensureHome(carbon) {
   if (!ensured.has(carbon)) {
     const p = (async () => {
       if (!isolated) { fs.mkdirSync(homeDirOf(carbon), { recursive: true, mode: 0o700 }); return; }
-      warnKept(carbon, (await helper(['ensure', userOf(carbon), records.safe(carbon)])).kept);
+      warnKept(carbon, (await helper(['ensure', userOf(carbon), records.safe(carbon), ...(String(carbon).startsWith('org:') ? [config.orgHome.memory, config.orgHome.cpu] : [])])).kept);
       records.changeHome(carbon, { walled: true });
     })();
     ensured.set(carbon, p);

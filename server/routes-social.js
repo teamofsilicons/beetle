@@ -57,17 +57,18 @@ export default function register(on) {
   on('POST', '/api/contacts', ({ session, body }) => contacts.save(session, body));
   on('DELETE', '/api/contacts/:id', ({ session, params }) => contacts.forget(session, decoded(params.id)));
 
-  // ---------- sharing a silicon (its custodian only) ----------
-  on('GET', '/api/silicons/:h/share', ({ session, params, origin }) => social.shareState(session, silicons.owned(session, params.h), origin));
+  // ---------- sharing a silicon: its custodian, or who may let guests in to an organization's ----------
+  const shared = (session, handle) => silicons.need(session, 'guests', handle);
+  on('GET', '/api/silicons/:h/share', ({ session, params, origin }) => social.shareState(session, shared(session, params.h), origin));
   on('POST', '/api/silicons/:h/share', ({ session, params, body, origin }) => {
-    const spec = silicons.owned(session, params.h);
+    const spec = shared(session, params.h);
     if (body.action === 'link') return social.shareLink(session, spec, origin, { renew: body.renew === true });
     if (body.action === 'invite' && body.carbon) return social.inviteCarbon(session, spec, body.carbon, origin);
     if (body.action === 'invite' && body.email) return social.inviteEmail(session, spec, body.email, origin);
     throw bad('Actions are link, and invite with a carbon id or an email.');
   });
-  on('DELETE', '/api/silicons/:h/share/guests/:id', ({ session, params, origin }) => social.removeGuest(session, silicons.owned(session, params.h), params.id, origin));
-  on('DELETE', '/api/silicons/:h/share/invites/:id', ({ session, params, origin }) => social.removeInvite(session, silicons.owned(session, params.h), params.id, origin));
+  on('DELETE', '/api/silicons/:h/share/guests/:id', ({ session, params, origin }) => social.removeGuest(session, shared(session, params.h), params.id, origin));
+  on('DELETE', '/api/silicons/:h/share/invites/:id', ({ session, params, origin }) => social.removeInvite(session, shared(session, params.h), params.id, origin));
 
   // ---------- an invite link ----------
   on('GET', '/api/invites/:token', ({ session, params }) => social.inviteInfo(session, params.token), { open: true });

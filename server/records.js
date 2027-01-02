@@ -18,9 +18,12 @@ import { now, readJson, readText, writeJson, writeText } from './util.js';
 
 // A carbon as a file name: its Home's folder and record, its chat files. c:<handle> is c_<handle>, as
 // it always was. Any other id gets a name no c:<handle> can have (x_ and a hash of it), so no two
-// carbons ever share a name: anyone may sign in, and their ids are not Beetle's to choose.
+// carbons ever share a name: anyone may sign in, and their ids are not Beetle's to choose. An organization's Home
+// (org:acme) is o_acme, and a room of it (org:acme/<room>) o_acme.<room>: an organization's id holds no dot.
 export const safe = (carbon) => {
   const s = String(carbon);
+  const org = /^org:([a-z0-9_-]{3,30})(?:\/([a-z0-9]{1,16}))?$/.exec(s);
+  if (org) return `o_${org[1]}${org[2] ? `.${org[2]}` : ''}`;
   if (/^c:[\w.-]{1,78}$/.test(s)) return `c_${s.slice(2)}`;
   return `x_${crypto.createHash('sha256').update(s).digest('hex').slice(0, 40)}`;
 };
@@ -29,7 +32,10 @@ const homesDir = path.join(dir, 'homes');
 const siliconsDir = path.join(dir, 'silicons');
 for (const d of [dir, homesDir, siliconsDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
-const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+// A silicon's own handle, and the one Beetle knows it by everywhere: an organization's has the organization after a dot
+// (pebble.acme), so two of them may both have a pebble, and so may an individual.
+export const HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
+export const FULL_HANDLE = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9](\.[a-z0-9_-]{3,30})?$/;
 const HOME = /^[\w][\w.-]{0,79}$/;
 
 // ---------- Homes ----------
@@ -60,19 +66,23 @@ export function homes() {
   return names.map((f) => ({ name: f.slice(0, -5), ...readJson(path.join(homesDir, f), {}) })).filter((h) => HOME.test(h.name));
 }
 
+// The key of the Home a silicon runs in: its carbon's id, org:<id> for an organization's, and org:<id>/<room> for one kept
+// apart from the organization's other silicons. Everything that needs its Home asks here, never `owner`.
+export const homeKey = (spec) => (spec.room && String(spec.owner).startsWith('org:') ? `${spec.owner}/${spec.room}` : spec.owner);
+
 // ---------- silicons ----------
 
 const recordOf = (handle) => path.join(siliconsDir, handle);
 const fileIn = (handle, name) => path.join(recordOf(handle), name);
-export const has = (handle) => HANDLE.test(handle) && fs.existsSync(fileIn(handle, 'spec.json'));
-export const spec = (handle) => (HANDLE.test(handle) ? readJson(fileIn(handle, 'spec.json'), null) : null);
+export const has = (handle) => FULL_HANDLE.test(handle) && fs.existsSync(fileIn(handle, 'spec.json'));
+export const spec = (handle) => (FULL_HANDLE.test(handle) ? readJson(fileIn(handle, 'spec.json'), null) : null);
 export const handles = () => {
   try { return fs.readdirSync(siliconsDir).filter(has); } catch { return []; }
 };
 
 // Its spec, written; never written back into being after its record was removed.
 export function saveSpec(s, { create = false } = {}) {
-  if (!HANDLE.test(s.handle)) throw new Error('That is not a silicon.');
+  if (!FULL_HANDLE.test(s.handle)) throw new Error('That is not a silicon.');
   if (!create && !fs.existsSync(recordOf(s.handle))) return false;
   fs.mkdirSync(recordOf(s.handle), { recursive: true, mode: 0o700 });
   writeJson(fileIn(s.handle, 'spec.json'), s);

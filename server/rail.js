@@ -8,6 +8,7 @@ import * as calllog from './calllog.js';
 import * as contacts from './contacts.js';
 import * as dmchat from './dmchat.js';
 import * as silicons from './silicons.js';
+import { may } from './may.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
 import { safe } from './records.js';
@@ -483,14 +484,14 @@ function reachableSilicon(session, sid) {
   try {
     if (!silicons.exists(handle)) return null;
     const spec = silicons.load(handle);
-    return spec.owner === session.account.id || silicons.isGuest(spec, session) ? spec : null;
+    return may(session, 'use', spec) ? spec : null;
   } catch { return null; }
 }
 
 const directWith = (c, sid, session) => shapeOf(c, session).one?.id === sid;
 
 // Every silicon here the carbon made or was invited to, read in one pass over the host's silicons.
-const reachableSpecs = (session) => silicons.all().filter((s) => s.owner === session.account.id || silicons.isGuest(s, session));
+const reachableSpecs = (session) => silicons.all().filter((s) => may(session, 'use', s));
 
 function lastOf(c, session) {
   const m = c?.last_message;

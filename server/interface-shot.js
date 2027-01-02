@@ -156,7 +156,7 @@ async function messagesOf(at, spec) {
   const cid = whose.cidOf(at);
   const session = auth.signIns().filter((s) => s.account.id === at.carbon).pop();
   try {
-    const here = at.carbon === spec.owner || (spec.guests || []).includes(at.carbon) ? chats.localHistory(at.handle, at.carbon).entries : [];
+    const here = why({ id: at.carbon }, spec) ? chats.localHistory(at.handle, at.carbon).entries : [];
     if (!cid || !session || !(await dm.available(session))) return here.length ? here : null;
     const { entries } = await chats.historyPage(session, cid, { silicon: true, target: spec.id }, { peek: true });
     return entries.length ? entries : null;
@@ -165,7 +165,7 @@ async function messagesOf(at, spec) {
 function photoOf(spec) {
   const file = path.basename(String(spec.pfp || ''));
   const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[file.split('.').pop()];
-  try { if (type && /^[\w-]+\.\w+$/.test(file)) return `data:${type};base64,${fs.readFileSync(path.join(config.dataDir, 'pfp', file)).toString('base64')}`; } catch { /* drawn below */ }
+  try { if (type && /^[\w-]+(\.[\w-]+)?\.\w+$/.test(file)) return `data:${type};base64,${fs.readFileSync(path.join(config.dataDir, 'pfp', file)).toString('base64')}`; } catch { /* drawn below */ }
   try { return `data:image/png;base64,${creature.creaturePng(spec.pfpSeed || spec.uuid, 96).toString('base64')}`; } catch { return null; }
 }
 

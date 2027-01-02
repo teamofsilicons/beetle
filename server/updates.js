@@ -50,7 +50,7 @@ export async function beforeStart(alone) {
 
 const inHome = { env: { SILICON_APPS_NO_DAEMON: '1' }, timeout: 300000 };
 const versions = (r) => (tryJson(r?.stdout || '')?.items || []).filter((i) => i.app_id && i.version);
-const homesHere = () => [...new Set(silicons.all().filter((x) => x.stage === 'deployed' && x.desired === 'running').map((x) => x.owner))];
+const homesHere = () => [...new Set(silicons.all().filter((x) => x.stage === 'deployed' && x.desired === 'running').map(records.homeKey))];
 
 export async function updateApps(owners = homesHere()) {
   if (!sandbox.isolated) return;                          // no Homes of their own: the host's apps are everyone's
@@ -72,8 +72,8 @@ export async function updateApps(owners = homesHere()) {
 
 async function versionsFor(spec) {
   const hostApps = run('silicon-apps', ['installed', '--json'], { timeout: 30000 }).then(versions, () => []);
-  const own = sandbox.isolated ? await sandbox.agent(spec.owner).then(async (a) => (await a.exists(path.join(sandbox.homeDirOf(spec.owner), '.apps', 'installed.json'))
-    ? versions(await a.run(['silicon-apps', 'installed', '--json'], { cwd: sandbox.homeDirOf(spec.owner), ...inHome })) : [])).catch(() => []) : [];
+  const own = sandbox.isolated ? await sandbox.agent(records.homeKey(spec)).then(async (a) => (await a.exists(path.join(sandbox.homeDirOf(records.homeKey(spec)), '.apps', 'installed.json'))
+    ? versions(await a.run(['silicon-apps', 'installed', '--json'], { cwd: sandbox.homeDirOf(records.homeKey(spec)), ...inHome })) : [])).catch(() => []) : [];
   const uses = new Set(['silicon', 'omni', ...appsLine(spec, CORE_APPS), ...own.map((i) => i.app_id)]);
   return Object.fromEntries([...await hostApps, ...own].filter((i) => uses.has(i.app_id)).map((i) => [i.app_id, i.version]));
 }

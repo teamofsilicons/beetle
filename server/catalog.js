@@ -281,7 +281,7 @@ export async function minds(spec, { omniHome, stateDir, file }) {
   // for every provider's usage, which usually takes a few seconds.
   const late = new Promise((r) => { setTimeout(r, 8000).unref(); });
   const held = await omni.sessions(omniHome).catch(() => null);
-  const home = sandbox.running(spec.owner);
+  const home = sandbox.running(records.homeKey(spec));
   if (!Array.isArray(held) || !home) return { live: false, minds: {} };
   const asObject = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
   const map = asObject(await home.readJson(path.join(stateDir, 'sessions.json')));

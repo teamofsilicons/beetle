@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
 import * as silicons from './silicons.js';
+import { isOrg, may } from './may.js';
 import * as omni from './omni.js';
 import * as homes from './home.js';
 import * as records from './records.js';
@@ -365,7 +366,7 @@ const appHome = (s) => path.join(s.stateDir || path.join(silicons.homeOf(s.handl
 // Its Home's agent, which runs the silicon's apps' commands (Ting, Ring, Silicon Accounts) as the
 // Home, inside it: the apps' sign-ins are in the silicon's folder, and the runtime they point Ting
 // at listens only inside the Home.
-const ownerOf_ = (s) => s.owner || silicons.load(s.handle).owner;
+const ownerOf_ = (s) => s.owner || records.homeKey(silicons.load(s.handle));
 const homeAgent = (s) => sandbox.agent(ownerOf_(s));
 const hookUrl = (h) => String(h.url || h.destination || h.local_url || '');
 const localHook = (h) => /^http:\/\/127\.0\.0\.1:\d+\/ting$/.test(hookUrl(h));
@@ -380,7 +381,7 @@ function tingStep(s, step) {
 const tingSettled = (s) => Promise.race([s.tingSteps, new Promise((resolve) => { setTimeout(resolve, 5000).unref(); })]);
 
 async function detachTing(s) {
-  if (config.dev || config.fakeOmni || s.tingAttached === false) return;
+  if (config.dev || config.standin || config.fakeOmni || s.tingAttached === false) return;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: appHome(s) };
   if (!(await home.exists(path.join(env.SILICON_HOME, '.ting', 'session.json')))) return;     // never signed in to Ting here
@@ -403,7 +404,7 @@ async function detachTing(s) {
 }
 
 async function attachTing(s) {
-  if (config.dev || s.fake || !s.port || !s.stateDir) return;
+  if (config.dev || config.standin || s.fake || !s.port || !s.stateDir) return;
   const port = s.port;
   const home = await homeAgent(s);
   const env = { SILICON_HOME: path.join(s.stateDir, 'home') };
@@ -457,7 +458,7 @@ export function start(handle) {
   clearTimeout(s.timer);
   s.timer = null;
   s.fake = config.fakeOmni;
-  s.owner = spec.owner;
+  s.owner = records.homeKey(spec);
   // It runs in its carbon's Home, on the Home's omni, where their accounts are. The Home's agent has
   // to be up first, and with real models its omni daemon too, or the runtime would start one of its
   // own. Start comes back here once they are.
@@ -469,9 +470,9 @@ export function start(handle) {
       publish(s, { type: 'status', status: status(handle) });
       let notDeployed = false;
       (async () => {
-        const home = await sandbox.agent(spec.owner);
+        const home = await sandbox.agent(s.owner);
         if (!(await home.exists(silicons.fileOf(handle)))) throw new HttpError(409, 'not_deployed', `${spec.id} has no silicon file yet.`, 'Deploy it first.');
-        if (!s.fake) await omni.ensureDaemon(homes.omniHome(spec.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
+        if (!s.fake) await omni.ensureDaemon(homes.omniHome(s.owner)).catch((e) => log(s, 'error', e.hint ? `${e.message} ${e.hint}` : e.message));
       })().then(() => { s.homeReady = true; }, (e) => {
         s.lastError = e.message;
         notDeployed = e?.code === 'not_deployed';
@@ -502,9 +503,9 @@ export function start(handle) {
   s.turns.clear();
   let child;
   try {
-    child = sandbox.startRunner(spec.owner, handle, {
+    child = sandbox.startRunner(s.owner, handle, {
       file: silicons.fileOf(handle), cwd: silicons.homeOf(handle), fake: s.fake,
-      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(spec.owner) },
+      env: { BEETLE_SILICON: spec.id, OMNI_HOME: homes.omniHome(s.owner) },
     });
   } catch (e) {
     s.homeReady = false;
@@ -518,14 +519,14 @@ export function start(handle) {
   child.stdin.on('error', () => {});
   child.stdin.write(JSON.stringify({
     token: silicons.keyOf(handle) || '', token_env: `SI_${handle.replace(/\W/g, '_').toUpperCase()}_TOKEN`,
-    mindOptions: deployedOptions(spec), categoryOptions: records.home(spec.owner)?.categoryOptions || {},
+    mindOptions: deployedOptions(spec), categoryOptions: records.home(s.owner)?.categoryOptions || {},
   }) + '\n');
   log(s, 'start', `Starting ${spec.id}${s.fake ? ' (stand-in mode: no models)' : ''}`);
   // What it writes is read in bounded lines: a runner (or anything in its Home) that writes more
   // than Beetle reads is stopped, as a crash.
   const tooMuch = (why) => {
     log(s, 'error', `${spec.id} was stopped: ${why}.`);
-    sandbox.stopRunner(spec.owner, handle, child);
+    sandbox.stopRunner(records.homeKey(spec), handle, child);
   };
   eachLine(child.stdout, (line) => {
     let e;
@@ -755,7 +756,7 @@ const sessionOf = (handle, conversation) => (silicons.load(handle).oneSession ? 
 export const haltSession = (handle, account, conversation) => ting(halting(handle, account), 'beetle.stop', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 export function freshSession(handle, account, conversation) {
   const spec = silicons.load(handle);
-  if (spec.oneSession && spec.owner !== account.id) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
+  if (spec.oneSession && !may(account, 'manage', spec)) throw new HttpError(403, 'custodian_only', 'Only its custodian can start a new session.');
   return ting(stateOf(handle), 'beetle.fresh', { from: account.id, conversation_id: sessionOf(handle, conversation) });
 }
 
@@ -813,7 +814,7 @@ export async function updateTing(handle, message, key) {
   const spec = silicons.load(handle);
   const text = await silicons.readFile(spec).then((f) => f.text, () => '');
   const known = !text || /^on\s+ting\.beetle\.update\s*:/m.test(text);
-  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
+  const given = await give(s, known ? 'beetle.update' : 'beetle.phone', { from: isOrg(spec.owner) ? spec.maker?.id || spec.id : spec.owner, message: known ? message : `(from Beetle itself, not a phone) ${message}`, conversation_id: spec.oneSession ? 'main' : 'beetle-update', trust: 255 }, key);
   log(s, 'event', 'It was told what changed with this Beetle.');
   return given;
 }
@@ -908,7 +909,7 @@ async function prepare() {
   // Silicons made before Homes kept their own omni folder. The first one of each carbon that has
   // accounts in it becomes their Home's, so nobody connects again.
   const byOwner = new Map();
-  for (const spec of silicons.all()) byOwner.set(spec.owner, [...(byOwner.get(spec.owner) || []), path.join(silicons.homeOf(spec.handle), '.omni')]);
+  for (const spec of silicons.all()) byOwner.set(records.homeKey(spec), [...(byOwner.get(records.homeKey(spec)) || []), path.join(silicons.homeOf(spec.handle), '.omni')]);
   for (const [owner, folders] of byOwner) {
     try { if (await homes.adopt(owner, folders)) console.log(`[beetle] ${owner}'s Home took over the accounts of one of their silicons.`); } catch (e) { console.error('[beetle] Could not move accounts into a Home:', e.message); }
   }
@@ -922,8 +923,8 @@ async function prepare() {
       // Done once, unless its folder was handed back to Beetle since (beetle-home release-all).
       if (spec.walled && !(legacy && ownedByBeetle(dir))) continue;
       try {
-        await sandbox.ensureHome(spec.owner);
-        if (legacy) await sandbox.adopt(spec.owner, dir);
+        await sandbox.ensureHome(records.homeKey(spec));
+        if (legacy) await sandbox.adopt(records.homeKey(spec), dir);
         const cur = silicons.load(spec.handle);
         cur.walled = true;
         silicons.save(cur);

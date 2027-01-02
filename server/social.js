@@ -11,6 +11,7 @@ import * as dm from './dm.js';
 import { countOf, mayOf, permissionsOf } from './group-people.js';
 import * as media from './media.js';
 import * as silicons from './silicons.js';
+import { may, why } from './may.js';
 import { tokenFor } from './auth.js';
 import { HttpError, api, bad, decoded, id, notFound, now, readJson, realPhoto, unmark, webLink, writeJson } from './util.js';
 
@@ -81,7 +82,7 @@ function siliconHere(member, session) {
     if (silicons.exists(handle)) {
       const spec = silicons.load(handle);
       here = true;
-      role = spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+      role = silicons.roleOf(spec, session);
     }
   } catch { /* not on this host */ }
   return { ...member, handle, here, role };
@@ -137,7 +138,7 @@ export function knownAs(session, who, people) {
     const handle = who.slice(3);
     if (!silicons.exists(handle)) return who;
     const spec = silicons.load(handle);
-    return (spec.owner === session.account.id || silicons.isGuest(spec, session)) && spec.displayName ? spec.displayName : who;
+    return may(session, 'use', spec) && spec.displayName ? spec.displayName : who;
   } catch { return who; }
 }
 const mentionWords = (text, people, session) => String(text).replace(MENTION, (m, pre, id) => `${pre}@${knownAs(session, id, people)}`);
@@ -457,7 +458,7 @@ function stillHere(spec) {
 }
 
 function letIn(d, spec, account, via) {
-  if (account.id === spec.owner) return false;
+  if (why(account, spec)) { if (!(spec.guests || []).includes(account.id)) return false; }
   // Read again: it may have changed, been removed, or been made again, while another service was asked.
   const cur = stillHere(spec);
   if (!cur) throw notFound(`${spec.id} is no longer here.`);
@@ -517,7 +518,7 @@ async function reconcileMine(session) {
   for (const h of handles) {
     let spec;
     try { spec = silicons.load(h); } catch { continue; }
-    if (spec.owner === session.account.id) await reconcile(session, spec);
+    if (may(session, 'guests', spec)) await reconcile(session, spec);
   }
 }
 
@@ -631,7 +632,7 @@ function inviteFor(token) {
 // What anyone holding the link may know before signing in: who invites them, to which silicon.
 export function inviteInfo(session, token) {
   const { inv, spec } = inviteFor(token);
-  const role = !session ? null : spec.owner === session.account.id ? 'custodian' : silicons.isGuest(spec, session) ? 'guest' : null;
+  const role = !session ? null : silicons.roleOf(spec, session);
   return {
     valid: true, kind: inv.kind,
     silicon: { id: spec.id, handle: spec.handle, name: spec.displayName, ...silicons.faceOf(spec), uuid: spec.uuid || null, description: String(spec.description || '').slice(0, 240) },
@@ -643,7 +644,8 @@ export function inviteInfo(session, token) {
 export function acceptInvite(session, token) {
   const { d, inv, spec } = inviteFor(token);
   if (session.account.kind && session.account.kind !== 'carbon') throw new HttpError(403, 'carbon_only', 'Only people can accept an invite.');
-  if (spec.owner === session.account.id) return { ok: true, handle: spec.handle, role: 'custodian', silicon: { id: spec.id, name: spec.displayName } };
+  const has = silicons.roleOf(spec, session);
+  if (has && !silicons.isGuest(spec, session)) return { ok: true, handle: spec.handle, role: has, silicon: { id: spec.id, name: spec.displayName } };
   letIn(d, spec, { id: session.account.id, name: session.account.display_name, pfp: photoOf(session) }, inv.kind);
   if (inv.kind === 'email') d.invites = d.invites.filter((i) => i !== inv);        // an emailed link is for one person
   write(d);

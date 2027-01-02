@@ -21,7 +21,7 @@ const A = config.accountsApiUrl;
 // sign-in with a token for each app the carbon allowed and says nothing about the others, so the
 // ones it was asked for are written down with the sign-in: one that was asked for and has no token
 // was refused; one that is not in that list was never asked about (access.js).
-export const ASKED = (process.env.BEETLE_INTERFACE_APPS || 'dm,ring,briefcase,write,calc,present').split(',').map((s) => s.trim()).filter(Boolean);
+export const ASKED = (process.env.BEETLE_INTERFACE_APPS || 'dm,ring,briefcase,write,calc,present,silicon-organizations').split(',').map((s) => s.trim()).filter(Boolean);
 
 export function host() {
   return readJson(hostFile, { owners: [] });
@@ -155,6 +155,25 @@ export function logout(req, res) {
     save();
   }
   res.setHeader('Set-Cookie', 'beetle_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
+// Ends a sign-in from here, whoever asks for it: its person is no longer in the organization, or an admin signed them out.
+// `why` is what its devices are told (onEnd).
+export async function end(sid, why = 'signed_out') {
+  const s = sessions[sid];
+  if (!s) return false;
+  delete sessions[sid];
+  save();
+  await sayGoodbye(sid, { ...s, why });
+  giveBack(s);
+  return true;
+}
+// Someone's id changed (an organization gave them another handle): their sign-ins say the new one.
+export function renamed(uuid, accountId) {
+  let had = false;
+  for (const s of Object.values(sessions)) if (s?.account?.uuid === uuid && s.account.id !== accountId) { s.account = { ...s.account, id: accountId }; had = true; }
+  if (had) save();
+  return had;
 }
 
 function accountFrom(me) {
