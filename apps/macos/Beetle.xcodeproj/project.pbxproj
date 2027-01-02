@@ -58,6 +58,7 @@
 		1B1DD3A11101D7506104A459 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FDB4891B0BA570A2A7FC559 /* Components.swift */; };
 		1C951F9B5F889434E1EF049F /* Orgs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E2DF6E66C554E813A0F309C /* Orgs.swift */; };
 		1CF0D1543F08144340ADF84F /* phosphor.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 79B431094890D6F5429DD31E /* phosphor.ttf */; };
+		1D8436EFCEE2DF44AB66FD58 /* WidgetShelfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42EA863F3AA08C73A5858293 /* WidgetShelfTests.swift */; };
 		1E15C60CC1CD37FB96ED9073 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F56FA2824BD9A6280D4C725 /* Models.swift */; };
 		1E8F66397964D87CE9714CAD /* ChatWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFAFCEFBBEC4F70A7E125D5 /* ChatWords.swift */; };
 		1F2F07E2C065C7F6AE3A5B0D /* ChatSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1958DA043A6DF836FFB2430 /* ChatSave.swift */; };
@@ -318,6 +319,7 @@
 		9F47568DADA119524EBA4338 /* emoji.json in Resources */ = {isa = PBXBuildFile; fileRef = 8D51F6E002024EA5777DAE00 /* emoji.json */; };
 		9FC200C555FADF11F527F804 /* Leash.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08C897F9C996D57668B6E26 /* Leash.swift */; };
 		9FC3A79570F9852412858290 /* JSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C0685163ECD9BC5B4101B71 /* JSON.swift */; };
+		A0BB111DF36E54EE2F06814C /* WidgetShelf.swift in Sources */ = {isa = PBXBuildFile; fileRef = 575DB27B7D12D4FC5D5F177D /* WidgetShelf.swift */; };
 		A114E632C962DBCEAB969902 /* AppsOut.swift in Sources */ = {isa = PBXBuildFile; fileRef = 034801FC002E926CFC89FE7B /* AppsOut.swift */; };
 		A1D057525D315A5EC60913B8 /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29AF1E623B822667551A21D3 /* RemoteImage.swift */; };
 		A278E0B7C60633492C4EE835 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 115EE3FD83AD25BB5A85C497 /* Updates.swift */; };
@@ -627,6 +629,7 @@
 		3DAE49C8F42203F1A49F685A /* Glance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
 		3F8686780F08D90F7564F27D /* SiliconWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiliconWords.swift; sourceTree = "<group>"; };
 		406D0D7CD9F6BA425BD2CC95 /* Embedder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Embedder.swift; sourceTree = "<group>"; };
+		42EA863F3AA08C73A5858293 /* WidgetShelfTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetShelfTests.swift; sourceTree = "<group>"; };
 		43DDDCA16055059EA11DF278 /* Connect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connect.swift; sourceTree = "<group>"; };
 		4889E218161E32722FB5C461 /* SiliconShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiliconShare.swift; sourceTree = "<group>"; };
 		4931112E0AEFCB6EA5F9724E /* OpenPdfPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPdfPages.swift; sourceTree = "<group>"; };
@@ -1057,6 +1060,7 @@
 				25D499F452156075EC73930B /* SignInListenerTests.swift */,
 				614FBE822B49F9EC78B014C5 /* Stand.swift */,
 				32E6D95CCCB3DC24E2F53113 /* ThreadTests.swift */,
+				42EA863F3AA08C73A5858293 /* WidgetShelfTests.swift */,
 				075D771E5304CCC51651DC5B /* WorkRunsTests.swift */,
 			);
 			path = Tests;
@@ -2182,6 +2186,8 @@
 				F66D47488642D3CEA3E11CF0 /* UsageRings.swift in Sources */,
 				3902D2DD91DDEC08ADCC19A7 /* When.swift in Sources */,
 				A6B824BE5003BD06CA9293FB /* WidgetDesign.swift in Sources */,
+				A0BB111DF36E54EE2F06814C /* WidgetShelf.swift in Sources */,
+				1D8436EFCEE2DF44AB66FD58 /* WidgetShelfTests.swift in Sources */,
 				9E6331E4C2DE4C90BD737118 /* Work.swift in Sources */,
 				CC20E57D1385FBC8869EBA70 /* WorkRuns.swift in Sources */,
 				8E4196700B70DD87E755A1A0 /* WorkRunsTests.swift in Sources */,

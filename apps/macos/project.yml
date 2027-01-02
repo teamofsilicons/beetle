@@ -254,6 +254,8 @@ targets:
       - path: ../apple/Shared/Everywhere
         group: Apple
         includes: [WidgetDesign.swift, SiliconLayout.swift]
+      - path: Sources/Everywhere
+        includes: [WidgetShelf.swift]
       - path: ../apple/Shared/Chat
         group: Apple
         includes: [ChatActs.swift, ChatEmoji.swift, ChatEmojiWords.swift, EmojiFinder.swift, ChatRich.swift, ChatText.swift, ChatWords.swift]

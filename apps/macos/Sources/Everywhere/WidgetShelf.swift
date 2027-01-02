@@ -5,6 +5,9 @@ import CryptoKit
 /// (`made.json`, and the pictures the widgets show); a widget draws from that and never talks to
 /// Beetle itself, so the sign-in stays in the Keychain where only the app reads it. What is done on a
 /// widget is a file of its own in `events/`, which the app sends and takes away.
+///
+/// The desktop is the Mac's, not one account's: widgets of silicons in every account can be on it. What each account's Beetle said
+/// is kept beside the others', and what is done on a widget is sent as the account it is from.
 enum WidgetShelf {
     static let kinds = ["beetle.silicon", "beetle.silicon.2", "beetle.silicon.3"]
     static func slot(of kind: String) -> Int? { kinds.firstIndex(of: kind).map { $0 + 1 } }
@@ -24,8 +27,31 @@ enum WidgetShelf {
         var json: JSON { .of(["at": at, "signedIn": signedIn, "widgets": JSON.array(widgets.map(\.json)), "spots": JSON.object(spots.mapValues { .string($0) })]) }
     }
 
+    /// What every account's Beetle said, by account.
+    struct Every: Equatable {
+        var of: [String: Made] = [:]
+        init(of: [String: Made] = [:]) { self.of = of }
+        /// (One kept before there were several accounts has no name on it: it is there until an account says its own.)
+        init(_ j: JSON) { of = j["every"].object?.mapValues(Made.init) ?? (j.isObject ? ["": Made(j)] : [:]) }
+        var json: JSON { .of(["every": JSON.object(of.mapValues(\.json))]) }
+
+        /// `who` says this now; what is there of accounts that aren't signed in here any more goes.
+        func with(_ m: Made, of who: String, among: [String]) -> Every { var e = self; e.of[who] = m; e.of = e.of.filter { $0.key == who || among.contains($0.key) }; return e }
+        func without(_ who: String) -> Every { var e = self; e.of[who] = nil; e.of[""] = nil; return e }
+
+        /// All of them on one desktop. A spot two accounts would fill is the first one's.
+        var all: Made {
+            let each = of.sorted { $0.key < $1.key }.map(\.value)
+            return Made(at: each.map(\.at).max() ?? 0, signedIn: each.contains(where: \.signedIn), widgets: each.flatMap(\.widgets), spots: each.reduce(into: [:]) { $0.merge($1.spots) { a, _ in a } })
+        }
+        /// Whose widget it is.
+        func owner(of key: String) -> String? { of.sorted { $0.key < $1.key }.first { $0.value.widgets.contains { $0.key == key } }?.key }
+    }
+
     private static let root: URL? = {
-        guard let u = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Config.group)?.appendingPathComponent("Widgets", isDirectory: true) else { return nil }
+        // (On another Beetle than the live one it has a folder of its own: an app for trying things never touches what is on the desktop.)
+        let shared = Config.realm.isEmpty ? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Config.group) : Config.support
+        guard let u = shared?.appendingPathComponent("Widgets", isDirectory: true) else { return nil }
         for d in ["events", "pictures"] { try? FileManager.default.createDirectory(at: u.appendingPathComponent(d), withIntermediateDirectories: true) }
         return u
     }()
@@ -40,11 +66,19 @@ enum WidgetShelf {
 
     // ---------- what Beetle said (the app writes it) ----------
 
-    /// As it shows now: a box ticked on a widget since is ticked here too.
-    static func made() -> Made {
-        guard let j = read("made.json") else { return Made() }
-        var m = Made(j)
-        for (k, v) in read("ticks.json")?.object ?? [:] where (v.d("at") ?? 0) > m.at {
+    /// As it shows now, of every account.
+    static func made() -> Made { every().all }
+
+    /// By account; a box ticked on a widget since is ticked here too.
+    static func every() -> Every {
+        var e = Every(read("made.json") ?? .null)
+        let ticks = read("ticks.json")?.object ?? [:]
+        if !ticks.isEmpty { e.of = e.of.mapValues { ticked($0, ticks) } }
+        return e
+    }
+    private static func ticked(_ made: Made, _ ticks: [String: JSON]) -> Made {
+        var m = made
+        for (k, v) in ticks where (v.d("at") ?? 0) > m.at {
             guard let cut = k.lastIndex(of: "|") else { continue }
             let key = String(k[..<cut]), row = String(k[k.index(after: cut)...]), on = v.b("on")
             m.widgets = m.widgets.map { w in
@@ -56,12 +90,23 @@ enum WidgetShelf {
         }
         return m
     }
-    /// True when what a widget draws changed.
-    static func save(_ m: Made) -> Bool {
-        var was = Made(read("made.json") ?? .null), same = m
-        was.at = 0; same.at = 0
-        write("made.json", m.json)
-        return was != same
+
+    /// An account as it is written here.
+    static func name(_ who: Owner) -> String { "\(who.base) \(who.accountId)" }
+
+    /// What `who`'s Beetle said. True when what a widget draws changed.
+    static func save(_ m: Made, of who: Owner, among: [Owner]) -> Bool {
+        let was = Every(read("made.json") ?? .null), now = was.with(m, of: name(who), among: among.map(name))
+        write("made.json", now.json)
+        func still(_ e: Every) -> [String: Made] { e.of.mapValues { var m = $0; m.at = 0; return m } }
+        return still(was) != still(now)
+    }
+
+    /// An account is signed in here no more, and others are: what is its own goes.
+    static func drop(_ who: Owner) {
+        let was = every(), keys = Set((was.of[name(who)]?.widgets ?? []).map(\.key))
+        done(events().filter { keys.contains($0.s("widget")) })
+        write("made.json", was.without(name(who)).json)
     }
 
     private static func picture(_ url: String) -> URL? {

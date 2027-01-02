@@ -192,7 +192,7 @@ final class Phone {
         let d = UIDevice.current
         return .of([
             "name": d.name, "model": d.model, "platform": "ios", "os": d.systemVersion, "app": Config.version, "app_code": Config.build, "tz": TimeZone.current.identifier,
-            "machine": Machine.mark(Beetle.repo.me?.account?.uuid),
+            "machine": Machine.mark(Beetle.repos.of(owner).me?.account?.uuid),
             // A push marked quiet makes no sound here (NotifyKit.give).
             "hushes": true,
             // What pushes of an organization say is locked with it (SealedWords).

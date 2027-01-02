@@ -69,6 +69,6 @@ struct WidgetSettings: View {
             SectionLabel("On your desktop")
             Card { ListRow("Put one on this Mac", detail: "Click the desktop with the right button, choose Edit Widgets, and look for Beetle. Each one can then be set to show what you like.", icon: Ph.desktop, divider: false) }
         }
-        .onAppear { all = WidgetShelf.made().widgets }
+        .onAppear { all = SessionStore.shared.owner.flatMap { WidgetShelf.every().of[WidgetShelf.name($0)]?.widgets } ?? [] }
     }
 }
