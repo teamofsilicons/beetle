@@ -8,6 +8,8 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.ask.AskActivity
 import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Who
@@ -28,8 +30,13 @@ object Shortcuts {
     const val SHARE = "com.teamofsilicons.beetle.category.SHARE_TARGET"
     private const val ASK = "ask"
 
-    fun idOf(key: String) = "chat:$key"
-    fun keyOf(id: String?): String? = id?.takeIf { it.startsWith("chat:") }?.removePrefix("chat:")
+    /** The first account's are "chat:<key>", as they always were; another's say its place on the phone: "chat@<slot>:<key>". */
+    fun idOf(key: String) = of(Beetle.seat.slot) + key
+    private fun of(slot: String) = if (slot.isEmpty()) "chat:" else "chat@$slot:"
+    private val ID = Regex("chat(?:@([0-9a-f]+))?:(.+)")
+    fun keyOf(id: String?): String? = id?.let { ID.matchEntire(it) }?.groupValues?.get(2)
+    /** Whose chat it is: null when that account isn't here any more. */
+    fun seatOf(id: String?): Seat? = id?.let { ID.matchEntire(it) }?.groupValues?.get(1)?.let { slot -> Beetle.accounts.all.value.firstOrNull { it.slot == slot } }
     fun locusOf(key: String) = LocusIdCompat(idOf(key))
 
     /** Most messaged, with recency breaking ties. Keep a place for both silicons and people. */
@@ -51,7 +58,7 @@ object Shortcuts {
             .setShortLabel(title.ifBlank { who.label }.take(24))
             .setLongLabel(title.ifBlank { who.label })
             .setIcon(icon)
-            .setIntent(MainActivity.chatIntent(context, key))
+            .setIntent(MainActivity.chatIntent(context, key).forSeat())
             .setLongLived(true)
             .setIsConversation()
             .setPerson(person)
@@ -105,12 +112,15 @@ object Shortcuts {
             .setRank(0)
             .build()
 
-    /** Signed out: none of this carbon's chats stay on the phone. */
+    /** Signed out: none of this account's chats stay on the phone. */
     fun clear(context: Context) {
+        val mine = of(Beetle.seat.slot)
         runCatching {
             val ids = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED).map { it.id }
-            ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-            if (ids.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+                .filter { it.startsWith(mine) || (it == ASK && Beetle.accounts.now.value === Beetle.seat) }
+            if (ids.isEmpty()) return
+            ShortcutManagerCompat.removeDynamicShortcuts(context, ids)
+            ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
         }
     }
 }

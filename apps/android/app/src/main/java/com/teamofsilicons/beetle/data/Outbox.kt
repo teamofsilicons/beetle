@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.conv.Shortcuts
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
@@ -33,6 +34,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * Everything the carbon has sent that Beetle does not have yet. A message is here from the moment
@@ -41,7 +44,7 @@ import java.util.concurrent.TimeUnit
  * as it changes, so it is still on its way after the chat is left, the app closed or the phone
  * restarted; with no connection it waits and goes by itself once there is one, app open or not. Each
  * keeps its nonce, so one that went after all arrives only once, and a file that went up is not sent
- * again. All of it runs on the main thread but the requests themselves.
+ * again. All of it runs on the main thread but the requests themselves. Each account has its own.
  */
 object Outbox {
     private const val WORK = "beetle-outbox"
@@ -49,22 +52,22 @@ object Outbox {
     /** A message went: its chat, its nonce, and what Beetle made of it (its own files still drawn from the phone's copies). */
     data class Sent(val key: String, val nonce: String, val entry: Entry?)
 
-    val sent = MutableSharedFlow<Sent>(extraBufferCapacity = 64)
+    val sent by own { MutableSharedFlow<Sent>(extraBufferCapacity = 64) }
 
     /** The saved outbox of a chat changed (a file went up, a message failed or waits): a chat on screen reads it again. */
-    val changed = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    val changed by own { MutableSharedFlow<String>(extraBufferCapacity = 64) }
 
     /** Files going up now, by their path on the phone: how many bytes have gone. A bubble draws its progress from this. */
-    val progress = mutableStateMapOf<String, Upload>()
+    val progress by own { mutableStateMapOf<String, Upload>() }
 
-    private val jobs = HashMap<String, Job>()
+    private val jobs by own { HashMap<String, Job>() }
     /**
      * Those that go in turn, after what was written before them in their chat: after a break they would all go at
      * the same moment, and arrive as it happens. Their files go up meanwhile. With a connection all along, words
      * don't wait for a long video.
      */
-    private val inTurn = HashSet<String>()
-    private val uploads = mutableMapOf<String, Deferred<Attachment>>()
+    private val inTurn by own { HashSet<String>() }
+    private val uploads by own { mutableMapOf<String, Deferred<Attachment>>() }
 
     /** What Beetle's chat route takes for [o] (server/routes-chat.js). */
     fun body(o: Outgoing): JsonObject = json(
@@ -217,6 +220,7 @@ object Outbox {
             val size = file.length()
             val began = System.currentTimeMillis()
             var told = 0L
+            val progress = progress                         // (what is told comes on another thread, which works for no account)
             progress[path] = Upload(0, size, began)
             try {
                 val route = uploadPath(key, a)
@@ -259,7 +263,7 @@ object Outbox {
         uploads.clear()
         progress.clear()
         Changes.cancel()
-        runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK) }
+        if (Beetle.accounts.only) runCatching { WorkManager.getInstance(context).cancelUniqueWork(WORK) }
     }
 
     /** Whether anything waits for a connection, in any chat. */
@@ -305,10 +309,16 @@ internal suspend fun afterThose(before: List<String>, done: suspend (String) -> 
 
 class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!Beetle.repo.signedIn) return Result.success()
-        val drafts = DraftSync.flush()
-        val changes = Changes.flush()
+        val left = coroutineScope {
+            Beetle.accounts.all.value.filter { it.signedIn }.map { seat ->
+                async(seat.bound) {
+                    val drafts = DraftSync.flush()
+                    val changes = Changes.flush()
+                    Outbox.flush() || drafts || changes
+                }
+            }.awaitAll()
+        }
         // A quarter of an hour of tries, then the regular look in the background starts it over (SyncWorker).
-        return if ((Outbox.flush() || drafts || changes) && runAttemptCount < 12) Result.retry() else Result.success()
+        return if (left.any { it } && runAttemptCount < 12) Result.retry() else Result.success()
     }
 }

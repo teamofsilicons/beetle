@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.sp
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.ui.IconButton
 import kotlinx.coroutines.Job
 import androidx.compose.ui.Alignment
@@ -66,36 +67,40 @@ object OpenIcons {
 
 /** What Beetle said each link is, kept while the app runs (only for whoever is signed in, and for what their sign-in may use). */
 object Cards {
-    private var whose: Any? = null
-    private val full = object : LinkedHashMap<String, OpenCard>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenCard>?) = size > 300
+    private class Kept {
+        var whose: Any? = null
+        val full = object : LinkedHashMap<String, OpenCard>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenCard>?) = size > 300
+        }
+        val quick = HashMap<String, OpenCard>()
+        val asking = HashMap<String, Deferred<OpenCard?>>()
     }
-    private val quick = HashMap<String, OpenCard>()
-    private val asking = HashMap<String, Deferred<OpenCard?>>()
+    private val kept by own { Kept() }
 
-    private fun mine() {
-        val now = Beetle.repo.me.value?.account?.id to Apps.all.value
+    private fun mine(): Kept = kept.apply {
+        val now = Apps.all.value
         if (now != whose) { whose = now; full.clear(); quick.clear(); asking.clear() }
     }
 
-    fun known(link: String): OpenCard? { mine(); return full[link] }
+    fun known(link: String): OpenCard? = mine().full[link]
 
     /** The card, with what the service knows of it (a name, a size, whose it is); null when Beetle can't say. */
     suspend fun of(link: String): OpenCard? = ask(link, false)
 
     /** Only what a tap needs (`how`), told from the address alone unless the whole card is already here. */
-    suspend fun how(link: String): OpenCard? = known(link) ?: quick[link] ?: ask(link, true)
+    suspend fun how(link: String): OpenCard? = known(link) ?: kept.quick[link] ?: ask(link, true)
 
     private suspend fun ask(link: String, fast: Boolean): OpenCard? {
         known(link)?.let { return it }
         val key = (if (fast) "q " else "f ") + link
-        val wait = asking.getOrPut(key) {
+        val k = kept
+        val wait = k.asking.getOrPut(key) {
             Beetle.scope.async {
                 runCatching { Beetle.api.get("/api/open/card?u=${OpenLinks.enc(link)}${if (fast) "&quick=1" else ""}").decode<OpenCard>() }.getOrNull()
             }
         }
-        val card = try { wait.await() } finally { asking.remove(key) }
-        if (card != null) { if (fast) { if (quick.size > 300) quick.clear(); quick[link] = card } else full[link] = card }
+        val card = try { wait.await() } finally { k.asking.remove(key) }
+        if (card != null) { if (fast) { if (k.quick.size > 300) k.quick.clear(); k.quick[link] = card } else k.full[link] = card }
         return card
     }
 }

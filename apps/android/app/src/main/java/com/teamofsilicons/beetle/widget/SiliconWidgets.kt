@@ -29,6 +29,8 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.data.PhoneState
 import com.teamofsilicons.beetle.data.SiliconWidget
 import com.teamofsilicons.beetle.data.Who
@@ -38,6 +40,7 @@ import com.teamofsilicons.beetle.ui.BeetleTheme
 import com.teamofsilicons.beetle.ui.ListRow
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhIcon
+import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.Sheet
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
@@ -51,7 +54,8 @@ import java.time.Instant
  * The silicon widgets on this phone's home screen. Each is a spot: Beetle is told of them all, and
  * says what each shows (a widget shown nowhere yet fills an empty one, a silicon can place its own),
  * unless the carbon picked a widget for it themself. Also: asking the home screen to add one, and
- * drawing them again when what they show changes, a countdown moves on or a carousel turns.
+ * drawing them again when what they show changes, a countdown moves on or a carousel turns. Each spot is one
+ * account's ([seatOf]), and only that account's silicons hear of it.
  */
 object SiliconWidgets {
     private const val TAG = "BeetleWidgets"
@@ -65,6 +69,21 @@ object SiliconWidgets {
     fun ids(context: Context): IntArray = runCatching {
         AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, SiliconWidgetReceiver::class.java))
     }.getOrDefault(IntArray(0))
+
+    /**
+     * Whose spot [appWidgetId] is: that of the account it was added in, until another is picked for it. One from before there
+     * were several is the first's. Null when nobody is signed in there.
+     */
+    fun seatOf(context: Context, appWidgetId: Int): Seat? {
+        val s = store(context)
+        val slot = s.getString("a$appWidgetId", null) ?: if (known(context, appWidgetId)) "" else Beetle.accounts.now.value.slot
+        return Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.signedIn }
+    }
+
+    private fun give(context: Context, appWidgetId: Int, seat: Seat) = store(context).edit { putString("a$appWidgetId", seat.slot) }
+
+    /** Those that are this account's. */
+    private fun mine(context: Context): List<Int> = Beetle.seat.let { seat -> ids(context).filter { seatOf(context, it) === seat } }
 
     fun boundTo(context: Context, appWidgetId: Int): String? = store(context).getString("w$appWidgetId", null)
 
@@ -96,14 +115,14 @@ object SiliconWidgets {
     /** A home screen widget is gone: nothing of it is kept. */
     fun gone(context: Context, appWidgetIds: IntArray) {
         unbind(context, appWidgetIds)
-        store(context).edit { appWidgetIds.forEach { remove("k$it") } }
+        store(context).edit { appWidgetIds.forEach { remove("k$it"); remove("a$it") } }
     }
 
     /** A Beetle widget on this phone's home screen, as Beetle is told of it: Android's id for it, how big it is, and the widget the carbon picked for it themself. */
     data class Spot(val id: String, val size: String, val pin: String?)
 
-    /** Every silicon widget on the home screen, as a spot. */
-    fun spots(context: Context): List<Spot> = ids(context).sorted().map { Spot(it.toString(), sizeOf(context, it), boundTo(context, it)) }
+    /** Every silicon widget of this account on the home screen, as a spot. */
+    fun spots(context: Context): List<Spot> = mine(context).sorted().map { Spot(it.toString(), sizeOf(context, it), boundTo(context, it)) }
 
     /** How big home screen widget [appWidgetId] is, as Beetle names sizes (the home screen says, in dp). */
     fun sizeOf(context: Context, appWidgetId: Int): String {
@@ -130,7 +149,7 @@ object SiliconWidgets {
 
     /** Which silicon widgets are on the home screen. */
     fun placedKeys(context: Context, state: PhoneState = Beetle.phone.state.value): List<String> =
-        ids(context).toList().mapNotNull { shownKey(context, it, state) }.distinct()
+        mine(context).mapNotNull { shownKey(context, it, state) }.distinct()
 
     /** The widget the carbon just asked to add (from a silicon's offer): the new home screen widget is its. */
     fun justPinned(context: Context, all: List<SiliconWidget>): String? {
@@ -140,7 +159,8 @@ object SiliconWidgets {
 
     // A home screen widget Beetle has drawn before: its settings were opened to pick again, not to add it.
     fun known(context: Context, appWidgetId: Int): Boolean = store(context).getBoolean("k$appWidgetId", false)
-    fun know(context: Context, appWidgetId: Int) { if (!known(context, appWidgetId)) store(context).edit { putBoolean("k$appWidgetId", true) } }
+    fun know(context: Context, appWidgetId: Int) { if (!known(context, appWidgetId)) store(context).edit { if (!contains(context, "a$appWidgetId")) putString("a$appWidgetId", Beetle.accounts.now.value.slot); putBoolean("k$appWidgetId", true) } }
+    private fun contains(context: Context, name: String) = store(context).contains(name)
 
     // ---------- pages: where the carbon turned a carousel to ----------
 
@@ -180,7 +200,7 @@ object SiliconWidgets {
         // Android adds the new widget's id to this: mutable, and only for Beetle's own receiver.
         val done = PendingIntent.getBroadcast(
             context, Notifier.idOf("pinned:$key"),
-            Intent(context, SiliconWidgetEvents::class.java).setAction(PINNED).putExtra(KEY, key),
+            Intent(context, SiliconWidgetEvents::class.java).setAction(PINNED).putExtra(KEY, key).forSeat(),
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
         )
         return runCatching { manager.requestPinAppWidget(ComponentName(context, SiliconWidgetReceiver::class.java), null, done) }
@@ -189,9 +209,12 @@ object SiliconWidgets {
 
     /**
      * The carbon picked what a home screen widget shows ([key]), or left it to Beetle and their
-     * silicons (null): it draws, and Beetle hears.
+     * silicons (null): it draws, and Beetle hears. It is this account's from here on; the one that had it hears too.
      */
     suspend fun placed(context: Context, appWidgetId: Int, key: String?) {
+        val before = seatOf(context, appWidgetId)
+        give(context, appWidgetId, Beetle.seat)
+        if (before !== Beetle.seat) before?.phone?.spotsChanged()
         if (key != null) bind(context, appWidgetId, key) else unbind(context, intArrayOf(appWidgetId))
         forgetPin(context)
         if (key != null) Beetle.notifier.cancelWidgetOffer(key)
@@ -203,15 +226,18 @@ object SiliconWidgets {
     /** What the widgets show changed: they draw again (if any is on the home screen). */
     fun redraw(context: Context) {
         if (ids(context).isEmpty()) return
-        Beetle.scope.launch { runCatching { SiliconHomeWidget().updateAll(context) }.onFailure { Log.w(TAG, "Could not redraw", it) } }
+        Beetle.always.launch { runCatching { SiliconHomeWidget().updateAll(context) }.onFailure { Log.w(TAG, "Could not redraw", it) } }
     }
 
-    /** Signed out: no widget keeps showing (or remembers) what the carbon's silicons made. */
+    /** Signed out: no widget keeps showing (or remembers) what this account's silicons made. An empty spot is free for another account. */
     fun forget(context: Context) {
-        store(context).edit { clear() }
+        val own = Beetle.seat.slot
+        val left = ids(context).filter { id -> (store(context).getString("a$id", null) ?: "") == own }
+        gone(context, left.toIntArray())
+        if (Beetle.accounts.only) store(context).edit { clear() }
         _changes.value += 1
         tapped.clear()
-        alarm(context, null)
+        schedule(context)
     }
 
     // ---------- a button tapped: "Sent" for a moment ----------
@@ -228,9 +254,10 @@ object SiliconWidgets {
      * Sets the one alarm the home screen's widgets need next (or none): when a countdown's words
      * change, or a carousel that moves by itself moves on.
      */
-    fun schedule(context: Context, state: PhoneState) {
+    fun schedule(context: Context) {
         val now = Instant.now()
         val next = ids(context).toList().mapNotNull { id ->
+            val state = seatOf(context, id)?.phone?.state?.value ?: return@mapNotNull null
             val w = shownKey(context, id, state)?.let { k -> state.widgets.firstOrNull { it.key == k } } ?: return@mapNotNull null
             val design = Design.pick(w, sizeOf(context, id))
             if (design != null) Design.nextChange(Design.parse(design), now)
@@ -280,13 +307,14 @@ object SiliconWidgets {
 class SiliconWidgetEvents : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
-        Beetle.scope.launch {
+        val seat = Seat.of(intent)
+        (seat?.scope ?: Beetle.always).launch {
             try {
                 when (intent.action) {
                     SiliconWidgets.PINNED -> {
                         val key = intent.getStringExtra(SiliconWidgets.KEY)
                         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-                        if (key != null && id != AppWidgetManager.INVALID_APPWIDGET_ID) SiliconWidgets.placed(context, id, key)
+                        if (seat != null && key != null && id != AppWidgetManager.INVALID_APPWIDGET_ID) SiliconWidgets.placed(context, id, key)
                     }
                     SiliconWidgets.REDRAW -> {
                         SiliconWidgets.bump()
@@ -312,7 +340,8 @@ class PinActivity : ComponentActivity() {
         if (asked) return
         asked = true
         val key = intent.getStringExtra(SiliconWidgets.KEY)
-        if (key != null && !SiliconWidgets.pin(this, key)) {
+        val seat = Seat.of(intent)
+        if (key != null && seat != null && !seat.inside { SiliconWidgets.pin(this, key) }) {
             Toast.makeText(this, "Add it from your home screen’s widgets: Beetle, Silicon widget.", Toast.LENGTH_LONG).show()
         }
         finish()
@@ -336,26 +365,32 @@ class WidgetChooser : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val id = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID || !Beetle.repo.signedIn) { finish(); return }
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID || !Beetle.accounts.now.value.signedIn) { finish(); return }
         // Going on the home screen: nothing to pick. It shows the widget just asked for (a silicon's
         // offer), or what Beetle puts in an empty spot; its settings pick another later.
         if (savedInstanceState == null && intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE && !SiliconWidgets.known(this, id)) {
-            done(id, SiliconWidgets.justPinned(this, Beetle.phone.state.value.widgets))
+            // The offer may be from a silicon of another account than the one on screen.
+            val asked = Beetle.accounts.all.value.firstNotNullOfOrNull { s -> SiliconWidgets.justPinned(this, s.phone.state.value.widgets)?.let { s to it } }
+            done(asked?.first ?: Beetle.accounts.now.value, id, asked?.second)
             return
         }
         setContent {
             BeetleTheme {
-                val state by Beetle.phone.state.collectAsState()
-                LaunchedEffect(Unit) { Beetle.phone.sync() }
-                val current = SiliconWidgets.boundTo(this, id)
-                val placed = SiliconWidgets.placedKeys(this, state)
-                Sheet(onDismiss = { finish() }, title = "Which widget?") {
+                val seats by Beetle.accounts.all.collectAsState()
+                val whose = SiliconWidgets.seatOf(this, id)
+                Sheet(onDismiss = { finish() }, title = "Which widget?") { seats.sortedByDescending { it === whose }.forEach { seat ->
+                    val state by seat.phone.state.collectAsState()
+                    LaunchedEffect(seat) { seat.within { seat.phone.sync() } }
+                    val current = SiliconWidgets.boundTo(this@WidgetChooser, id).takeIf { seat === whose }
+                    val placed = seat.inside { SiliconWidgets.placedKeys(this@WidgetChooser, state) }
+                    // With several accounts, whose silicons these are.
+                    seat.label?.let { SectionLabel(it) }
                     ListRow(
                         "Any",
-                        detail = if (current == null) "Shown here · your silicons choose" else "Your silicons choose",
+                        detail = if (current == null && seat === whose) "Shown here · your silicons choose" else "Your silicons choose",
                         leading = { PhIcon(Ph.SquaresFour, size = 20.dp, tint = Ui.textMuted, modifier = Modifier.padding(horizontal = 7.dp)) },
                         divider = state.widgets.isNotEmpty(),
-                    ) { done(id, null) }
+                    ) { done(seat, id, null) }
                     state.widgets.forEach { w ->
                         val who = w.silicon?.label
                         ListRow(
@@ -363,7 +398,7 @@ class WidgetChooser : ComponentActivity() {
                             detail = listOfNotNull(who?.let { "From $it" }, if (w.key == current) "Shown here" else if (w.key in placed) "On your home screen" else null).joinToString(" · "),
                             leading = { Avatar(w.silicon ?: Who(name = w.title), size = 34.dp) },
                             divider = w != state.widgets.last(),
-                        ) { done(id, w.key) }
+                        ) { done(seat, id, w.key) }
                     }
                     if (state.widgets.isEmpty()) {
                         Text(
@@ -373,16 +408,16 @@ class WidgetChooser : ComponentActivity() {
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                }
+                } }
             }
         }
     }
 
-    private fun done(id: Int, key: String?) {
+    private fun done(seat: Seat, id: Int, key: String?) {
         SiliconWidgets.know(this, id)
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         val app = applicationContext
-        Beetle.scope.launch { SiliconWidgets.placed(app, id, key) }
+        seat.scope.launch { SiliconWidgets.placed(app, id, key) }
         finish()
     }
 

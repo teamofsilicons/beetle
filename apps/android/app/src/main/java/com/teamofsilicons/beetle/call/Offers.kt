@@ -44,7 +44,7 @@ fun OfferPrompt() {
             Spacer(Modifier.height(16.dp))
             Text("Take your call here?", style = Type.heading, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text(listOfNotNull(callWith(o), offerFrom(o)).joinToString(" · "), style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+            Text(listOfNotNull(callWith(o), offerFrom(o), Beetle.accounts.of(o.account)?.label).joinToString(" · "), style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             if (now?.over == false) {
                 Spacer(Modifier.height(6.dp))
                 Text("This ends your call with ${now?.title?.ifBlank { null } ?: "someone else"}.", style = Type.small, textAlign = TextAlign.Center)

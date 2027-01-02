@@ -16,6 +16,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.History
@@ -23,6 +24,10 @@ import com.teamofsilicons.beetle.data.Rail
 import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Repo
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.data.bool
+import com.teamofsilicons.beetle.data.decode
+import com.teamofsilicons.beetle.data.obj
+import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.When
 import kotlinx.coroutines.CancellationException
@@ -33,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.JsonObject
 
 /** One line of a chat's notification. [place] is only a stand-in ("New message"), until its words can be read. */
 data class Line(val from: Who?, val text: String, val at: Long, val place: Boolean = false)
@@ -172,7 +178,7 @@ object Arrivals {
     /** When Beetle last could not be reached: one more push right after doesn't wait as long, or the next would come too late. */
     @Volatile private var missedAt = 0L
     /** Chats that were read and had nothing from that moment on, and since when. */
-    private val empty = ConcurrentHashMap<String, Long>()
+    private val empty by own { ConcurrentHashMap<String, Long>() }
 
     /**
      * Tells of a push, with what it [said], or of what this phone saw come itself; [hush]: without a sound. When
@@ -201,6 +207,14 @@ object Arrivals {
             Arrival.Quiet -> true
             Arrival.Unknown -> false
         }
+    }
+
+    /** A message in an account that is not on screen, as the stream says it. Where Beetle pushes, that tells of it. */
+    suspend fun beside(ev: JsonObject) {
+        if (Beetle.phone.pushes || ev.bool("seen") || ev.obj("chat")?.bool("muted") == true || Beetle.accounts.muted(Beetle.seat)) return
+        val key = ev.str("key") ?: return
+        val e = ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() } ?: return
+        if (!e.mine && e.bubbly && !e.changed) arrived(key, timeOf(e.at), hushed())
     }
 
     /** Whether what this phone found by itself, with no push to say so, comes without a sound now. */
@@ -296,12 +310,15 @@ object Arrivals {
 class ArrivedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         delay(300)
-        return if (Arrivals.patiently(50_000, SystemClock::elapsedRealtime, most = 8_000) { Arrivals.mend() }) Result.success() else Result.retry()
+        val all = coroutineScope {
+            Beetle.accounts.all.value.filter { it.signedIn }.map { seat -> async(seat.bound) { Arrivals.patiently(50_000, SystemClock::elapsedRealtime, most = 8_000) { Arrivals.mend() } } }.awaitAll()
+        }
+        return if (all.all { it }) Result.success() else Result.retry()
     }
 
     /** Before Android 12 such a job runs as a foreground service, which has to say something. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val n = NotificationCompat.Builder(applicationContext, Notifier.WORKING).setSmallIcon(R.drawable.ic_stat_beetle)
+        val n = NotificationCompat.Builder(applicationContext, Beetle.notifier.channel(Notifier.WORKING)).setSmallIcon(R.drawable.ic_stat_beetle)
             .setContentTitle("Getting a message").setOngoing(true).setSilent(true).build()
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE) else ForegroundInfo(ID, n)
     }

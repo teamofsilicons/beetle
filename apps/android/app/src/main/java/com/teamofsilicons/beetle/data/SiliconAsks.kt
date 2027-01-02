@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.open.OpenLinks
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,8 +74,8 @@ data class SiliconAskWhole(val parts: List<Part> = emptyList(), val note: String
 }
 
 object SiliconAsks {
-    private val _now = MutableStateFlow(SiliconAsked())
-    val now: StateFlow<SiliconAsked> = _now
+    private val _now by own { MutableStateFlow(SiliconAsked()) }
+    val now: StateFlow<SiliconAsked> get() = _now
 
     fun load() {
         Beetle.scope.launch {

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.notify.Notifier
@@ -17,7 +19,11 @@ import java.util.concurrent.ConcurrentHashMap
  * bar, the steps in the shade) until the answer comes, and shows the answer as a notification.
  */
 object Working {
-    data class Wait(val key: String, val title: String, val who: Who, val since: Long)
+    /** [seat]: the account that waits for it. */
+    data class Wait(val seat: Seat, val key: String, val title: String, val who: Who, val since: Long) { val id: String get() = idOf(seat, key) }
+
+    /** What a wait goes by here: several accounts can wait for silicons of one name. */
+    private fun idOf(seat: Seat, key: String) = if (seat.slot.isEmpty()) key else "${seat.slot}|$key"
 
     private const val PATIENCE = 15 * 60_000L          // after this, the background look tells of the answer instead
     private val waits = ConcurrentHashMap<String, Wait>()
@@ -32,12 +38,13 @@ object Working {
     fun expect(key: String, title: String, who: Who) {
         if (!key.startsWith("s:")) return
         // A muted silicon works unseen: no Live Update follows it from the shade.
-        if (com.teamofsilicons.beetle.Beetle.repo.item(key)?.muted == true) return
-        waits[key] = Wait(key, title, who, System.currentTimeMillis())
+        val seat = Beetle.seat
+        if (seat.repo.item(key)?.muted == true) return
+        waits[idOf(seat, key)] = Wait(seat, key, title, who, System.currentTimeMillis())
     }
 
     /** The answer came (or the work stopped). */
-    fun answered(key: String) { waits.remove(key) }
+    fun answered(key: String) { waits.remove(idOf(Beetle.seat, key)) }
 
     fun pending(): List<Wait> {
         val now = System.currentTimeMillis()
@@ -45,7 +52,7 @@ object Working {
         return waits.values.sortedBy { it.since }
     }
 
-    fun waitOf(key: String): Wait? = waits[key]
+    fun waitOf(key: String): Wait? = waits[idOf(Beetle.seat, key)]
 
     /** Beetle left the screen: if a silicon is still on the carbon's message, follow it from the shade. */
     fun onBackground(context: Context) {
@@ -64,6 +71,11 @@ object Working {
         runCatching { context.stopService(Intent(context, WorkingService::class.java)) }
     }
 
-    /** The sign-in is gone: nothing of its silicons is followed any more. */
-    fun forget(context: Context) { waits.clear(); onForeground(context) }
+    /** The account's sign-in is gone: nothing of its silicons is followed any more. Those of the others still are. */
+    fun forget(context: Context) {
+        val seat = Beetle.seat
+        if (!waits.values.removeAll { it.seat === seat }) return
+        onForeground(context)
+        if (!Beetle.foreground) onBackground(context)
+    }
 }

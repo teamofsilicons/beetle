@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.teamofsilicons.beetle.data.Accounts
+import com.teamofsilicons.beetle.accounts.AccountActs
+import com.teamofsilicons.beetle.accounts.AccountSheets
+import com.teamofsilicons.beetle.accounts.rememberAccountSheets
+import com.teamofsilicons.beetle.accounts.rememberAccounts
 import com.teamofsilicons.beetle.feel.Feel
 import android.app.Activity
 import android.content.Context
@@ -126,31 +129,51 @@ import java.security.SecureRandom
 object SignInFlow {
     private fun prefs(c: Context) = c.getSharedPreferences("beetle-signin", Context.MODE_PRIVATE)
 
-    /** Also signs in once more, for an app the sign-in before did not have: what is written stays (Repo.redeem). */
-    fun start(activity: Context) {
+    /**
+     * Signs in, beside the accounts that are here already: Silicon Accounts asks which one. [want] is the one that should come
+     * back. Also signs in once more, for an app the sign-in before did not have: what is written stays (data/Accounts.kt).
+     */
+    fun start(activity: Context, want: String? = null) {
+        val here = Beetle.accounts
+        if (here.full && here.of(want) == null) { Told.say(FULL); return }
         val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val challenge = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        prefs(activity).edit(commit = true) { putString("verifier", verifier) }
+        prefs(activity).edit(commit = true) { putString("verifier", verifier); putString("want", want) }
         // Beetle sends the browser back to this app (its package is the link's scheme) with a one-time code.
-        val url = Uri.parse("${Beetle.api.base}/auth/app?challenge=$challenge&app=${Uri.encode(activity.packageName)}")
+        val more = (if (here.all.value.isEmpty()) "" else "&add=1") + if (want.isNullOrBlank()) "" else "&want=${Uri.encode(want)}"
+        val url = Uri.parse("${Beetle.api.base}/auth/app?challenge=$challenge&app=${Uri.encode(activity.packageName)}$more")
         val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
         if (activity !is Activity) tab.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { tab.launchUrl(activity, url) }
             .onFailure { runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 
+    /** Once more, for the account on screen: it has to ask for something its sign-in didn't have. */
+    fun again(activity: Context) = start(activity, Beetle.seat.id.ifBlank { null })
+
+    /** Back from Silicon Accounts: the account that came is on screen from here on. The answer is what went wrong, or null. */
     suspend fun finish(context: Context, code: String): String? {
         val verifier = prefs(context).getString("verifier", null) ?: return "That sign-in was started somewhere else. Try again."
+        val want = prefs(context).getString("want", null)
         return try {
-            if (Beetle.repo.redeem(code, verifier)) null else "Beetle didn’t sign you in. Try again."
+            val seat = Beetle.accounts.redeem(code, verifier) ?: return "Beetle didn’t sign you in. Try again."
+            Beetle.front.show(seat)
+            // Silicon Accounts can't be told which one: they may have picked another. It is here now, and that is said.
+            if (want != null && Beetle.accounts.of(want) !== seat) Told.say("You signed in as ${bare(seat.id)}, not ${bare(want)}.", "Try again") { start(context.applicationContext, want) }
+            null
         } catch (e: ApiError) {
             e.saying
         } finally {
-            prefs(context).edit(commit = true) { remove("verifier") }
+            prefs(context).edit(commit = true) { remove("verifier"); remove("want") }
         }
     }
+
+    const val FULL = "Ten accounts fit on one device. Sign out of one first."
 }
+
+/** An id as it is said: without what kind it is. */
+fun bare(id: String?): String = id.orEmpty().removePrefix("c:").removePrefix("si:")
 
 @Composable
 private fun UpdateBanner() {
@@ -217,7 +240,7 @@ private fun AwayCallBar() {
     ) {
         val here = isHere(c, Beetle.prefs.callClient)
         PhIcon(PhFill.Phone, size = 16.dp, tint = Ui.green.fill, fill = true)
-        Text(onCallWords(c, here), style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(listOfNotNull(onCallWords(c, here), Beetle.accounts.of(c.account)?.takeIf { it !== Beetle.seat }?.label).joinToString(" · "), style = Type.label, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Button(if (here) "Go back" else "Move here", { Calls.move(context, c) }, look = Look.Secondary)
     }
 }
@@ -279,7 +302,14 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     BackHandler(searching || reordering) { closeSearch(); reordering = false }
     fun move(key: String, target: String) { repo.pin(key, true, target) }
     val foot = me?.member == true && !searching && !reordering
-    val out = rememberSigningOut()
+    val rows = rememberAccounts()
+    val sheets = rememberAccountSheets()
+    val apart = rows.size > 1 || me?.org != null
+    val acts = AccountActs(
+        open = sheets::open, about = { nav.settings(SettingsPart.Account) }, add = { nav.go(Screen.AddAccount) }, settings = { nav.go(Screen.Settings) },
+        signOut = sheets.out::ask, signOutAll = sheets.out::askAll.takeIf { rows.count { it.state == "ok" } > 1 },
+        mute = sheets::mute.takeIf { apart && rows.firstOrNull()?.muted == false }, unmute = sheets::unmute.takeIf { apart && rows.firstOrNull()?.muted == true },
+    )
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
         Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp)) {
@@ -292,9 +322,8 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                 Text("Reorder pins", style = Type.title, modifier = Modifier.weight(1f))
                 Button("Done", { reordering = false }, look = Look.Ghost)
             } else ChatsTop(
-                Accounts.here(me), Accounts.now(me), hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { searching = true },
+                rows, me?.org?.title, acts, hidden = { hidden = true }.takeIf { rail.hidden.isNotEmpty() }, search = { searching = true },
                 settings = { nav.go(Screen.Settings) }, new = { creating = true }.takeIf { rail.dm || me?.member == true },
-                choose = { Accounts.choose(it, me) }, signOut = out::ask,
             )
         }
         Box(Modifier.padding(horizontal = 14.dp)) { UpdateBanner() }
@@ -381,7 +410,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
         // What is left of their AI accounts; not over the keyboard. A guest has no Home here.
         if (foot) UsageFoot(home) { Feel.tap(); nav.settings(SettingsPart.Home) }
     }
-    SignOutSheet(out)
+    AccountSheets(sheets)
     if (requests) Sheet({ requests = false }, title = "Requests", own = true) {
         LazyColumn {
             items(asks.waiting, key = { it.id }) { a -> SiliconAskRow(a) { requests = false; nav.go(Screen.SiliconAsk(a.id)) } }

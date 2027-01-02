@@ -37,6 +37,8 @@ sealed interface Screen {
     data class Logs(val handle: String) : Screen
     /** What another app shared, waiting for the chat it goes to. */
     data object ShareTo : Screen
+    /** Another account on this phone. */
+    data object AddAccount : Screen
 }
 
 /** A plain back stack: the list at the bottom, each page on top of the one it was opened from. */
@@ -79,6 +81,9 @@ class Nav(start: Screen = Screen.Chats) {
 
     /** Leaves [s], with whatever was opened from it. */
     fun leave(s: Screen) { val at = stack.indexOf(s); if (at > 0) while (stack.size > at) pop() }
+
+    /** Takes [s] away without a word to who listens: it goes on somewhere else. */
+    fun drop(s: Screen) { if (stack.size > 1) stack.remove(s) }
 
     fun back(): Boolean {
         if (stack.size <= 1) return false

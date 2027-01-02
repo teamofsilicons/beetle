@@ -33,16 +33,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
-import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.AccountActs
+import com.teamofsilicons.beetle.accounts.Fresh
 import com.teamofsilicons.beetle.data.AccountHere
 import com.teamofsilicons.beetle.data.HomeAccount
 import com.teamofsilicons.beetle.data.HomeView
 import com.teamofsilicons.beetle.data.Meter
 import com.teamofsilicons.beetle.data.Provider
 import com.teamofsilicons.beetle.data.Who
-import com.teamofsilicons.beetle.net.Api
-import com.teamofsilicons.beetle.notify.Here
-import com.teamofsilicons.beetle.data.SessionStore
+import com.teamofsilicons.beetle.org.orgWho
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -75,10 +74,7 @@ class FloatingWindowsTest {
             val app = RuntimeEnvironment.getApplication()
             shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app.packageName, ComponentActivity::class.java.name))
             // Where pictures would come from (a company's mark, a face), and who hears of a touch: nothing answers.
-            val api = Api(SessionStore(app))
-            fun put(name: String, v: Any) = Beetle::class.java.getDeclaredField(name).apply { isAccessible = true }.set(null, v)
-            put("api", api)
-            put("here", Here(app, api, Beetle.scope))
+            Fresh.start(app)
         }
     }
     @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
@@ -189,17 +185,18 @@ class FloatingWindowsTest {
 
     // ---------- over and under the chats ----------
 
-    private val me = AccountHere(Who("c:dev", "Dev Carbon", kind = "carbon", uuid = "1"), "c:dev")
+    private val dev = Who("c:dev", "Dev Carbon", kind = "carbon", uuid = "1")
+    private val me = AccountHere(dev, "Dev Carbon", "c:dev")
     private val home = HomeView(providers = listOf(
         Provider("claude", name = "Claude", accounts = listOf(HomeAccount("1", name = "Claude Max", connected = true, meters = listOf(Meter(label = "5 hour limit", used = 0.22, windowSecs = 18000.0), Meter(label = "Weekly limit", used = 0.41, windowSecs = 604800.0))))),
         Provider("codex", name = "ChatGPT", accounts = listOf(HomeAccount("2", name = "ChatGPT Plus", connected = true, meters = listOf(Meter(label = "5 hour limit", used = 0.8, windowSecs = 18000.0))))),
     ))
 
-    private fun chats() {
+    private fun chats(accounts: List<AccountHere> = listOf(me)) {
         val pressed = mutableListOf<String>()
         show {
             Column(Modifier.fillMaxSize().background(Ui.background)) {
-                ChatsTop(listOf(me), me.id, hidden = {}, search = {}, settings = { pressed += "settings" }, new = { pressed += "new" }, choose = {}, signOut = { pressed += "out" })
+                ChatsTop(accounts, null, AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = { pressed += "menu" }, signOut = { pressed += "out" }), hidden = {}, search = {}, settings = { pressed += "settings" }, new = { pressed += "new" })
                 Box(Modifier.weight(1f))
                 UsageFoot(home) { pressed += "home" }
             }
@@ -228,4 +225,29 @@ class FloatingWindowsTest {
     @Test @Config(qualifiers = SIDE) fun `the chats' bars on a phone on its side`() = chats()
     @Test fun `the chats' bars on a phone`() = chats()
     @Test @Config(qualifiers = PHONE, fontScale = 2f) fun `the chats' bars with the largest words`() = chats()
+
+    /** As many accounts as fit on a phone: the last thing in the menu is still reached. */
+    private fun several() {
+        val pressed = mutableListOf<String>()
+        val acme = orgWho("acme", "Acme", null)
+        val all = listOf(AccountHere(dev.copy(id = "c:dev.acme"), "Dev Carbon", "c:dev.acme\nAcme · Owner", org = acme), AccountHere(dev, "Individual", "c:dev", unread = 3)) +
+            (1..6).map { AccountHere(dev.copy(id = "c:dev.$it", uuid = "$it"), "Organization $it", "c:dev.$it", org = orgWho("o$it", "Organization $it", null), muted = it == 1) } +
+            AccountHere(dev.copy(id = "c:dev.old", uuid = "9"), "Initech", "Sign in again", state = "ended")
+        show {
+            Column(Modifier.fillMaxSize().background(Ui.background)) {
+                ChatsTop(all, "Acme", AccountActs(open = { pressed += it.title }, about = {}, add = { pressed += "add" }, settings = {}, signOut = {}, signOutAll = { pressed += "all" }, mute = {}), hidden = null, search = {}, settings = {}, new = {})
+            }
+        }
+        compose.onNodeWithContentDescription("Dev Carbon. Acme. 3 unread in your other accounts. Accounts, settings, sign out").performClick()
+        compose.waitForIdle()
+        picture("accounts")
+        compose.onNodeWithText("Dev Carbon").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Sign out of all").performScrollTo().whole("sign out of all")
+        compose.onNodeWithContentDescription("Individual, c:dev, 3 unread").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(popups().isEmpty())
+        assertEquals(listOf("Individual"), pressed)
+    }
+    @Test @Config(qualifiers = TINY) fun `several accounts in half a small phone`() = several()
+    @Test fun `several accounts on a phone`() = several()
 }

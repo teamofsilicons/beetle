@@ -29,6 +29,8 @@ import com.google.android.gms.location.ActivityTransitionRequest
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.data.BeetleJson
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -64,8 +66,8 @@ data class StepsKept(val day: String = "", val base: Long = 0, val last: Long = 
  * What this phone tells of itself (`signals`): only what Android gives any app without asking, and,
  * once the carbon allowed `sensors` or `apps`, those. What can't be told is left out.
  */
-class Signals(private val app: Application) {
-    private val kept get() = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE)
+class Signals(private val app: Application, private val seat: Seat) {
+    private val kept get() = seat.shared("beetle-phone")
 
     // ---------- the battery ----------
 
@@ -199,7 +201,7 @@ class Signals(private val app: Application) {
     fun motion(): String? = if (movement) kept.getString("motion", null) else null
 
     private fun motionIntent(): PendingIntent = PendingIntent.getBroadcast(
-        app, 4, Intent(app, MotionReceiver::class.java).setAction(MotionReceiver.ACTION),
+        app, 4, Intent(app, MotionReceiver::class.java).setAction(MotionReceiver.ACTION).forSeat(seat),
         PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
     )
 
@@ -251,8 +253,9 @@ class Signals(private val app: Application) {
 class MotionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val last = ActivityTransitionResult.extractResult(intent)?.transitionEvents?.lastOrNull() ?: return
-        Beetle.phone.signals.moved(last.activityType)
-        later { Beetle.phone.weigh() }
+        val seat = Seat.of(intent) ?: return
+        seat.phone.signals.moved(last.activityType)
+        later(seat) { Beetle.phone.weigh() }
     }
 
     companion object { const val ACTION = "com.teamofsilicons.beetle.phone.MOTION" }

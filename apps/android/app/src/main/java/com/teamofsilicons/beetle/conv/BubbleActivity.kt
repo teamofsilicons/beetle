@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.notify.FrontWindow
 import com.teamofsilicons.beetle.ui.BeetleTheme
 import com.teamofsilicons.beetle.ui.Dots
@@ -34,12 +36,16 @@ import com.teamofsilicons.beetle.ui.chat.ChatScreen
  * its own small window; "open in Beetle" takes it to the full app.
  */
 class BubbleActivity : FrontWindow() {
+    /** The account of its chat is the one on screen while they use it. */
+    private val seat: Seat? by lazy { Seat.of(intent) }
+    override val whose: Seat? get() = seat?.takeIf { it.signedIn }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(0, 0), navigationBarStyle = SystemBarStyle.light(0, 0))
         super.onCreate(savedInstanceState)
         val key = intent.getStringExtra(KEY)
         if (key == null) { finish(); return }
-        setContent { BeetleTheme { Floating(key) } }
+        setContent { BeetleTheme { Floating(key, seat) } }
     }
 
     override fun onUserInteraction() {
@@ -53,20 +59,22 @@ class BubbleActivity : FrontWindow() {
         fun intent(context: Context, key: String): Intent = Intent(context, BubbleActivity::class.java)
             .setAction("com.teamofsilicons.beetle.BUBBLE.$key")
             .putExtra(KEY, key)
+            .forSeat()
     }
 }
 
 @Composable
-private fun Floating(key: String) {
-    val signIn by Beetle.store.signIn.collectAsState()
-    val me by Beetle.repo.me.collectAsState()
+private fun Floating(key: String, seat: Seat?) {
+    val now by Beetle.accounts.now.collectAsState()
+    val signIn by (seat ?: now).store.signIn.collectAsState()
+    val me by now.repo.me.collectAsState()
     // A bubble can be the first thing of Beetle's to run since the phone started.
     LaunchedEffect(signIn) { if (signIn != null && Beetle.repo.me.value == null && Beetle.repo.load()) Beetle.repo.startFeed() }
     when {
         signIn == null -> Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
             Empty(Ph.SignOut, "Signed out", "Open Beetle to sign in again.")
         }
-        me == null -> Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) { Dots() }
+        me == null || (seat != null && seat !== now) -> Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) { Dots() }
         else -> {
             val nav = remember(key) { Nav(Screen.Chat(key)) }
             BackHandler(enabled = nav.stack.size > 1) { nav.back() }

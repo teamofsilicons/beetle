@@ -12,6 +12,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.Outbox
@@ -33,18 +35,19 @@ class ReplyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY)?.toString()?.trim().orEmpty()
         val key = intent.getStringExtra("key") ?: return
-        val owner = Beetle.store.current ?: return
-        if (text.isEmpty() || intent.getStringExtra("account")?.let { it != owner.accountId } == true) return
+        val seat = Seat.of(intent) ?: return
+        val owner = seat.store.current ?: return
+        if (text.isEmpty()) return
         val title = intent.getStringExtra("title").orEmpty()
         val group = intent.getBooleanExtra("group", false)
         val done = goAsync()
-        Beetle.scope.launch {
+        seat.scope.launch {
             try {
                 val o = Outgoing(nonce = ChatModel.nonce(), text = text, at = Instant.now().toString())
                 val saved = Outbox.add(key, listOf(o))
                 // The receiver has a short lifetime. The normal outbox owns any longer retry.
                 if (saved) withTimeoutOrNull(6000) { Outbox.start(key, o.nonce).join() }
-                if (owner != Beetle.store.current) return@launch
+                if (owner != seat.store.current) return@launch
                 val pending = Beetle.drafts.outbox(key).firstOrNull { it.nonce == o.nonce }
                 val state = when {
                     !saved || pending?.failed == true -> Notifier.Sent.Failed
@@ -61,8 +64,7 @@ class ReplyReceiver : BroadcastReceiver() {
 
         fun intent(context: Context, key: String, title: String, group: Boolean): Intent =
             Intent(context, ReplyReceiver::class.java).setAction("com.teamofsilicons.beetle.REPLY.$key")
-                .putExtra("key", key).putExtra("title", title).putExtra("group", group)
-                .putExtra("account", Beetle.store.current?.accountId)
+                .putExtra("key", key).putExtra("title", title).putExtra("group", group).forSeat()
 
         fun pathOf(key: String): String =
             if (key.startsWith("s:")) "/api/silicons/${Api.enc(key.removePrefix("s:"))}" else "/api/chats/${Api.enc(key.removePrefix("c:"))}"
@@ -73,10 +75,11 @@ class ReplyReceiver : BroadcastReceiver() {
 class ReadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra("key") ?: return
-        Beetle.notifier.clearChat(key)
-        Beetle.repo.readHere(key)
+        val seat = Seat.of(intent)?.takeIf { it.signedIn } ?: return
+        seat.notifier.clearChat(key)
+        seat.repo.readHere(key)
         val done = goAsync()
-        Beetle.scope.launch {
+        seat.scope.launch {
             // Reading a chat's history (not just peeking at it) is what marks it read (server/chats.js).
             runCatching { Beetle.api.get("${ReplyReceiver.pathOf(key)}/chat") }
             done.finish()
@@ -95,11 +98,13 @@ class ReadReceiver : BroadcastReceiver() {
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!Beetle.repo.signedIn || Beetle.foreground) return Result.success()
-        Arrivals.again()
-        if (Outbox.waiting() || Changes.all.value.any { it.waiting }) Outbox.later(applicationContext)
-        runCatching { Beetle.phone.sync() }
-        if (!Beetle.phone.pushes) runCatching { unread() }
+        if (Beetle.foreground) return Result.success()
+        for (seat in Beetle.accounts.all.value) if (seat.signedIn) seat.within {
+            Arrivals.again()
+            if (Outbox.waiting() || Changes.all.value.any { it.waiting }) Outbox.later(applicationContext)
+            runCatching { Beetle.phone.sync() }
+            if (!Beetle.phone.pushes) runCatching { unread() }
+        }
         return Result.success()
     }
 

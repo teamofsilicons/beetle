@@ -28,7 +28,7 @@ object FileShut {
     private fun heard(url: String, why: FileRefusal?) {
         val k = key(url)
         if (why == null && !known(k)) return
-        Beetle.scope.launch(Dispatchers.Main) { if (why != null) said[k] = Said(why, System.currentTimeMillis()) else said.remove(k) }
+        Beetle.always.launch(Dispatchers.Main) { if (why != null) said[k] = Said(why, System.currentTimeMillis()) else said.remove(k) }
     }
     private fun known(k: String) = said.containsKey(k)
 

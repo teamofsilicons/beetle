@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.notify.Notifier
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -32,8 +33,8 @@ class VoiceService : LifecycleService() {
             NotificationChannel(CHANNEL, "Voice notes", NotificationManager.IMPORTANCE_LOW)
         )
         lifecycleScope.launch {
-            Beetle.calls.now.combine(Beetle.store.signIn) { call, owner ->
-                active?.takeIf { call?.over == false || it.owner != owner }
+            Beetle.calls.now.combine(Beetle.accounts.all) { call, seats ->
+                active?.takeIf { call?.over == false || seats.none { s -> s.store.current == it.owner } }
             }.collect { if (it != null && active === it) it.stop() }
         }
     }
@@ -63,7 +64,7 @@ class VoiceService : LifecycleService() {
     }
 
     private fun notification(note: Session): android.app.Notification {
-        val open = PendingIntent.getActivity(this, 0, MainActivity.chatIntent(this, null), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, MainActivity.chatIntent(this, null).forSeat(Beetle.accounts.of(note.owner?.accountId) ?: Beetle.accounts.now.value), PendingIntent.FLAG_IMMUTABLE)
         val intent = Intent(this, VoiceService::class.java).setAction(STOP).putExtra("id", note.id)
         val stop = PendingIntent.getService(this, note.id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)

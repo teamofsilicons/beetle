@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.ownState
 import com.teamofsilicons.beetle.data.GroupJoin
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.decode
@@ -33,7 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 
 /** A group's link that was pressed (open/Opener.kt): the group comes up over whatever page is open. */
-object Joining { var token by mutableStateOf<String?>(null) }
+object Joining { var token by ownState<String?> { null } }
 
 /** What a group's link opens: the group, who gave the link, and joining it or asking to (web/group.js joinPage). */
 @Composable

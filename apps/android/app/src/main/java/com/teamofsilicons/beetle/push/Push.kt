@@ -9,6 +9,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.Ringing
@@ -58,11 +59,11 @@ object Push {
         }.onFailure { Log.w(TAG, "No push token", it) }
     }
 
-    /** A push token for this install: Beetle hears of it when it is new. */
+    /** A push token for this install, one for all its accounts: Beetle hears of it, for each of them, when it is new. */
     fun took(token: String?) {
         if (token.isNullOrBlank() || token == Beetle.prefs.pushToken) return
         Beetle.prefs.pushToken = token
-        Beetle.phone.checkIn(force = true)
+        Beetle.accounts.each { it.phone.checkIn(force = true) }
     }
 
     const val TAG = "BeetlePush"
@@ -84,14 +85,12 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
-        if (!Beetle.repo.signedIn) return
-        // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
-        val forWhom = d["for"]
-        if (forWhom != null && forWhom != Beetle.store.signIn.value?.accountId) return
+        // Each push names the account it is for: one for an account that is not here any more is dropped.
+        val seat: Seat = (if (d["for"] == null) Beetle.accounts.now.value else Beetle.accounts.of(d["for"]))?.takeIf { it.signedIn } ?: return
         // They are using another device: this phone shows it, without a sound (server/attention.js).
         val hush = d["quiet"] == "true"
         // Runs on Firebase's own thread, with up to twenty seconds to do its work: the next push waits for it.
-        runBlocking {
+        runBlocking(seat.bound) {
             withTimeoutOrNull(if (d["type"] == "message") 14_000 else 9_000) {
                 when (d["type"]) {
                     "message" -> {

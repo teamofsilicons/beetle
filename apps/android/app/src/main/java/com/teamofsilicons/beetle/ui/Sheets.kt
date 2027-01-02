@@ -141,7 +141,7 @@ fun NotifyAskSheet(onYes: () -> Unit, onNo: () -> Unit) =
 
 /** Beetle's own question before Android's: what it is for, then yes or not now. */
 @Composable
-fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, fill: Boolean = false) {
+fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, fill: Boolean = false, no: String = "Not now", busy: Boolean = false) {
     Sheet(onNo) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(56.dp).clip(Shapes.overlay).background(Ui.accentSubtle), contentAlignment = Alignment.Center) {
@@ -152,9 +152,9 @@ fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -
             Spacer(Modifier.height(6.dp))
             Text(text, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
-            Button(yes, onYes, Modifier.fillMaxWidth(), look = Look.Accent, big = true)
+            Button(yes, onYes, Modifier.fillMaxWidth(), look = Look.Accent, big = true, busy = busy)
             Spacer(Modifier.height(6.dp))
-            Button("Not now", onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
+            Button(no, onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
         }
     }
 }

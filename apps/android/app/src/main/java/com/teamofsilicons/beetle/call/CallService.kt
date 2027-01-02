@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.notify.Notifier
 
@@ -42,7 +43,7 @@ class CallService : Service() {
 
     /** In front, with the call's notification, saying what the call uses. */
     private fun show(ui: CallUi?): Boolean {
-        val notification = Beetle.notifier.ongoingCall(ui ?: CallUi(key = null, title = "Beetle", who = Who(), group = false, phase = Phase.Over, words = "Call ended"))
+        val notification = Beetle.calls.seat.notifier.ongoingCall(ui ?: CallUi(key = null, title = "Beetle", who = Who(), group = false, phase = Phase.Over, words = "Call ended"))
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val film = Beetle.calls.camera.filming && CallCamera.granted(this)
         val cast = Beetle.calls.camera.casting
@@ -95,7 +96,7 @@ class CallService : Service() {
             val ui = Beetle.calls.now.value ?: return
             if (!Notifier.allowed(context)) return
             @Suppress("MissingPermission")
-            runCatching { NotificationManagerCompat.from(context).notify(Notifier.CALL_ID, Beetle.notifier.ongoingCall(ui)) }
+            runCatching { NotificationManagerCompat.from(context).notify(Notifier.CALL_ID, Beetle.calls.seat.notifier.ongoingCall(ui)) }
         }
 
         fun stop(context: Context) {
@@ -118,6 +119,12 @@ class CallService : Service() {
 class CallActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Beetle.init(context.applicationContext as android.app.Application)
+        // For a call that was asked about, or rang, in one of the accounts here.
+        val seat = Seat.of(intent) ?: return
+        seat.inside { act(intent) }
+    }
+
+    private fun act(intent: Intent) {
         when (intent.action) {
             HANG_UP -> Beetle.calls.end()
             MUTE -> Beetle.calls.now.value?.let { Beetle.calls.setMuted(!it.muted) }

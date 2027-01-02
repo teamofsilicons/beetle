@@ -2,7 +2,9 @@ package com.teamofsilicons.beetle.data
 
 
 import android.util.Log
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.conv.Sharing
+import com.teamofsilicons.beetle.conv.Shortcuts
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
@@ -38,6 +40,7 @@ class Repo(
     private val drafts: Drafts,
     private val scope: CoroutineScope,
     private val kept: Kept,
+    private val seat: Seat,
 ) {
     // What Beetle last said, from the phone (data/Kept.kt): the app opens on it at once, and reads the news behind it.
     private val _me = MutableStateFlow<Me?>(if (store.current != null) kept.read("me", Me.serializer())?.takeIf { it.account != null } else null)
@@ -108,17 +111,26 @@ class Repo(
 
     private fun Rail.asState() = RailState(items = items.inChatOrder(), hidden = hidden, loaded = true, dm = dm)
 
+    /** Who this is, where, and what they may do. Null when Beetle didn't say. */
+    suspend fun readMe(): Me? {
+        val me = try { api.get("/api/me", Me.serializer()) } catch (e: ApiError) { list { it.copy(error = e.saying) }; return null }
+        val account = me.account ?: return null
+        com.teamofsilicons.beetle.Beetle.accounts.known(seat, account.id)
+        val was = _me.value
+        _me.value = me
+        if (was?.org?.name != me.org?.name) com.teamofsilicons.beetle.Beetle.accounts.named()
+        kept.write("me", Me.serializer(), me)
+        return me
+    }
+
     /** Reads everything the app opens on: who this is, their chats, Home and silicons. */
     suspend fun load(): Boolean {
-        val me = try { api.get("/api/me", Me.serializer()) } catch (e: ApiError) { list { it.copy(error = e.saying) }; return false }
-        if (me.account == null) return false
-        _me.value = me
-        kept.write("me", Me.serializer(), me)
+        val me = readMe() ?: return false
         scope.launch { loadRail() }
         scope.launch { loadSilicons() }
         scope.launch { com.teamofsilicons.beetle.open.Apps.read() }
         scope.launch { runCatching { _features.value = api.get("/api/chat/features", Features.serializer()).also { kept.write("features", Features.serializer(), it) } } }
-        if (me.member) scope.launch { loadHome() }
+        if (me.member || me.can?.home == true) scope.launch { loadHome() }
         return true
     }
 
@@ -215,14 +227,28 @@ class Repo(
         opened = 0
         feed = scope.launch {
             // `says`: no chat on screen counts as seen until this phone has said who is there (notify/Here.kt).
-            api.stream("/api/feed?tab=$tab&says=1").collect { ev -> onFeed(ev) }
+            // `beside`: what comes for the other accounts on this phone comes with it. There is one stream, however many they are.
+            api.stream("/api/feed?tab=$tab&says=1&beside=1", beside = true).collect { ev -> take(ev) }
         }
     }
 
     fun stopFeed() {
+        if (feed == null) return
         feed?.cancel()
         feed = null
         com.teamofsilicons.beetle.Beetle.here.closed()
+    }
+
+    /** The accounts beside this one changed: the stream says from now on what comes for those there are. */
+    fun feedAnew() { if (feed?.isActive == true) { stopFeed(); startFeed() } }
+
+    private suspend fun take(ev: JsonObject) {
+        val whose = ev.str("for")
+        when {
+            ev.type == "account.gone" -> com.teamofsilicons.beetle.Beetle.accounts.of(whose)?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.ended(s, ev.str("why") ?: "ended") }
+            whose == null || com.teamofsilicons.beetle.Beetle.accounts.of(whose) === seat -> { onFeed(ev); com.teamofsilicons.beetle.Beetle.accounts.heard(seat, ev) }
+            else -> com.teamofsilicons.beetle.Beetle.accounts.of(whose)?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.beside(s, ev) }
+        }
     }
 
     /** How often the feed opened since the app last came on screen: from the second time on it was away in between. */
@@ -246,6 +272,9 @@ class Repo(
                 if (opened > 1) caughtUp(before)
             }
             // Which of their devices sounds now: this one, or one they are using instead.
+            // What they may do, or the organization, is another: pages show and hide by it.
+            "me" -> scope.launch { load() }
+            "accounts", "notify" -> com.teamofsilicons.beetle.Beetle.accounts.read()
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }
@@ -381,40 +410,20 @@ class Repo(
         focusing.withLock { runCatching { api.post("/api/feed/$tab/focus", json("cid" to onScreen.takeIf { com.teamofsilicons.beetle.Beetle.here.looking })) } }
     }
 
-    // ---------- signing in and out ----------
-
-    /** Takes the one-time code Beetle handed back after Silicon Accounts, with this phone's secret half. */
-    suspend fun redeem(code: String, verifier: String): Boolean {
-        val r = api.post("/api/auth/app/redeem", json("code" to code, "verifier" to verifier)).jsonObject
-        val sid = r.str("sid") ?: return false
-        val next = SignIn(base = api.base, sid = sid, accountId = r.obj("account")?.str("id").orEmpty())
-        // Signed in once more, for an app the sign-in before did not have: what is written and waiting
-        // stays. Someone else starts with a clean phone.
-        store.current?.let { was -> if (was.accountId == next.accountId) stopFeed() else { drafts.clearAll(); forget() } }
-        store.save(next)
-        return load()
-    }
-
-    suspend fun signOut() {
-        runCatching { api.delete("/api/phone/devices/${prefs.deviceId}") }
-        runCatching { api.post("/api/auth/logout") }
-        drafts.clearAll()
-        forget()
-    }
-
-    /** Forgets everything of the sign-in on this phone (it ended, or the carbon signed out). */
+    /** Forgets everything of this account on this phone: it ended, or the carbon signed out (data/Accounts.kt). The others keep theirs. */
     fun forget() {
         stopFeed()
         store.clear()
         prefs.clearForSignOut()
-        Sharing.waiting.toList().forEach(Sharing::drop)
+        Sharing.forget()
+        Shortcuts.clear(com.teamofsilicons.beetle.Beetle.app)
         DraftSync.stop()
         kept.clear()
         Outbox.cancel(com.teamofsilicons.beetle.Beetle.app)
         // However it ended, nothing of theirs stays in the shade or on the lock screen, and nothing of theirs is followed from there.
         com.teamofsilicons.beetle.live.Working.forget(com.teamofsilicons.beetle.Beetle.app)
         com.teamofsilicons.beetle.Beetle.notifier.clearAll()
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { Locals.sweep(com.teamofsilicons.beetle.Beetle.app, drafts.keptFiles()) } }
+        com.teamofsilicons.beetle.Beetle.always.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { Locals.sweep(com.teamofsilicons.beetle.Beetle.app, drafts.keptFiles()) } }
         _me.value = null
         onScreenKey = null
         onScreen = null

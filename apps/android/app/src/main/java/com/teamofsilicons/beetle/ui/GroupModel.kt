@@ -38,8 +38,9 @@ import kotlinx.serialization.json.jsonObject
  * and every change made from it. Read anew while it is on screen whenever Beetle says the group changed.
  */
 class GroupModel(val cid: String) {
+    private val seat = Beetle.seat
     val key = "c:$cid"
-    var info by mutableStateOf(Beetle.kept.read("chatinfo:$cid", ChatInfo.serializer())); private set
+    var info by mutableStateOf(seat.kept.read("chatinfo:$cid", ChatInfo.serializer())); private set
     var link by mutableStateOf<GroupLink?>(null); private set
     /** Who has it open now, and what a silicon among them is doing ("" when it says nothing). */
     var here by mutableStateOf<Map<String, String>>(emptyMap()); private set
@@ -62,12 +63,12 @@ class GroupModel(val cid: String) {
     suspend fun follow() = coroutineScope {
         launch { load(); readRecent(); readLook() }
         // Several come at once when several people change.
-        launch { Beetle.repo.events.filter { it.type == "conversation" && it.str("cid") == cid }.collectLatest { delay(150); load() } }
+        launch { seat.repo.events.filter { it.type == "conversation" && it.str("cid") == cid }.collectLatest { delay(150); load() } }
         launch { while (true) { look(); delay(30_000) } }
     }
 
     suspend fun load() {
-        try { took(Beetle.api.get(at).decode()) } catch (e: ApiError) {
+        try { took(seat.api.get(at).decode()) } catch (e: ApiError) {
             val gone = e.status == 403 || e.status == 404
             // What is on screen still holds when Beetle is only out of reach.
             if (gone || info == null) { out = gone; problem = if (gone) "You’re not in this group." else e.saying; if (gone) info = null }
@@ -77,22 +78,22 @@ class GroupModel(val cid: String) {
     private suspend fun took(next: ChatInfo) {
         if (next.id.isBlank()) return
         problem = null; out = false; info = next
-        Beetle.kept.write("chatinfo:$cid", ChatInfo.serializer(), next)
-        if (next.may?.invite == true) try { link = Beetle.api.get("$at/link").decode() } catch (_: ApiError) {} else link = null
+        seat.kept.write("chatinfo:$cid", ChatInfo.serializer(), next)
+        if (next.may?.invite == true) try { link = seat.api.get("$at/link").decode() } catch (_: ApiError) {} else link = null
     }
 
     private suspend fun look() {
         if (info?.may == null) return
-        try { here = Beetle.api.get("$at/here").jsonObject.arr("items")?.mapNotNull { it as? JsonObject }?.associate { it.str("id").orEmpty() to it.str("doing").orEmpty() }.orEmpty() } catch (_: ApiError) {}
+        try { here = seat.api.get("$at/here").jsonObject.arr("items")?.mapNotNull { it as? JsonObject }?.associate { it.str("id").orEmpty() to it.str("doing").orEmpty() }.orEmpty() } catch (_: ApiError) {}
     }
 
     private suspend fun readRecent() {
-        if (!Beetle.repo.features.value.shared) return
-        try { recent = Beetle.api.get("$at/chat/shared?kind=files").decode<Found>().items.flatMap { it.attachments }.filter { it.kind == "image" && it.url.isNotBlank() && it.sticker == null }.take(5) } catch (_: ApiError) {}
+        if (!seat.repo.features.value.shared) return
+        try { recent = seat.api.get("$at/chat/shared?kind=files").decode<Found>().items.flatMap { it.attachments }.filter { it.kind == "image" && it.url.isNotBlank() && it.sticker == null }.take(5) } catch (_: ApiError) {}
     }
 
     private suspend fun readLook() {
-        try { dressed = (Beetle.api.get("$at/custom?on=mobile") as? JsonObject)?.let { standardOf(it).copy(version = 0, group = false) != Standard() } == true } catch (_: ApiError) {}
+        try { dressed = (seat.api.get("$at/custom?on=mobile") as? JsonObject)?.let { standardOf(it).copy(version = 0, group = false) != Standard() } == true } catch (_: ApiError) {}
     }
 
     // ---------- changing ----------
@@ -103,40 +104,40 @@ class GroupModel(val cid: String) {
         busy = what
         try {
             val j = run().jsonObject
-            if (j.bool("left")) { onLeft(); Beetle.scope.launch { runCatching { Beetle.repo.loadRail() } }; return true }
+            if (j.bool("left")) { onLeft(); seat.scope.launch { runCatching { seat.repo.loadRail() } }; return true }
             took(j.decode())
             if (ok != null) Told.say(ok)
-            Beetle.scope.launch { runCatching { Beetle.repo.loadRail() } }
+            seat.scope.launch { runCatching { seat.repo.loadRail() } }
             return true
         } catch (e: ApiError) { Told.say(e.saying); return false } finally { busy = null }
     }
 
-    suspend fun rename(title: String) = change("name") { Beetle.api.patch(at, json("title" to title)) }
-    suspend fun describe(words: String) = change("description") { Beetle.api.patch(at, json("description" to words)) }
-    suspend fun rule(r: GroupRule, owners: Boolean) = change(r.id) { Beetle.api.patch(at, json("permissions" to json(r.id to if (owners) "owners" else "everyone"))) }
+    suspend fun rename(title: String) = change("name") { seat.api.patch(at, json("title" to title)) }
+    suspend fun describe(words: String) = change("description") { seat.api.patch(at, json("description" to words)) }
+    suspend fun rule(r: GroupRule, owners: Boolean) = change(r.id) { seat.api.patch(at, json("permissions" to json(r.id to if (owners) "owners" else "everyone"))) }
 
-    suspend fun add(w: Who) = change(w.id) { Beetle.api.post("$at/members", json("id" to w.id)) }
-    suspend fun takeOut(w: Who) = change(w.id) { Beetle.api.delete("$at/members/${Api.enc(w.id)}") }
+    suspend fun add(w: Who) = change(w.id) { seat.api.post("$at/members", json("id" to w.id)) }
+    suspend fun takeOut(w: Who) = change(w.id) { seat.api.delete("$at/members/${Api.enc(w.id)}") }
     suspend fun owner(w: Who, on: Boolean) = change(w.id, if (on) "${w.label} is an owner now" else "${w.label} is no longer an owner") {
-        Beetle.api.request(if (on) "PUT" else "DELETE", "$at/owners/${Api.enc(w.id)}")
+        seat.api.request(if (on) "PUT" else "DELETE", "$at/owners/${Api.enc(w.id)}")
     }
 
     /** [next]: who owns it from then on, when they are its only owner. */
     suspend fun leave(next: String? = null) = change("leave") {
         // A Beetle from before this takes a member out by their own id alone.
-        if (info?.may == null) Beetle.api.delete("$at/members/me") else Beetle.api.post("$at/leave", json("owner" to next))
+        if (info?.may == null) seat.api.delete("$at/members/me") else seat.api.post("$at/leave", json("owner" to next))
     }
-    suspend fun end() = change("end") { Beetle.api.delete(at) }
+    suspend fun end() = change("end") { seat.api.delete(at) }
 
-    suspend fun picture(bytes: ByteArray, mime: String) = change("picture", "Picture changed") { Beetle.api.upload("$at/picture", mime, "picture", bytes.size.toLong(), method = "PUT") { bytes.inputStream() } }
-    suspend fun picture(seed: String) = change("picture", "Picture changed") { Beetle.api.post("$at/picture", json("seed" to seed)) }
-    suspend fun noPicture() = change("picture", "Picture removed") { Beetle.api.delete("$at/picture") }
+    suspend fun picture(bytes: ByteArray, mime: String) = change("picture", "Picture changed") { seat.api.upload("$at/picture", mime, "picture", bytes.size.toLong(), method = "PUT") { bytes.inputStream() } }
+    suspend fun picture(seed: String) = change("picture", "Picture changed") { seat.api.post("$at/picture", json("seed" to seed)) }
+    suspend fun noPicture() = change("picture", "Picture removed") { seat.api.delete("$at/picture") }
 
     /** The chat's own look again, for everyone in it. */
     suspend fun undress() {
         if (busy != null) return
         busy = "look"
-        try { Beetle.api.delete("$at/custom"); dressed = false } catch (e: ApiError) { Told.say(e.saying) } finally { busy = null }
+        try { seat.api.delete("$at/custom"); dressed = false } catch (e: ApiError) { Told.say(e.saying) } finally { busy = null }
     }
 
     // ---------- its link ----------
@@ -152,10 +153,10 @@ class GroupModel(val cid: String) {
         } catch (e: ApiError) { Told.say(e.saying); return null } finally { busy = null }
     }
 
-    suspend fun makeLink() = relink("link") { Beetle.api.post("$at/link") }
-    suspend fun newLink() = relink("link", "New link made") { Beetle.api.post("$at/link", json("renew" to true)) }
-    suspend fun noLink() = relink("link", "The link is off") { Beetle.api.delete("$at/link") }
-    suspend fun askFirst(on: Boolean) = relink("ask") { Beetle.api.post("$at/link", json("ask" to on)) }
+    suspend fun makeLink() = relink("link") { seat.api.post("$at/link") }
+    suspend fun newLink() = relink("link", "New link made") { seat.api.post("$at/link", json("renew" to true)) }
+    suspend fun noLink() = relink("link", "The link is off") { seat.api.delete("$at/link") }
+    suspend fun askFirst(on: Boolean) = relink("ask") { seat.api.post("$at/link", json("ask" to on)) }
 
     /** The link on the clipboard, made first when the group has none yet. */
     suspend fun copyLink(context: Context) {
@@ -164,7 +165,7 @@ class GroupModel(val cid: String) {
     }
 
     suspend fun answer(a: GroupLink.Ask, yes: Boolean) {
-        val j = relink(a.id) { Beetle.api.post("$at/requests/${Api.enc(a.id)}/${if (yes) "accept" else "decline"}") } ?: return
+        val j = relink(a.id) { seat.api.post("$at/requests/${Api.enc(a.id)}/${if (yes) "accept" else "decline"}") } ?: return
         if (yes) Told.say(if (j.bool("joined")) "${a.who.label} is in the group" else "${a.who.label} is invited")
         load()
     }

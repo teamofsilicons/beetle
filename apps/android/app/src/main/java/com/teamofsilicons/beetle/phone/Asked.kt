@@ -15,7 +15,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.RemoteInput
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.MainActivity
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.conv.Shared
 import com.teamofsilicons.beetle.conv.Sharing
 import com.teamofsilicons.beetle.conv.Shot
@@ -39,15 +41,16 @@ import java.util.Calendar
 /** An answer tapped (or typed) in a silicon's question, or the question swiped away. */
 class AnswerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val seat = Seat.of(intent) ?: return
         val id = intent.getStringExtra(ID) ?: return
         when (intent.action) {
             ANSWER -> {
                 val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TYPED)?.toString()?.trim()
                 val choice = typed?.takeIf { it.isNotEmpty() } ?: intent.getStringExtra(CHOICE) ?: return
-                Beetle.notifier.answered(id, intent.getStringExtra(TITLE).orEmpty(), "You said “$choice”")
-                later { Beetle.phone.answer(id, choice, typed = typed != null) }
+                seat.notifier.answered(id, intent.getStringExtra(TITLE).orEmpty(), "You said “$choice”")
+                later(seat) { Beetle.phone.answer(id, choice, typed = typed != null) }
             }
-            DISMISSED -> later { Beetle.phone.answer(id, null, dismissed = true) }
+            DISMISSED -> later(seat) { Beetle.phone.answer(id, null, dismissed = true) }
         }
     }
 
@@ -72,7 +75,7 @@ class PermitReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(ID) ?: return
         val answer = PermitAnswer.of(intent.getStringExtra(CHOICE)) ?: return
-        later { Beetle.phone.answerPermit(id, answer) { why -> Beetle.notifier.permitFailed(id, why) } }
+        later(Seat.of(intent) ?: return) { Beetle.phone.answerPermit(id, answer) { why -> Beetle.notifier.permitFailed(id, why) } }
     }
 
     companion object {
@@ -90,6 +93,7 @@ class PermitReceiver : BroadcastReceiver() {
  * the photo is chosen on coming back (conv/Capture.kt).
  */
 class PhotoActivity : ComponentActivity() {
+    private val seat: Seat? by lazy { Seat.of(intent) }
     private var file: File? = null
     /** The camera app is open by itself; [left] once it covered this. */
     private var away = false
@@ -133,7 +137,7 @@ class PhotoActivity : ComponentActivity() {
     private fun picked(uri: Uri) {
         val made = shotFile(this, Shot.Photo)
         file = made
-        Beetle.scope.launch {
+        (seat ?: return finish()).scope.launch {
             val ok = withContext(Dispatchers.IO) { runCatching { contentResolver.openInputStream(uri)!!.use { from -> made.outputStream().use { from.copyTo(it) } } }.isSuccess }
             done(ok)
         }
@@ -148,10 +152,11 @@ class PhotoActivity : ComponentActivity() {
     private fun done(ok: Boolean) {
         val f = file
         val key = intent.getStringExtra(CHAT)
-        if (ok && f != null && f.length() > 0 && key != null) {
-            intent.getStringExtra(ID)?.let { Beetle.notifier.cancelOffer(it) }
-            Sharing.hold(this, f, f.name, "image/jpeg", key)
-            startActivity(MainActivity.chatIntent(this, key))
+        val seat = seat
+        if (ok && f != null && f.length() > 0 && key != null && seat != null) {
+            intent.getStringExtra(ID)?.let { seat.notifier.cancelOffer(it) }
+            seat.inside { Sharing.hold(this, f, f.name, "image/jpeg", key) }
+            startActivity(MainActivity.chatIntent(this, key).forSeat(seat))
         } else f?.delete()
         finish()
     }
@@ -173,7 +178,8 @@ class PhotoActivity : ComponentActivity() {
 class ClockActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) { finish(); return }
+        val seat = Seat.of(intent)
+        if (savedInstanceState != null || seat == null) { finish(); return }
         val id = intent.getStringExtra(ID)
         val label = intent.getStringExtra(LABEL).orEmpty()
         val timer = intent.getIntExtra(TIMER, 0)
@@ -190,8 +196,8 @@ class ClockActivity : ComponentActivity() {
         try {
             startActivity(clock)
             if (id != null) {
-                Beetle.notifier.answered(id, intent.getStringExtra(TITLE).orEmpty(), if (timer > 0) "Timer started" else "Alarm set")
-                Beetle.scope.launch { Beetle.phone.answer(id, "set") }
+                seat.notifier.answered(id, intent.getStringExtra(TITLE).orEmpty(), if (timer > 0) "Timer started" else "Alarm set")
+                seat.scope.launch { seat.phone.answer(id, "set") }
             }
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "No clock app on this phone takes ${if (timer > 0) "timers" else "alarms"}.", Toast.LENGTH_LONG).show()

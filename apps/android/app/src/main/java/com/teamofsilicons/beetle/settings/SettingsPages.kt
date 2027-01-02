@@ -61,14 +61,14 @@ import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.SignInFlow
-import com.teamofsilicons.beetle.ui.SignOutSheet
+import com.teamofsilicons.beetle.accounts.SignOutSheet
 import com.teamofsilicons.beetle.ui.Toggle
 import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.UpdatesPart
 import com.teamofsilicons.beetle.ui.chat.Links
-import com.teamofsilicons.beetle.ui.rememberSigningOut
+import com.teamofsilicons.beetle.accounts.rememberSigningOut
 import kotlinx.coroutines.launch
 
 // The sections of Settings that are lists of switches and ways on. The Home, the devices and what silicons may do on
@@ -274,7 +274,7 @@ fun SignInAgain(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val apps by Apps.all.collectAsState()
     val missing = apps.apps.filter { it.value.state == Apps.NOT_ASKED }.map { (id, a) -> a.name.ifBlank { id.replaceFirstChar { c -> c.uppercase() } } }
-    if (missing.isNotEmpty()) Card(modifier) { ListRow("Sign in again", detail = "Adds ${list(missing)}. Your drafts stay.", icon = Ph.Key, divider = false) { SignInFlow.start(context) } }
+    if (missing.isNotEmpty()) Card(modifier) { ListRow("Sign in again", detail = "Adds ${list(missing)}. Your drafts stay.", icon = Ph.Key, divider = false) { SignInFlow.again(context) } }
 }
 
 private fun list(names: List<String>) = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()

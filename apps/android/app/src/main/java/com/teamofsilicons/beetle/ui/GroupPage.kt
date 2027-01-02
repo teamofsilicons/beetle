@@ -67,6 +67,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.ownState
 import com.teamofsilicons.beetle.call.Calls
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.ChatInfo
@@ -112,7 +113,7 @@ import kotlinx.coroutines.launch
 // (web/group.js).
 
 /** A message to show once its chat is on screen: found from the group's page, which is another page than the chat. */
-object JumpTo { var at by mutableStateOf<Pair<String, String>?>(null) }
+object JumpTo { var at by ownState<Pair<String, String>?> { null } }
 
 private const val FIRST = 8       // people shown before "Show all"
 private const val MANY = 12       // more than this, and they can be searched

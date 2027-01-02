@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.SeatModel
 import com.teamofsilicons.beetle.data.turnElsewhere
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.BeetleJson
@@ -90,11 +91,13 @@ data class Suggestion(
  * nonce, so a send tried again arrives once. What is typed and what is not sent yet is kept on the
  * phone as it changes ([com.teamofsilicons.beetle.data.Drafts]).
  */
-class ChatModel(val key: String) : ViewModel() {
-    private val repo = Beetle.repo
-    private val api = Beetle.api
-    private val drafts = Beetle.drafts
-    private val owner = Beetle.store.current
+class ChatModel(val key: String) : SeatModel() {
+    private val repo = seat.repo
+    private val api = seat.api
+    private val drafts = seat.drafts
+    private val owner = seat.store.current?.viewScope
+    /** Still signed in as when the chat was opened. */
+    private val mine: Boolean get() = owner != null && seat.store.current?.viewScope == owner
     var otherDraft by mutableStateOf<Draft?>(null)
         private set
 
@@ -104,7 +107,7 @@ class ChatModel(val key: String) : ViewModel() {
     val base = if (silicon) "/api/silicons/${Api.enc(handle!!)}" else "/api/chats/${Api.enc(cidOfKey!!)}"
 
     /** What a silicon made of this chat: buttons, panels and colours of its own (custom/Custom.kt). */
-    val custom = com.teamofsilicons.beetle.custom.ChatCustom(base, api, viewModelScope, ::called) { com.teamofsilicons.beetle.ui.Told.say(it) }
+    val custom = com.teamofsilicons.beetle.custom.ChatCustom(base, api, scope, ::called) { com.teamofsilicons.beetle.ui.Told.say(it) }
 
     var item by mutableStateOf(repo.item(key))
     var spec by mutableStateOf<SiliconSpec?>(null)
@@ -131,7 +134,7 @@ class ChatModel(val key: String) : ViewModel() {
         private set
     private var olderPages = 0
     /** The calls of this chat, among the messages held (ui/chat/ChatCalls.kt). */
-    val calls = ChatCalls(key, base, viewModelScope) { if (older == null) "" else truth.firstOrNull()?.at }
+    val calls = ChatCalls(key, base, scope) { if (older == null) "" else truth.firstOrNull()?.at }
     private var startAgain = false
     /** Counts the carbon's own sends: the thread goes to its end for each. */
     var sent by mutableStateOf(0)
@@ -194,27 +197,27 @@ class ChatModel(val key: String) : ViewModel() {
     val guest: Boolean get() = (item?.role ?: spec?.role) == "guest"
 
     init {
-        viewModelScope.launch {
-            Beetle.store.signIn.first { it != owner }
+        scope.launch {
+            seat.store.signIn.first { it?.viewScope != owner }
             viewModelScope.cancel()
         }
         DraftSync.recover(key)
         readDraft()
         readOutbox()
-        viewModelScope.launch { DraftSync.changed.collect { if (it == key) readDraft() } }
+        scope.launch { DraftSync.changed.collect { if (it == key) readDraft() } }
         // The newest page as the phone kept it: the thread is there at once, and is read again behind it.
-        Beetle.kept.read("chat:$key", History.serializer())?.let { h ->
+        seat.kept.read("chat:$key", History.serializer())?.let { h ->
             if (h.entries.isNotEmpty()) { truth.addAll(h.entries); older = h.older; via = h.via; loading = false }
         }
-        runCatching { Beetle.kept.read("custom:$key", JsonObject.serializer())?.let(custom::show) }
-        viewModelScope.launch { load() }
-        viewModelScope.launch { loadCustom() }
-        viewModelScope.launch { follow() }
-        viewModelScope.launch { repo.events.collect { onFeed(it) } }
+        runCatching { seat.kept.read("custom:$key", JsonObject.serializer())?.let(custom::show) }
+        scope.launch { load() }
+        scope.launch { loadCustom() }
+        scope.launch { follow() }
+        scope.launch { repo.events.collect { onFeed(it) } }
         // The chat as the list has it now: a group's new picture or name shows in the header too.
-        viewModelScope.launch { repo.rail.collect { repo.item(key)?.let { now -> if (now != item) { val before = reads; item = now; if (reads != before) look() } } } }
+        scope.launch { repo.rail.collect { repo.item(key)?.let { now -> if (now != item) { val before = reads; item = now; if (reads != before) look() } } } }
         // Answered here or on another device: from then on it is a chat like any other, and it is read.
-        viewModelScope.launch {
+        scope.launch {
             repo.invitations.combine(repo.inboxRead) { all, read -> all.requestIn(key) to read }.collect { (now, read) ->
                 val before = reads
                 asked = now
@@ -223,11 +226,11 @@ class ChatModel(val key: String) : ViewModel() {
                 if (reads != before) look()
             }
         }
-        viewModelScope.launch { if (silicon) loadSpec() else loadInfo() }
+        scope.launch { if (silicon) loadSpec() else loadInfo() }
         // What is on its way from this chat (data/Outbox.kt sends it, chat open or not): shown as it stands,
         // and taken into the thread the moment Beetle has it.
-        viewModelScope.launch { Outbox.changed.collect { if (it == key) readOutbox() } }
-        viewModelScope.launch {
+        scope.launch { Outbox.changed.collect { if (it == key) readOutbox() } }
+        scope.launch {
             Outbox.sent.collect { s ->
                 if (s.key != key) return@collect
                 outbox.removeAll { it.nonce == s.nonce }
@@ -235,8 +238,8 @@ class ChatModel(val key: String) : ViewModel() {
             }
         }
         outbox.filter { !it.failed && !it.waiting }.forEach { Outbox.start(key, it.nonce) }
-        viewModelScope.launch { Changes.all.collect { changes = Changes.of(key) } }
-        viewModelScope.launch {
+        scope.launch { Changes.all.collect { changes = Changes.of(key) } }
+        scope.launch {
             Changes.done.collect { d ->
                 if (d.change.key != key) return@collect
                 when {
@@ -261,7 +264,7 @@ class ChatModel(val key: String) : ViewModel() {
             if (silicon) live = h.live
             if (silicon && !blockedSaid) blocked = h.blocked
             problem = null
-            Beetle.kept.write("chat:$key", History.serializer(), h.copy(entries = h.entries.takeLast(com.teamofsilicons.beetle.data.Kept.MAX_ENTRIES), live = null, blocked = null))
+            seat.kept.write("chat:$key", History.serializer(), h.copy(entries = h.entries.takeLast(com.teamofsilicons.beetle.data.Kept.MAX_ENTRIES), live = null, blocked = null))
         } catch (e: ApiError) {
             if (entries.isEmpty()) problem = e.saying
         } finally {
@@ -279,7 +282,7 @@ class ChatModel(val key: String) : ViewModel() {
     private suspend fun loadCustom() {
         val said = custom.read()
         customRead = true
-        if (said != null && owner == Beetle.store.current) Beetle.kept.write("custom:$key", JsonObject.serializer(), said)
+        if (said != null && mine) seat.kept.write("custom:$key", JsonObject.serializer(), said)
     }
 
     /** What the carbon calls someone, for a line of a silicon's own panel. */
@@ -303,7 +306,7 @@ class ChatModel(val key: String) : ViewModel() {
         val asked = older ?: return
         if (olderLoading || loading) return
         olderLoading = true
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val h = api.get("$base/chat?before=${Api.enc(asked)}").decode<History>()
                 // Read again from its end meanwhile: this page belongs to the thread as it was.
@@ -377,10 +380,10 @@ class ChatModel(val key: String) : ViewModel() {
 
     private suspend fun onEvent(ev: JsonObject) {
         if (ev.turnElsewhere) return
-        if (handle != null) Beetle.repo.atWork.on(ev, handle)
+        if (handle != null) seat.repo.atWork.on(ev, handle)
         when (ev.type) {
-            "_open" -> { if (!loading) load(); if (customRead) viewModelScope.launch { loadCustom() } }
-            "custom" -> viewModelScope.launch { loadCustom() }
+            "_open" -> { if (!loading) load(); if (customRead) scope.launch { loadCustom() } }
+            "custom" -> scope.launch { loadCustom() }
             "storage" -> custom.onStorage(ev)
             "status" -> ev.obj("status")?.str("state")?.let { state = it }
             "message" -> ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() }?.let { take(it) }
@@ -425,7 +428,7 @@ class ChatModel(val key: String) : ViewModel() {
                 val name = ev.obj("who")?.str("name") ?: info?.members?.firstOrNull { it.id == whoId }?.label ?: whoId.substringAfter(':')
                 typing = if (ev["on"]?.toString() == "true") typing + (whoId to name) else typing - whoId
             }
-            "conversation" -> viewModelScope.launch { loadInfo() }
+            "conversation" -> scope.launch { loadInfo() }
             "call.log" -> calls.told(ev)
             "rail" -> item = repo.item(key) ?: item
             "rail.gone" -> gone = true
@@ -479,8 +482,8 @@ class ChatModel(val key: String) : ViewModel() {
                 }
             }
             if (!e.mine && e.bubbly && silicon && sentHere) {
-                Beetle.prefs.talkedToSilicon = true
-                if (!Beetle.prefs.notifyAsked) offerNotifications = true
+                seat.prefs.talkedToSilicon = true
+                if (!seat.prefs.notifyAsked) offerNotifications = true
             }
         }
     }
@@ -505,7 +508,7 @@ class ChatModel(val key: String) : ViewModel() {
     private var written = false
     private fun typed() {
         written = true
-        Beetle.scope.launch(Dispatchers.Main) { heed() }            // once it stands in the box, even as the chat closes
+        seat.scope.launch(Dispatchers.Main) { heed() }            // once it stands in the box, even as the chat closes
     }
 
     /** What follows from what was written: the draft, the list over the box, "is typing". */
@@ -523,12 +526,12 @@ class ChatModel(val key: String) : ViewModel() {
 
     private fun typingOut(on: Boolean) {
         val c = cid ?: return
-        viewModelScope.launch { runCatching { api.post("/api/chats/${Api.enc(c)}/typing", json("on" to on)) } }
+        scope.launch { runCatching { api.post("/api/chats/${Api.enc(c)}/typing", json("on" to on)) } }
     }
 
     /** What is in the composer, kept on the phone. Not a message's words while they are edited: the draft is what comes back after. */
     private fun readDraft() {
-        if (editing != null || owner != Beetle.store.current) return
+        if (editing != null || !mine) return
         heed()                                                       // the last letters are kept before anything is read over them
         val state = drafts.state(key)
         otherDraft = state.other
@@ -539,15 +542,15 @@ class ChatModel(val key: String) : ViewModel() {
     }
 
     fun refreshDraft() {
-        if (owner == Beetle.store.current && editing == null) DraftSync.sync(key)
+        if (mine && editing == null) seat.inside { DraftSync.sync(key) }
     }
 
     fun flushDraft() {
-        if (owner == Beetle.store.current) DraftSync.expedite(key)
+        if (mine) seat.inside { DraftSync.expedite(key) }
     }
 
     fun resolveDraft(useOther: Boolean) {
-        if (owner != Beetle.store.current) return
+        if (!mine) return
         val state = drafts.state(key)
         val other = state.other ?: return
         val next = if (useOther) DraftState(other, state.otherVersion)
@@ -558,7 +561,7 @@ class ChatModel(val key: String) : ViewModel() {
     }
 
     fun saveDraft(): Boolean {
-        if (editing != null || owner != Beetle.store.current) return false
+        if (editing != null || !mine) return false
         val d = Draft(input.text, reply?.id, reply?.from?.label, reply?.text, attachments.toList())
         val state = drafts.state(key)
         if (state.draft == d.takeUnless { it.isEmpty() }) return true
@@ -570,7 +573,7 @@ class ChatModel(val key: String) : ViewModel() {
     /** What is attached, kept. While a message is being edited, [change] is made in the draft that comes back after it. */
     private fun keepAttached(change: (List<Attachment>) -> List<Attachment>): Boolean {
         if (editing == null) return saveDraft()
-        if (owner != Beetle.store.current) return false
+        if (!mine) return false
         val state = drafts.state(key)
         val d = state.draft ?: Draft()
         if (drafts.save(key, state.edited(d.copy(attachments = change(d.attachments))))) return true
@@ -627,7 +630,7 @@ class ChatModel(val key: String) : ViewModel() {
 
     /** All groups must be on disk before sending the first one. */
     private fun post(batch: List<Outgoing>): Boolean {
-        if (owner != Beetle.store.current || !Outbox.add(key, batch)) { notice = STORAGE; return false }
+        if (!mine || !Outbox.add(key, batch)) { notice = STORAGE; return false }
         readOutbox()
         sent += batch.size
         lastSent = batch.last().nonce
@@ -718,7 +721,7 @@ class ChatModel(val key: String) : ViewModel() {
 
     /** Shown at once and kept on the phone; sent behind that, tried again without a word, and only marked when Beetle says no (data/Changes.kt). */
     private fun change(c: Change) {
-        if (owner != Beetle.store.current || !Changes.add(c)) { notice = STORAGE; return }
+        if (!mine || !Changes.add(c)) { notice = STORAGE; return }
         changes = Changes.of(key)
     }
 
@@ -772,12 +775,12 @@ class ChatModel(val key: String) : ViewModel() {
         val from = uri.toString()
         if (pickedFrom.any { (path, u) -> u == from && attachments.any { it.local == path } }) return       // picked twice: it is already there
         arriving++
-        Beetle.scope.launch {
+        seat.scope.launch {
             try {
                 val about = withContext(Dispatchers.IO) { Locals.about(context.applicationContext, uri) }
                 val file = Locals.copyIn(context.applicationContext, uri, about, repo.features.value.maxBytes)
                 val a = withContext(Dispatchers.IO) { Locals.attachment(file, about) }
-                if (owner != Beetle.store.current) return@launch
+                if (!mine) return@launch
                 readDraft()
                 pickedFrom[file.path] = from
                 attachLocal(a)
@@ -811,7 +814,7 @@ class ChatModel(val key: String) : ViewModel() {
     // ADTS is a stream of self-contained frames. Even without MediaRecorder.stop(), all
     // complete frames on disk can play. A recorded note is never sent just because the app closed.
     fun voice(file: java.io.File, durationMs: Long, send: Boolean) {
-        if (owner != Beetle.store.current) return
+        if (!mine) return
         val a = DraftSync.voice(file, durationMs)
         if (send && post(listOf(Outgoing(nonce = nonce(), text = "", attachments = listOf(a), replyTo = reply?.id, model = if (silicon) model else null, at = Instant.now().toString())))) {
             reply = null
@@ -824,11 +827,11 @@ class ChatModel(val key: String) : ViewModel() {
 
     // ---------- what the silicon is doing ----------
 
-    fun stop() = viewModelScope.launch {
+    fun stop() = scope.launch {
         try { api.post("$base/chat/stop"); live = null } catch (e: ApiError) { notice = e.saying }
     }
 
-    fun fresh() = viewModelScope.launch {
+    fun fresh() = scope.launch {
         try { api.post("$base/chat/fresh"); notice = "$title starts over."; load() } catch (e: ApiError) { notice = e.saying }
     }
 
@@ -885,7 +888,7 @@ class ChatModel(val key: String) : ViewModel() {
         if (closed(before.lastIndexOf('@'))) { suggestions = emptyList(); return }
         show(mentionsFor(q))
         looking?.cancel()
-        looking = viewModelScope.launch {
+        looking = scope.launch {
             fun stillTyping() = input.text.substring(0, input.selection.start.coerceIn(0, input.text.length)).endsWith("@$q", ignoreCase = true) && closedAt == null
             // Everyone they know, read once a minute at most: from the first letter on, all of them can be named.
             People.read()
@@ -923,7 +926,7 @@ class ChatModel(val key: String) : ViewModel() {
     /** ":smi" offers what fits: the carbon's own emoji first, then Beetle's. Nothing until the list has been read. */
     private fun offerEmoji(before: String) {
         val at = if (input.selection.collapsed) colonAt(before) else null
-        if (at != null && !Emojis.ready && readingEmoji?.isActive != true) readingEmoji = viewModelScope.launch {
+        if (at != null && !Emojis.ready && readingEmoji?.isActive != true) readingEmoji = scope.launch {
             Emojis.read()
             // What was written meanwhile counts as if it were written now.
             if (Emojis.now != null) { if (named()) saveDraft(); suggest() }
@@ -1043,15 +1046,16 @@ class ChatModel(val key: String) : ViewModel() {
     /** The screen closed because the chat was taken out of the list: said once, so the chat opens again if it is listed again. */
     fun left() { gone = false }
 
-    fun onScreen(on: Boolean, reading: Boolean = false) {
+    /** Said of its own account also when another one has just come on screen instead. */
+    fun onScreen(on: Boolean, reading: Boolean = false) = seat.inside {
         // A restored scroll position (e.g. rotation) can still point into the earlier pages.
-        if (on && !visible && olderPages > 0 && !reading) { startAgain = true; viewModelScope.launch { load() } }
+        if (on && !visible && olderPages > 0 && !reading) { startAgain = true; scope.launch { load() } }
         visible = on
         opening = false
-        if (owner != Beetle.store.current) return
+        if (!mine) return@inside
         if (on) {
             look()
-            Beetle.notifier.clearChat(key)
+            seat.notifier.clearChat(key)
             readDraft()
             refreshDraft()
         } else {
@@ -1065,18 +1069,18 @@ class ChatModel(val key: String) : ViewModel() {
     fun front(on: Boolean) {
         if (front == on) return
         front = on
-        if (!visible || owner != Beetle.store.current) return
-        if (on) { look(); Beetle.notifier.clearChat(key) } else if (repo.focusedKey == key) repo.focus(null, null)
+        if (!visible || !mine) return
+        if (on) { look(); seat.notifier.clearChat(key) } else if (repo.focusedKey == key) repo.focus(null, null)
     }
 
     /** On screen: Beetle hears this chat is being read, unless it is a stranger's that is only looked at. */
     private fun look() {
-        if (!visible || !front || owner != Beetle.store.current) return
+        if (!visible || !front || !mine) return
         if (reads) repo.focus(key, cid) else repo.focus(null, null)
     }
 
     override fun onCleared() {
-        if (owner == Beetle.store.current && repo.focusedKey == key) repo.focus(null, null)
+        if (mine && repo.focusedKey == key) repo.focus(null, null)
         super.onCleared()
     }
 

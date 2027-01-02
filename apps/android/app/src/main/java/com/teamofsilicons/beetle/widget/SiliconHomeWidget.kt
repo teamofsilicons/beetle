@@ -64,6 +64,8 @@ import androidx.glance.text.TextStyle
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.data.PhoneState
 import com.teamofsilicons.beetle.data.SiliconWidget
 import com.teamofsilicons.beetle.data.WidgetButton
@@ -78,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * A silicon's widget on the home screen: what the silicon described (a value or a countdown, a bar,
@@ -93,17 +96,18 @@ class SiliconHomeWidget : GlanceAppWidget() {
         // Beetle hears of the spot (it may have been added while the app slept).
         if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             SiliconWidgets.know(context, appWidgetId)
-            Beetle.phone.spotsChanged()
+            SiliconWidgets.seatOf(context, appWidgetId)?.run { inside { phone.spotsChanged() } }
         }
         // Faces first (they may have to load); the rest is worked out as it draws.
-        val faces = MadeArt.faces(context, Beetle.phone.state.value.widgets)
+        val faces = SiliconWidgets.seatOf(context, appWidgetId)?.run { within { MadeArt.faces(context, phone.state.value.widgets) } }.orEmpty()
         provideContent {
             // Glance asks provideGlance once a session, so while it shows the widget follows what
             // Beetle sends (state) and what happens here (a tap, a widget picked, the countdown's alarm).
-            val state by Beetle.phone.state.collectAsState()
             val changes by SiliconWidgets.changes.collectAsState()
+            val seat = remember(changes) { SiliconWidgets.seatOf(context, appWidgetId) }
+            val state by remember(seat) { seat?.phone?.state ?: MutableStateFlow(PhoneState()) }.collectAsState()
             val size = LocalSize.current
-            val shown = remember(state, changes, size) { MadeShown.of(context, appWidgetId, state, faces, Design.sizeOf(size.width.value, size.height.value)) }
+            val shown = remember(seat, state, changes, size) { MadeShown.of(context, appWidgetId, seat, state, faces, Design.sizeOf(size.width.value, size.height.value)) }
             SiliconBody(shown)
         }
     }
@@ -113,7 +117,7 @@ class SiliconHomeWidget : GlanceAppWidget() {
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val art = MadeArt.of(context, SAMPLE, MadeArt.faces(context, listOf(SAMPLE)))
-        provideContent { SiliconBody(MadeShown(MadeKind.Made, SAMPLE, AppWidgetManager.INVALID_APPWIDGET_ID, art, emptySet(), Instant.now(), null)) }
+        provideContent { SiliconBody(MadeShown(MadeKind.Made, SAMPLE, AppWidgetManager.INVALID_APPWIDGET_ID, null, art, emptySet(), Instant.now(), null)) }
     }
 
     private companion object {
@@ -133,14 +137,15 @@ class SiliconWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
+        val whose = appWidgetIds.toList().mapNotNull { SiliconWidgets.seatOf(context, it) }.distinct()
         SiliconWidgets.gone(context, appWidgetIds)
-        Beetle.phone.spotsChanged()
+        whose.forEach { it.inside { it.phone.spotsChanged() } }
     }
 
     /** Resized: its spot may be another size now, which Beetle and the silicons design for. */
     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        Beetle.phone.spotsChanged()
+        SiliconWidgets.seatOf(context, appWidgetId)?.run { inside { phone.spotsChanged() } }
     }
 }
 
@@ -163,6 +168,9 @@ class WidgetPage : ActionCallback {
     }
 }
 
+/** The account whose spot was touched. */
+private fun seatAt(context: Context, glanceId: GlanceId): Seat? = runCatching { SiliconWidgets.seatOf(context, GlanceAppWidgetManager(context).getAppWidgetId(glanceId)) }.getOrNull()
+
 /** A button tapped: it says "Sent" for a moment while its silicon hears of it. */
 class WidgetTap : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
@@ -171,7 +179,7 @@ class WidgetTap : ActionCallback {
         val started = System.currentTimeMillis()
         SiliconWidgets.tap(key, button)
         runCatching { SiliconHomeWidget().update(context, glanceId) }
-        if (withTimeoutOrNull(8_000) { Beetle.phone.widgetTap(key, button) } == null) EventWorker.later(context)
+        seatAt(context, glanceId)?.let { s -> if (s.within { withTimeoutOrNull(8_000) { s.phone.widgetTap(key, button) } } == null) EventWorker.later(context) }
         delay((2_500 - (System.currentTimeMillis() - started)).coerceAtLeast(0))
         SiliconWidgets.untap(key, button)
         runCatching { SiliconHomeWidget().update(context, glanceId) }
@@ -184,7 +192,7 @@ class WidgetTick : ActionCallback {
         val key = parameters[KeyParam] ?: return
         val row = parameters[PartParam] ?: return
         val checked = parameters[CheckedParam] ?: return
-        if (withTimeoutOrNull(8_000) { Beetle.phone.widgetTick(key, row, checked) } == null) EventWorker.later(context)
+        seatAt(context, glanceId)?.let { s -> if (s.within { withTimeoutOrNull(8_000) { s.phone.widgetTick(key, row, checked) } } == null) EventWorker.later(context) }
     }
 }
 
@@ -193,14 +201,14 @@ class WidgetTick : ActionCallback {
 private enum class MadeKind { SignedOut, None, Pick, Gone, Made }
 
 private class MadeShown(
-    val kind: MadeKind, val w: SiliconWidget?, val appWidgetId: Int, val art: MadeArt, val tapped: Set<String>, val now: Instant,
+    val kind: MadeKind, val w: SiliconWidget?, val appWidgetId: Int, val seat: Seat?, val art: MadeArt, val tapped: Set<String>, val now: Instant,
     /** Its own design for this size, when it has one: drawn in place of the standard arrangement. */
     val design: Part?,
 ) {
     companion object {
         /** What home screen widget [appWidgetId] shows now, at [size] (small, medium, large). */
-        fun of(context: Context, appWidgetId: Int, state: PhoneState, faces: Map<String, Bitmap>, size: String): MadeShown {
-            val signedIn = Beetle.repo.signedIn
+        fun of(context: Context, appWidgetId: Int, seat: Seat?, state: PhoneState, faces: Map<String, Bitmap>, size: String): MadeShown {
+            val signedIn = seat?.signedIn == true || Beetle.accounts.all.value.isNotEmpty()
             val all = if (signedIn) state.widgets else emptyList()
             val key = if (signedIn) SiliconWidgets.shownKey(context, appWidgetId, state) else null
             val w = all.firstOrNull { it.key == key }
@@ -213,9 +221,9 @@ private class MadeShown(
                 else -> MadeKind.Pick
             }
             // One alarm serves every widget on the home screen: the next time any of them changes by itself.
-            if (signedIn) SiliconWidgets.schedule(context, state)
+            if (signedIn) SiliconWidgets.schedule(context)
             val design = w?.let { Design.pick(it, size) }?.let { Design.parse(it) }
-            return MadeShown(kind, w, appWidgetId, MadeArt.of(context, w, faces), SiliconWidgets.tappedNow(), Instant.now(), design)
+            return MadeShown(kind, w, appWidgetId, seat, MadeArt.of(context, w, faces), SiliconWidgets.tappedNow(), Instant.now(), design)
         }
     }
 }
@@ -285,7 +293,7 @@ private fun SiliconBody(s: MadeShown) {
             val d = Draw(context, w, s.appWidgetId, s.tapped, s.now)
             val link = w.link?.takeIf { it.startsWith("https://") }
             val open = if (link != null) actionStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            else actionStartActivity(MainActivity.chatIntent(context, w.chat))
+            else actionStartActivity(MainActivity.chatIntent(context, w.chat).apply { s.seat?.let { forSeat(it) } })
             DesignBody(d, s.design, GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(20.dp).background(c(d.ground)), open, LocalSize.current.width)
         }
         s.kind == MadeKind.Made && w != null -> Made(w, s, base)
@@ -317,7 +325,7 @@ private fun Made(w: SiliconWidget, s: MadeShown, base: GlanceModifier) {
     val pad = SiliconLayout.PAD.dp
     val link = w.link?.takeIf { it.startsWith("https://") }
     val open = if (link != null) actionStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    else actionStartActivity(MainActivity.chatIntent(context, w.chat))
+    else actionStartActivity(MainActivity.chatIntent(context, w.chat).apply { s.seat?.let { forSeat(it) } })
     val countdown = w.countdown?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { Countdown.of(it, s.now) }
     // Each part is one child here: Glance drops what a column holds past ten.
     Column(

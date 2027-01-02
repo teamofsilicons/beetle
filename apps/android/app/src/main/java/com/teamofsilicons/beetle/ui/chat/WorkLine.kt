@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Live
 import com.teamofsilicons.beetle.data.Who
@@ -54,7 +55,7 @@ import kotlinx.coroutines.launch
  * Kept while the app runs.
  */
 private object WorkOpen {
-    private val ids = mutableStateMapOf<String, Boolean>()
+    private val ids by own { mutableStateMapOf<String, Boolean>() }
     private fun name(e: Entry, inside: Boolean) = if (inside) "in:${e.id}" else e.id
 
     fun has(turns: List<Entry>, inside: Boolean): Boolean = turns.any { ids.containsKey(name(it, inside)) }

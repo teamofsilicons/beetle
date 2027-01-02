@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import com.teamofsilicons.beetle.Beetle
 
 /** One line about what was just done, with a way to take it back: a toast can't carry a button. */
 object Told {
@@ -37,7 +38,8 @@ object Told {
     var now by mutableStateOf<Note?>(null)
         private set
 
-    fun say(text: String, action: String? = null, run: () -> Unit = {}) { now = Note(text, action, run) }
+    /** What its button does is done for the account it was said in. */
+    fun say(text: String, action: String? = null, run: () -> Unit = {}) { val seat = Beetle.seat; now = Note(text, action) { seat.inside(run) } }
     fun clear() { now = null }
 }
 

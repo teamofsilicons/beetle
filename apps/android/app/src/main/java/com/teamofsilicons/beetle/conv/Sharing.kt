@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutManagerCompat
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.AccountPick
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.Locals
 import com.teamofsilicons.beetle.data.LocalError
@@ -74,6 +76,8 @@ class Shared(val text: String?, key: String?, coming: Int = 0) {
     /** The chat it is for; null until the carbon picks one. */
     var key by mutableStateOf(key)
         internal set
+    /** The account whose chat that is. */
+    internal var seat: Seat? = null
     val files = mutableStateListOf<Attachment>()
     var coming by mutableIntStateOf(coming)
         internal set
@@ -95,6 +99,8 @@ object Sharing {
     /** Goes up each time a share is ready for a chat (copied in, or just aimed at one): a chat on screen looks again. */
     var arrivals by mutableIntStateOf(0)
         private set
+
+    private fun mine(s: Shared, key: String) = s.key == key && s.seat === Beetle.seat
 
     /** The share still waiting for the carbon to pick its chat (the newest, when another app shared again meanwhile). */
     val unaimed: Shared? get() = waiting.lastOrNull { it.key == null }
@@ -135,11 +141,11 @@ object Sharing {
      */
     fun receive(context: Context, intent: Intent): Shared? {
         val read = runCatching { ShareIntake.read(describe(intent)) }.getOrNull() ?: return null
-        val s = Shared(read.text, read.key, coming = read.files.size)
+        val s = Shared(read.text, read.key, coming = read.files.size).aimed()
         // Shared again before a chat was picked for the last one: the newest is what is meant.
         if (s.key == null) left()
         waiting.add(s)
-        if (read.files.isNotEmpty()) s.job = Beetle.scope.launch { bringIn(context.applicationContext, s, read.files.map(Uri::parse), intent.type) }
+        if (read.files.isNotEmpty()) s.job = Beetle.always.launch { bringIn(context.applicationContext, s, read.files.map(Uri::parse), intent.type) }
         else arrivals++
         return s
     }
@@ -167,11 +173,11 @@ object Sharing {
     }
 
     /** Words from inside Beetle (a link from the viewer, say), for the chat [key] or the one the carbon picks. */
-    fun hold(text: String, key: String?): Shared = Shared(text, key).also { if (key == null) left(); waiting.add(it); arrivals++ }
+    fun hold(text: String, key: String?): Shared = Shared(text, key).aimed().also { if (key == null) left(); waiting.add(it); arrivals++ }
 
     /** A file Beetle made itself (a photo a silicon asked for), for the chat [key]. */
     fun hold(context: Context, file: File, name: String, mime: String, key: String?): Shared {
-        val s = Shared(null, key)
+        val s = Shared(null, key).aimed()
         val moved = Locals.moveIn(context, file, name)
         s.files.add(Locals.attachment(moved, Locals.About(moved.name, mime, moved.length())))
         waiting.add(s)
@@ -179,16 +185,19 @@ object Sharing {
         return s
     }
 
-    fun aim(s: Shared, key: String) { s.key = key; arrivals++ }
+    fun aim(s: Shared, key: String) { s.key = key; s.aimed(); arrivals++ }
+
+    /** A chat is one account's: that of the one it was picked in. */
+    private fun Shared.aimed() = apply { seat = if (key == null) null else Beetle.seat }
 
     /** The chat it named is not there: the carbon picks one. */
-    fun unaim(s: Shared) { s.key = null }
+    fun unaim(s: Shared) { s.key = null; s.seat = null }
 
     /** The chat [key] opened: every finished share for it goes into its composer, oldest first. Ones still being copied come when they are done. */
-    fun take(key: String): List<Shared> = waiting.filter { it.key == key && it.ready }.also { waiting.removeAll(it) }
+    fun take(key: String): List<Shared> = waiting.filter { mine(it, key) && it.ready }.also { waiting.removeAll(it) }
 
     /** Whether files for [key] are still being copied in (its composer says so). */
-    fun comingFor(key: String): Int = waiting.filter { it.key == key }.sumOf { it.coming }
+    fun comingFor(key: String): Int = waiting.filter { mine(it, key) }.sumOf { it.coming }
 
     /** Turned down: its copying stops and its files leave the phone. Only this share: another is untouched. */
     fun drop(s: Shared) {
@@ -197,13 +206,16 @@ object Sharing {
         s.files.forEach { Locals.forget(Beetle.app, it.local) }
     }
 
+    /** The account is signed out: what was meant for its chats goes. */
+    fun forget() = waiting.filter { it.seat === Beetle.seat }.forEach(::drop)
+
     /** "Send to…" was left without a chat being picked: what waited there is turned down. */
     fun left() = waiting.filter { it.key == null }.forEach { drop(it) }
 }
 
 /** "Send to…": what was shared, and the chats, newest first, to pick the one it goes to. */
 @Composable
-fun ShareToScreen(nav: Nav) {
+fun ShareToScreen(nav: Nav, onAccount: (Seat) -> Unit) {
     val rail by Beetle.repo.rail.collectAsState()
     val shared = Sharing.unaimed
     var filter by remember(shared) { mutableStateOf("") }
@@ -217,6 +229,9 @@ fun ShareToScreen(nav: Nav) {
             return
         }
         SharedPreview(shared)
+        // Whose chats these are, and the other accounts it could go from.
+        val seats by Beetle.accounts.all.collectAsState()
+        if (Beetle.accounts.several) AccountPick(seats.filter { it.chosen }, Beetle.seat, onAccount)
         val shown = remember(rail, filter) {
             val q = filter.trim().lowercase()
             // A silicon that was never deployed has no chat to send to.

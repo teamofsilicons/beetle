@@ -30,6 +30,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofenceStatusCodes
@@ -39,6 +40,8 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.android.gms.tasks.Task
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.Attention
 import com.teamofsilicons.beetle.data.BeetleJson
@@ -143,17 +146,19 @@ val phoneName: String get() = listOf(Build.MANUFACTURER.replaceFirstChar { it.up
  * set: places entered or left (geofences), times (alarms), Bluetooth devices connecting (the
  * car, headphones) and Wi-Fi networks joined or left. A rule that fires shows its notification here
  * at once and goes to its silicon as a ting. Which silicon may use which part is the carbon's to
- * say: a silicon asks, and the carbon answers here (the requests).
+ * say: a silicon asks, and the carbon answers here (the requests). Each account has its own of all this: what was
+ * allowed in one is allowed in no other.
  */
-class Phone(private val app: Application, private val api: Api, private val prefs: Prefs, private val scope: CoroutineScope) {
+class Phone(private val app: Application, private val api: Api, private val prefs: Prefs, private val scope: CoroutineScope, private val seat: Seat) {
+    private val own = seat.shared("beetle-phone")
     private val _state = MutableStateFlow(prefs.phoneState?.let { runCatching { BeetleJson.decodeFromString(PhoneState.serializer(), it) }.getOrNull() } ?: PhoneState())
     val state: StateFlow<PhoneState> = _state.asStateFlow()
     private val lock = Mutex()
     private var lastCheckIn = 0L
     private var lastCan = ""
 
-    val signals = Signals(app)
-    val parts = Parts(app, signals)
+    val signals = Signals(app, seat)
+    val parts = Parts(app, signals, own)
 
     private val _placesWork = MutableStateFlow(true)
     /** False while Android can't watch places (Google Location Accuracy off, say): silicons are told, and Phone tools offers the fix. */
@@ -169,7 +174,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * what the phone allows changed (in Android's settings, say), which silicons should know at once.
      */
     fun checkIn(force: Boolean = false) {
-        if (!Beetle.repo.signedIn) return
+        if (!seat.repo.signedIn) return
         val now = System.currentTimeMillis()
         val can = canWords()
         settleOwed()
@@ -202,7 +207,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
         lastCheckIn = System.currentTimeMillis()
         lastCan = can
         try {
-            val got = api.put("/api/phone/devices/${Api.enc(prefs.deviceId)}", device()).decode<PhoneState>()
+            // The other accounts' sign-ins go with it: one phone has one push token, and it is taken from whoever is not named.
+            val got = api.request("PUT", "/api/phone/devices/${Api.enc(prefs.deviceId)}", device(), beside = true).decode<PhoneState>()
             adopt(got)
             inbox()
             flush()
@@ -226,12 +232,14 @@ class Phone(private val app: Application, private val api: Api, private val pref
             // It shows a push marked `quiet` without a sound: what comes while they use another device.
             "hushes" to true,
             // What Beetle locks the words in a push with, for this phone alone to read (notify/Sealed.kt).
-            "words_key" to (if (Push.enabled) Beetle.store.wordsKey() else null),
+            "words_key" to (if (Push.enabled) seat.store.wordsKey() else null),
             "can" to JsonObject(
                 json("notify" to Notifier.allowed(app), "location" to locationLevel(), "exact_alarms" to exactAlarms(), "places" to _placesWork.value, "bluetooth" to bluetooth(), "wifi" to can().wifi) +
                     parts.states().mapValues { (_, s) -> JsonPrimitive(s == "on") } +
                     // It knows Always allow, Ask each time and Deny, and asks before each thing (the "permit" item).
-                    ("choices" to JsonPrimitive(true)),
+                    ("choices" to JsonPrimitive(true)) +
+                    // It knows what a push about an organization is, and one about an account that is gone.
+                    ("orgs" to JsonPrimitive(true)),
             ),
             // The kinds of condition a rule may be made of here, and what the phone tells of itself.
             "conditions" to JsonArray(Conditions.KINDS.map { JsonPrimitive(it) }),
@@ -266,7 +274,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** The home screen's widgets may have changed (one added, gone or resized): Beetle hears, unless it knows already. */
     fun spotsChanged() {
-        if (!Beetle.repo.signedIn) return
+        if (!seat.repo.signedIn) return
         val now = spotsJson().toString()
         if (now == spotsTold && System.currentTimeMillis() - spotsToldAt < 6 * 3600_000L) return
         scope.launch { tellSpots() }
@@ -277,7 +285,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * The widgets call this themselves: they are put on the home screen while the app sleeps.
      */
     suspend fun tellSpots() {
-        if (!Beetle.repo.signedIn) return
+        if (!seat.repo.signedIn) return
         val body = spotsJson()
         try {
             val got = api.put("/api/phone/devices/${Api.enc(prefs.deviceId)}/spots", json("spots" to body)).decode<SpotsAnswer>()
@@ -337,7 +345,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** Reads everything again: what silicons set, and what they sent. */
     suspend fun sync() {
-        if (!Beetle.repo.signedIn) return
+        if (!seat.repo.signedIn) return
         // What the phone allows changed since Beetle last heard (or this is a new start): it hears now.
         if (canWords() != lastCan) return register()
         try {
@@ -372,14 +380,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     // ---------- who may use what ----------
 
-    /** Whether Beetle's own page is on screen. */
-    @Volatile var inApp = false
-
     /** That page is the one they use: a silicon's request shows over it, not as a notification. Under a bubble or Ask, nobody would see it. */
-    private val asksThere get() = Beetle.front.window.value is com.teamofsilicons.beetle.MainActivity
-
-    /** Beetle's window has the carbon's attention: Android lets it read the clipboard only then. */
-    @Volatile var inFront = false
+    private val asksThere get() = Beetle.front.window.value is com.teamofsilicons.beetle.MainActivity && Beetle.accounts.now.value === seat
 
     // A change made where Android's steps follow at once (ui/PhoneSetup.kt) names this phone ([here]);
     // without the name, Beetle sends the carbon's phones a notice to turn on what is still off.
@@ -427,7 +429,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         val asked = _state.value.requests.firstOrNull { it.id == id }
         val parts = shown ?: asked?.caps
         val yes = answer == "allow" || PermitAnswer.of(answer)?.yes == true
-        Beetle.notifier.cancelAccess(id)
+        seat.notifier.cancelAccess(id)
         return try {
             val got = api.post("/api/phone/requests/${Api.enc(id)}", answerBody(answer, prefs.deviceId, parts))
             answered(got.decode<PhoneState>())
@@ -447,14 +449,14 @@ class Phone(private val app: Application, private val api: Api, private val pref
     /** Things silicons want to do that wait for the carbon's answer, oldest first: kept until they are answered, here or anywhere. */
     val permits: StateFlow<List<InboxItem>> = _permits.asStateFlow()
 
-    private fun items(key: String): List<InboxItem> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString(key, null)
+    private fun items(key: String): List<InboxItem> = own.getString(key, null)
         ?.let { runCatching { BeetleJson.decodeFromString(ListSerializer(InboxItem.serializer()), it) }.getOrNull() }.orEmpty()
 
     private fun keepPermits(change: (List<InboxItem>) -> List<InboxItem>) = synchronized(_permits) {
         val next = change(_permits.value)
         if (next == _permits.value) return@synchronized
         _permits.value = next
-        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().putString("permits", BeetleJson.encodeToString(ListSerializer(InboxItem.serializer()), next)).apply()
+        own.edit().putString("permits", BeetleJson.encodeToString(ListSerializer(InboxItem.serializer()), next)).apply()
     }
 
     /**
@@ -500,7 +502,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     private fun permitGone(id: String) {
         keepPermits { list -> list.filterNot { it.id == id } }
-        Beetle.notifier.cancelPermit(id)
+        seat.notifier.cancelPermit(id)
     }
 
     private val _owed = MutableStateFlow(prefs.phoneOwed?.let { runCatching { BeetleJson.decodeFromString(PhoneOwed.serializer(), it) }.getOrNull() })
@@ -517,7 +519,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** The carbon answered (turn on, or not now), here or from the notification: not asked again until a silicon asks again. */
     fun owedDone() {
-        _owed.value?.notes?.forEach { Beetle.notifier.cancelSetup(it) }
+        _owed.value?.notes?.forEach { seat.notifier.cancelSetup(it) }
         owe(null)
     }
 
@@ -573,7 +575,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         scope.launch { weigh() }
         if (before.widgets != s.widgets || before.spots != s.spots) SiliconWidgets.redraw(app)
         // A request answered (here or anywhere) is no longer asked in the shade.
-        before.requests.filter { q -> s.requests.none { it.id == q.id } }.forEach { Beetle.notifier.cancelAccess(it.id) }
+        before.requests.filter { q -> s.requests.none { it.id == q.id } }.forEach { seat.notifier.cancelAccess(it.id) }
     }.also { wifi() }
 
     /** Whether their phones stay quiet while they use another device: said for all of them. Shown at once; what went wrong, or null. */
@@ -601,8 +603,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
         if (item != null && hush) quiet.add(item)
         sync()
         if (item == null || hush) return
-        val up = Beetle.notifier.itemsUp().firstOrNull { it.item == item && it.hushed } ?: return
-        if (up.kind == "access") _state.value.requests.firstOrNull { it.id == item }?.let { Beetle.notifier.accessAsk(it, hush = false) }
+        val up = seat.notifier.itemsUp().firstOrNull { it.item == item && it.hushed } ?: return
+        if (up.kind == "access") _state.value.requests.firstOrNull { it.id == item }?.let { seat.notifier.accessAsk(it, hush = false) }
         else read(up.seq - 1)?.items?.firstOrNull { it.id == item }?.takeIf { it.answered == null }?.let { aloud(it) }
         loud(loud() - item)
     }
@@ -612,12 +614,12 @@ class Phone(private val app: Application, private val api: Api, private val pref
         if (item.kind == "locate") return
         if (item.kind != "action") return show(item, hush = false)
         val w = _waiting.value.firstOrNull { it.item.id == item.id } ?: return
-        Need.entries.firstOrNull { it.name == w.need }?.let { Beetle.notifier.actionAsk(item, it, hush = false) }
+        Need.entries.firstOrNull { it.name == w.need }?.let { seat.notifier.actionAsk(item, it, hush = false) }
     }
 
     private val quiet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private fun loud(): Set<String> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getStringSet("loud", null).orEmpty()
-    private fun loud(ids: Set<String>) = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().putStringSet("loud", ids.toList().takeLast(50).toSet()).apply()
+    private fun loud(): Set<String> = own.getStringSet("loud", null).orEmpty()
+    private fun loud(ids: Set<String>) = own.edit().putStringSet("loud", ids.toList().takeLast(50).toSet()).apply()
     private fun hushed(item: InboxItem): Boolean = when (item.id) { in loud() -> false; in quiet -> true; else -> Arrivals.hushed() }
 
     private suspend fun read(after: Long): PhoneInbox? =
@@ -625,12 +627,12 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     /** What is up in the shade and was answered on another device, or is gone from Beetle, goes here too. */
     private suspend fun settleShown() {
-        val up = Beetle.notifier.itemsUp() + _permits.value.map { ShownItem(Notifier.idOf("permit:${it.id}"), it.id, it.kind, it.seq, hushed = false) }
+        val up = seat.notifier.itemsUp() + _permits.value.map { ShownItem(Notifier.idOf("permit:${it.id}"), it.id, it.kind, it.seq, hushed = false) }
         if (up.isEmpty()) return
         val from = up.filter { it.seq > 0 }.minOfOrNull { it.seq }
         val got = if (from == null) PhoneInbox() else read(from - 1) ?: PhoneInbox()
         val gone = Tellings.settled(up, got.items, got.seq, _state.value.requests.map { it.id }.toSet())
-        Beetle.notifier.settle(gone)
+        seat.notifier.settle(gone)
         keepPermits { list -> list.filterNot { p -> gone.any { it.item == p.id } } }
     }
 
@@ -660,14 +662,14 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     private suspend fun show(item: InboxItem, hush: Boolean) {
         when (item.kind) {
-            "notify" -> onceAndroidSaid("notify") { Beetle.notifier.notice(item.id, item.silicon, item.title, item.text, item.link, item.chat ?: item.silicon?.let { chatOf(it) }, item.seq, hush) }
-            "ask" -> onceAndroidSaid("notify") { Beetle.notifier.question(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
-            "photo" -> onceAndroidSaid("notify") { Beetle.notifier.photoAsk(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
-            "alarm" -> if (item.alarm != null) onceAndroidSaid("notify") { Beetle.notifier.clockOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
-            "widget" -> Beetle.notifier.widgetOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
+            "notify" -> onceAndroidSaid("notify") { seat.notifier.notice(item.id, item.silicon, item.title, item.text, item.link, item.chat ?: item.silicon?.let { chatOf(it) }, item.seq, hush) }
+            "ask" -> onceAndroidSaid("notify") { seat.notifier.question(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
+            "photo" -> onceAndroidSaid("notify") { seat.notifier.photoAsk(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
+            "alarm" -> if (item.alarm != null) onceAndroidSaid("notify") { seat.notifier.clockOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush) }
+            "widget" -> seat.notifier.widgetOffer(item.copy(chat = item.chat ?: item.silicon?.let { chatOf(it) }), hush)
             // A silicon asks to use parts of the phone: with Beetle open the request shows there (ui/Access.kt).
             "access" -> _state.value.requests.firstOrNull { it.id == item.id }?.let { q ->
-                if (!asksThere) Beetle.notifier.accessAsk(q, hush)
+                if (!asksThere) seat.notifier.accessAsk(q, hush)
             }
             // Allowed somewhere else (the web, another phone): this phone's own settings may still be off.
             // Asked over the page (ui/Access.kt), now or when Beetle is next opened; in the shade
@@ -677,17 +679,17 @@ class Phone(private val app: Application, private val api: Api, private val pref
                 if (off.isNotEmpty()) {
                     val note = item.handle ?: item.silicon?.id ?: "all"
                     owe((_owed.value ?: PhoneOwed()).adding(off, item.silicon, note))
-                    if (!asksThere) Beetle.notifier.setupAsk(item, off, capWords(off, _state.value.caps), note, hush)
+                    if (!asksThere) seat.notifier.setupAsk(item, off, capWords(off, _state.value.caps), note, hush)
                 }
             }
             // Asked before each thing: with Beetle open over the page (ui/Access.kt), else in the shade.
             "permit" -> {
                 keepPermits { list -> list.filterNot { it.id == item.id } + item }
-                if (!asksThere) Beetle.notifier.permitAsk(item, hush)
+                if (!asksThere) seat.notifier.permitAsk(item, hush)
             }
             "action" -> onceAndroidSaid(item.part) { act(item, hush) }
             // A command on one of their computers waits for a yes, and that computer lets this phone give it.
-            "computer" -> { Beetle.computers.changed(); if (!asksThere) Beetle.notifier.commandAsk(item, hush) }
+            "computer" -> { seat.computers.changed(); if (!asksThere) seat.notifier.commandAsk(item, hush) }
             "locate" -> onceAndroidSaid("location") {
                 // A push has a few seconds: rather where it last was than nothing at all.
                 val here = locate(6_000)
@@ -728,7 +730,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         Design.ticked(w.copy(rows = w.rows.map { if (it.id == row && it.check != null) it.copy(check = checked) else it }), row, checked)
 
     /** The chat with a silicon of this Beetle, by its handle (si:<id> is shown as s:<handle> in the list). */
-    private fun chatOf(who: Who): String? = Beetle.repo.rail.value.items.firstOrNull { it.isSilicon && (it.id == who.id) }?.key
+    private fun chatOf(who: Who): String? = seat.repo.rail.value.items.firstOrNull { it.isSilicon && (it.id == who.id) }?.key
 
     // ---------- where the phone is ----------
 
@@ -760,7 +762,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
     private var fencesSet = false
 
     private fun fenceIntent(): PendingIntent = PendingIntent.getBroadcast(
-        app, 1, Intent(app, GeofenceReceiver::class.java).setAction(GeofenceReceiver.ACTION),
+        app, 1, Intent(app, GeofenceReceiver::class.java).setAction(GeofenceReceiver.ACTION).forSeat(seat),
         PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
     )
 
@@ -771,7 +773,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
         client.removeGeofences(fenceIntent())
         fencesSet = true
         if (locationLevel() != "always") return
-        val places = _state.value.places.take(90)
+        // Android watches a hundred for the whole app: several accounts share them.
+        val places = _state.value.places.take(90 / Beetle.accounts.all.value.size.coerceAtLeast(1))
         if (places.isEmpty()) return
         val list = places.map {
             Geofence.Builder().setRequestId(it.name)
@@ -813,15 +816,15 @@ class Phone(private val app: Application, private val api: Api, private val pref
     private var nearSet = false
     private val nearLock = Mutex()
 
-    private fun nearKept(): NearKept? = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString("near", null)
+    private fun nearKept(): NearKept? = own.getString("near", null)
         ?.let { runCatching { BeetleJson.decodeFromString(NearKept.serializer(), it) }.getOrNull() }
 
-    private fun keepNear(k: NearKept?) = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit()
+    private fun keepNear(k: NearKept?) = own.edit()
         .apply { if (k == null) remove("near") else putString("near", BeetleJson.encodeToString(NearKept.serializer(), k)) }.apply()
 
     // Its own PendingIntent, so these come and go without touching the geofences of the carbon's places.
     private fun nearIntent(): PendingIntent = PendingIntent.getBroadcast(
-        app, 3, Intent(app, GeofenceReceiver::class.java).setAction(GeofenceReceiver.NEAR),
+        app, 3, Intent(app, GeofenceReceiver::class.java).setAction(GeofenceReceiver.NEAR).forSeat(seat),
         PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
     )
 
@@ -834,7 +837,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
     @SuppressLint("MissingPermission")
     suspend fun nearLook(force: Boolean = false) = nearLock.withLock {
         val rules = Near.rules(_state.value.rules)
-        if (!Beetle.repo.signedIn || rules.isEmpty() || locationLevel() != "always") {
+        if (!seat.repo.signedIn || rules.isEmpty() || locationLevel() != "always") {
             runCatching { LocationServices.getGeofencingClient(app).removeGeofences(nearIntent()) }
             if (rules.isEmpty()) keepNear(null)
             return@withLock
@@ -847,7 +850,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         if (here == null) {
             // No fix: what it knew stays watched, and it asks again when the phone can say where it is.
             if (kept != null) nearFences(kept, rules)
-            NearWorker.later(app)
+            NearWorker.later(app, seat)
             return@withLock
         }
         val got = try {
@@ -855,7 +858,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         } catch (e: ApiError) {
             Log.i(TAG, "Places nearby: ${e.saying}")
             if (kept != null) nearFences(kept, rules)
-            NearWorker.later(app)
+            NearWorker.later(app, seat)
             return@withLock
         }
         // A rule Beetle could not look up this time keeps the places it had while they are still around.
@@ -866,7 +869,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         val next = NearKept(here.latitude, here.longitude, System.currentTimeMillis(), wanted, found, kept?.inside.orEmpty().filter { it in keys }.toSet(), kept?.fired.orEmpty().filterKeys { it in ids })
         keepNear(next)
         nearFences(next, rules)
-        if (!got.ok) NearWorker.later(app)
+        if (!got.ok) NearWorker.later(app, seat)
     }.also { weigh() }
 
     @SuppressLint("MissingPermission")
@@ -899,7 +902,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * about. A rule fires on coming near, once, and not again until its `again` minutes have passed.
      */
     suspend fun onNear(id: String, entered: Boolean, where: Location?) {
-        if (id == Near.AREA) { if (!entered) NearWorker.now(app); return }
+        if (id == Near.AREA) { if (!entered) NearWorker.now(app, seat); return }
         val (ruleId, i) = Near.parse(id) ?: return
         val now = Instant.now()
         // One of several conditions: where the phone is changed, and the rule is looked at as a whole.
@@ -943,14 +946,14 @@ class Phone(private val app: Application, private val api: Api, private val pref
     val watchesBluetooth: Boolean get() = waitsOn("bluetooth")
 
     /** The devices connected, as they were told of one by one since the phone started; and what sound goes to now, which Android does say. */
-    private fun linked(): Set<String> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getStringSet("linked", null).orEmpty()
+    private fun linked(): Set<String> = own.getStringSet("linked", null).orEmpty()
 
     /**
      * A paired device connected or disconnected. A device can drop and come back within seconds
      * (a car starting, a headset waking): a rule fires at most once in a few minutes.
      */
     suspend fun onBluetooth(name: String, connected: Boolean) {
-        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().putStringSet("linked", if (connected) linked() + name else linked() - name).apply()
+        own.edit().putStringSet("linked", if (connected) linked() + name else linked() - name).apply()
         bluetoothFires(_state.value.rules, name, connected, Instant.now())
             .forEach { fire(it, device = name, event = if (connected) "connect" else "disconnect") }
         weigh()
@@ -981,7 +984,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
     }
 
     private fun wifiIntent(): PendingIntent = PendingIntent.getBroadcast(
-        app, 2, Intent(app, WifiReceiver::class.java).setAction(WifiReceiver.ACTION),
+        app, 2, Intent(app, WifiReceiver::class.java).setAction(WifiReceiver.ACTION).forSeat(seat),
         PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0),
     )
 
@@ -994,15 +997,15 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * A phone with no mobile data notices that it left at Beetle's next look in the background.
      */
     suspend fun wifi() {
-        if (!Beetle.repo.signedIn || !watchesWifi || !can().wifi) {
+        if (!seat.repo.signedIn || !watchesWifi || !can().wifi) {
             wifiWatch?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
             wifiWatch = null
             if (wifiSeen) {
                 runCatching { connectivity.unregisterNetworkCallback(wifiIntent()) }
-                WifiLeftWorker.cancel(app)
+                WifiLeftWorker.cancel(app, seat)
                 leaveWaits = false
                 // Not watching: the network last seen says nothing about what happens from here.
-                app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().remove("wifi").remove("wifi_seen").apply()
+                own.edit().remove("wifi").remove("wifi_seen").apply()
             }
             return
         }
@@ -1016,7 +1019,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         wifiLook()
     }
 
-    private val wifiSeen: Boolean get() = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getBoolean("wifi_seen", false)
+    private val wifiSeen: Boolean get() = own.getBoolean("wifi_seen", false)
 
     /** The network now against the one last seen: the rules for leaving the one and joining the other fire. */
     private suspend fun wifiLook(lost: Network? = null) {
@@ -1032,9 +1035,9 @@ class Phone(private val app: Application, private val api: Api, private val pref
             } else if (!leaveWaits && wifiCarries()) {
                 // Once per stay on Wi-Fi, and only once Wi-Fi carries the internet: until then the wait would be over at once.
                 leaveWaits = true
-                WifiLeftWorker.wait(app)
+                WifiLeftWorker.wait(app, seat)
             }
-            val p = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE)
+            val p = own
             val seen = p.getBoolean("wifi_seen", false)
             val before = p.getString("wifi", null)
             p.edit().putBoolean("wifi_seen", true).putString("wifi", now).apply()
@@ -1094,8 +1097,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
      * for what Android tells nobody ([LookWorker]).
      */
     suspend fun weigh() {
-        if (!Beetle.repo.signedIn) return
-        val store = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE)
+        if (!seat.repo.signedIn) return
+        val store = own
         val fired = weighing.withLock {
             val rules = weighed
             looks(rules)
@@ -1117,10 +1120,10 @@ class Phone(private val app: Application, private val api: Api, private val pref
     }
 
     /** When the geofence of each place last told, above zero for arriving and below for leaving. */
-    private fun placeNews(): Map<String, Long> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString("placed", null)
+    private fun placeNews(): Map<String, Long> = own.getString("placed", null)
         ?.let { runCatching { BeetleJson.decodeFromString(NEWS, it) }.getOrNull() }.orEmpty()
 
-    private fun placed(name: String, entered: Boolean) = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit()
+    private fun placed(name: String, entered: Boolean) = own.edit()
         .putString("placed", BeetleJson.encodeToString(NEWS, placeNews() + (name to System.currentTimeMillis() * (if (entered) 1 else -1)))).apply()
 
     private suspend fun facts(rules: List<Rule>): Facts {
@@ -1157,7 +1160,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.toEpochMilli() + 500, alarmIntent(LOOK))
         val kinds = rules.flatMap { Conditions.leaves(it.whenOf) }.map { it.kind }.toSet()
         val told = kinds.any { it in setOf("battery", "charging", "app", "signal", "bluetooth") }
-        LookWorker.schedule(app, quarter = told, charging = "charging" in kinds || "battery" in kinds)
+        LookWorker.schedule(app, seat, quarter = told, charging = "charging" in kinds || "battery" in kinds)
         if (told && lookOn == null) {
             val r = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { scope.launch { weigh() } } }
             val f = IntentFilter().apply { LOOK_ON.forEach(::addAction) }
@@ -1166,7 +1169,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
             lookOn = r
         } else if (!told) lookOn?.let { runCatching { app.unregisterReceiver(it) }; lookOn = null }
         // On screen, what nobody tells of (steps, the light) is looked at every half minute.
-        if (told && inApp) { if (ticking?.isActive != true) ticking = scope.launch { while (inApp) { delay(30_000); weigh() } } }
+        if (told && Beetle.inApp) { if (ticking?.isActive != true) ticking = scope.launch { while (Beetle.inApp) { delay(30_000); weigh() } } }
     }
 
     // ---------- what a silicon wants done with a part of the phone ----------
@@ -1175,12 +1178,12 @@ class Phone(private val app: Application, private val api: Api, private val pref
     /** Actions that take the carbon: Beetle open, a photo picked, Android's leave for one thing (ui/Actions.kt asks). */
     val waiting: StateFlow<List<Waiting>> = _waiting.asStateFlow()
 
-    private fun prefsWaiting(): List<Waiting> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString("waiting", null)
+    private fun prefsWaiting(): List<Waiting> = own.getString("waiting", null)
         ?.let { runCatching { BeetleJson.decodeFromString(ListSerializer(Waiting.serializer()), it) }.getOrNull() }.orEmpty()
 
     private fun keepWaiting(list: List<Waiting>) {
         _waiting.value = list
-        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().putString("waiting", BeetleJson.encodeToString(ListSerializer(Waiting.serializer()), list)).apply()
+        own.edit().putString("waiting", BeetleJson.encodeToString(ListSerializer(Waiting.serializer()), list)).apply()
     }
 
     /** Does what a silicon asked, or asks the carbon when it takes them. Beetle checked who may; the phone looks again for itself. */
@@ -1191,12 +1194,12 @@ class Phone(private val app: Application, private val api: Api, private val pref
         val s = _state.value.silicons.firstOrNull { it.handle == item.handle || it.id == item.silicon?.id }
         if (s == null || mode == null || !s.allowed || !may(mode, s.access[part])) return acted(item.id, "refused", error = "They have not allowed you ${capLabel(part, _state.value.caps).lowercase()} on this phone.")
         try {
-            val done = withTimeoutOrNull(20_000) { parts.act(part, action, Args(item.args ?: JsonObject(emptyMap())), inFront) } ?: throw PartProblem("The phone took too long.")
+            val done = withTimeoutOrNull(20_000) { parts.act(part, action, Args(item.args ?: JsonObject(emptyMap())), Beetle.inFront) } ?: throw PartProblem("The phone took too long.")
             acted(item.id, "done", result = done)
         } catch (e: PartWaits) {
             keepWaiting(_waiting.value.filterNot { it.item.id == item.id || it.old } + Waiting(item, e.need.name, System.currentTimeMillis()))
             acted(item.id, "waiting")
-            if (!asksThere) Beetle.notifier.actionAsk(item, e.need, hush)
+            if (!asksThere) seat.notifier.actionAsk(item, e.need, hush)
         } catch (e: PartProblem) {
             acted(item.id, e.state, error = e.words)
         } catch (e: Exception) {
@@ -1213,14 +1216,14 @@ class Phone(private val app: Application, private val api: Api, private val pref
     suspend fun goOn(id: String) {
         val w = _waiting.value.firstOrNull { it.item.id == id } ?: return
         keepWaiting(_waiting.value - w)
-        Beetle.notifier.cancelAction(id)
+        seat.notifier.cancelAction(id)
         if (!w.old) act(w.item)
     }
 
     /** They did it themselves (picked photos: [result]), or would rather not. */
     suspend fun settle(id: String, result: JsonObject?) {
         keepWaiting(_waiting.value.filterNot { it.item.id == id })
-        Beetle.notifier.cancelAction(id)
+        seat.notifier.cancelAction(id)
         if (result != null) acted(id, "done", result = result) else acted(id, "refused", error = "They did not want to.")
     }
 
@@ -1233,7 +1236,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         }
     }
 
-    private val outbox: File get() = File(app.filesDir, "actions").apply { mkdirs() }
+    private val outbox: File get() = File(app.filesDir, seat.named("actions")).apply { mkdirs() }
 
     /** False when Beetle can't be reached now. */
     private suspend fun tell(id: String, body: JsonObject): Boolean = try {
@@ -1256,7 +1259,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
     // ---------- rules: times ----------
 
     private fun alarmIntent(rule: String): PendingIntent = PendingIntent.getBroadcast(
-        app, Notifier.idOf("rule:$rule"), Intent(app, AlarmReceiver::class.java).setAction(AlarmReceiver.ACTION).putExtra("rule", rule),
+        app, Notifier.idOf("rule:$rule"), Intent(app, AlarmReceiver::class.java).setAction(AlarmReceiver.ACTION).putExtra("rule", rule).forSeat(seat),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -1292,7 +1295,7 @@ class Phone(private val app: Application, private val api: Api, private val pref
         val n = r.notify
         if (n != null && (n.title.isNotBlank() || n.text.isNotBlank())) {
             val who = _state.value.silicons.firstOrNull { it.id == r.silicon || it.handle == r.handle }?.who
-            Beetle.notifier.notice("rule:${r.id}:${System.currentTimeMillis() / 60_000}", who, n.title, n.text, null, r.handle?.let { "s:$it" })
+            seat.notifier.notice("rule:${r.id}:${System.currentTimeMillis() / 60_000}", who, n.title, n.text, null, r.handle?.let { "s:$it" })
         }
         // Marked here at once, so a one-time rule is not set again for the moment that just passed.
         val at = Instant.now().toString()
@@ -1309,10 +1312,10 @@ class Phone(private val app: Application, private val api: Api, private val pref
 
     private val events = BeetleJson.let { ListSerializer(PhoneEvent.serializer()) }
 
-    private fun pending(): List<PhoneEvent> = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).getString("events", null)
+    private fun pending(): List<PhoneEvent> = own.getString("events", null)
         ?.let { runCatching { BeetleJson.decodeFromString(events, it) }.getOrNull() } ?: emptyList()
 
-    private fun keep(list: List<PhoneEvent>) = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit()
+    private fun keep(list: List<PhoneEvent>) = own.edit()
         .putString("events", BeetleJson.encodeToString(events, list.takeLast(200))).apply()
 
     private suspend fun queue(e: PhoneEvent, send: Boolean = true) {
@@ -1339,17 +1342,17 @@ class Phone(private val app: Application, private val api: Api, private val pref
         owedDone()
         runCatching { LocationServices.getGeofencingClient(app).removeGeofences(fenceIntent()) }
         runCatching { LocationServices.getGeofencingClient(app).removeGeofences(nearIntent()) }
-        NearWorker.cancel(app)
+        NearWorker.cancel(app, seat)
         val manager = app.getSystemService(AlarmManager::class.java)
         _state.value.rules.forEach { manager.cancel(alarmIntent(it.id)) }
         manager.cancel(alarmIntent(LOOK))
-        LookWorker.schedule(app, quarter = false, charging = false)
+        LookWorker.schedule(app, seat, quarter = false, charging = false)
         lookOn?.let { runCatching { app.unregisterReceiver(it) }; lookOn = null }
         signals.watchMotion(false)
         parts.pictures.forget()
-        _waiting.value.forEach { Beetle.notifier.cancelAction(it.item.id) }
+        _waiting.value.forEach { seat.notifier.cancelAction(it.item.id) }
         _waiting.value = emptyList()
-        _permits.value.forEach { Beetle.notifier.cancelPermit(it.id) }
+        _permits.value.forEach { seat.notifier.cancelPermit(it.id) }
         _permits.value = emptyList()
         turningOn(emptySet())
         taken.clear()
@@ -1359,25 +1362,25 @@ class Phone(private val app: Application, private val api: Api, private val pref
         wifiWatch?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         wifiWatch = null
         runCatching { connectivity.unregisterNetworkCallback(wifiIntent()) }
-        WifiLeftWorker.cancel(app)
+        WifiLeftWorker.cancel(app, seat)
         leaveWaits = false
         _state.value = PhoneState()
         confirmed = PhoneState()
-        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().clear().apply()
+        own.edit().clear().apply()
         SiliconWidgets.forget(app)
-        SyncWorker.cancel(app)
+        if (Beetle.accounts.only) SyncWorker.cancel(app)
     }
 
     /** After a restart or an update: geofences and alarms are set again, and the Wi-Fi network watched. */
     fun restore() {
-        if (!Beetle.repo.signedIn) return
+        if (!seat.repo.signedIn) return
         fences()
         alarms()
         nearSet = true
         scope.launch { nearLook() }
         scope.launch { wifi() }
         // Nothing is connected to a phone that just started, or not told of yet.
-        app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE).edit().remove("linked").apply()
+        own.edit().remove("linked").apply()
         scope.launch { weigh() }
         // A countdown ticks from the time since boot: after a restart it is set again.
         SiliconWidgets.redraw(app)
@@ -1430,29 +1433,37 @@ data class Waiting(val item: InboxItem, val need: String, val at: Long) {
     val old: Boolean get() = System.currentTimeMillis() - at > if (item.part in setOf("media", "clipboard", "device")) 15 * 60_000L else 24 * 3600_000L
 }
 
+private const val SLOT = "slot"
+/** A job says which account it is for by that one's place on the phone. */
+internal fun Seat.asInput() = workDataOf(SLOT to slot)
+/** The account this job is for, while it is here. One from before there were several says nothing: it is the first's. */
+internal val CoroutineWorker.seat: Seat? get() = (inputData.getString(SLOT) ?: "").let { slot -> Beetle.accounts.all.value.firstOrNull { it.slot == slot && it.signedIn } }
+
 /** Looks at the rules made of several conditions: every quarter of an hour, and as the phone starts to charge. */
 class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (Beetle.repo.signedIn) Beetle.phone.weigh()
+        seat?.run { within { phone.weigh() } }
         return Result.success()
     }
 
     companion object {
-        private var asked: String? = null
+        /** What was asked of Android last, for each account. */
+        private val asked = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         /** Android runs no app more often than this by itself. */
-        fun schedule(context: Context, quarter: Boolean, charging: Boolean) {
+        fun schedule(context: Context, seat: Seat, quarter: Boolean, charging: Boolean) {
             val m = WorkManager.getInstance(context)
             // Asked at every look: only what changed goes to Android.
-            val now = "$quarter $charging ${Beetle.phone.signals.charging()}"
-            if (now == asked) return
-            asked = now
-            if (quarter) m.enqueueUniquePeriodicWork("beetle-look", ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<LookWorker>(15, java.util.concurrent.TimeUnit.MINUTES).build())
-            else m.cancelUniqueWork("beetle-look")
-            if (charging && Beetle.phone.signals.charging() == false) m.enqueueUniqueWork(
-                "beetle-look-charging", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Constraints.Builder().setRequiresCharging(true).build()).build(),
-            ) else if (!charging) m.cancelUniqueWork("beetle-look-charging")
+            val now = "$quarter $charging ${seat.phone.signals.charging()}"
+            if (asked.put(seat.slot, now) == now) return
+            val quarterly = seat.named("beetle-look")
+            val plugged = seat.named("beetle-look-charging")
+            if (quarter) m.enqueueUniquePeriodicWork(quarterly, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<LookWorker>(15, java.util.concurrent.TimeUnit.MINUTES).setInputData(seat.asInput()).build())
+            else m.cancelUniqueWork(quarterly)
+            if (charging && seat.phone.signals.charging() == false) m.enqueueUniqueWork(
+                plugged, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Constraints.Builder().setRequiresCharging(true).build()).setInputData(seat.asInput()).build(),
+            ) else if (!charging) m.cancelUniqueWork(plugged)
         }
     }
 }
@@ -1464,8 +1475,7 @@ private suspend fun com.google.android.gms.location.FusedLocationProviderClient.
 /** Waits for the network, then sends the phone's events Beetle has not heard yet. */
 class EventWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!Beetle.repo.signedIn) return Result.success()
-        Beetle.phone.flush()
+        Beetle.accounts.all.value.filter { it.signedIn }.forEach { s -> s.within { s.phone.flush() } }
         return Result.success()
     }
 
@@ -1482,25 +1492,24 @@ class EventWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 /** Asks Beetle for the places around the phone again (it moved on, or the last asking failed), once there is a network. */
 class NearWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!Beetle.repo.signedIn) return Result.success()
-        Beetle.phone.nearLook(force = true)
+        seat?.run { within { phone.nearLook(force = true) } }
         return Result.success()
     }
 
     companion object {
         private const val NAME = "beetle-near"
-        private fun work(delayMinutes: Long) = OneTimeWorkRequestBuilder<NearWorker>()
+        private fun work(seat: Seat, delayMinutes: Long) = OneTimeWorkRequestBuilder<NearWorker>().setInputData(seat.asInput())
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setInitialDelay(delayMinutes, java.util.concurrent.TimeUnit.MINUTES)
             .build()
 
         /** The phone left the area it asked about. */
-        fun now(context: Context) { WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, work(0)) }
+        fun now(context: Context, seat: Seat) { WorkManager.getInstance(context).enqueueUniqueWork(seat.named(NAME), ExistingWorkPolicy.REPLACE, work(seat, 0)) }
 
         /** The last asking failed (no fix, no network, or the map did not answer): again in a while. */
-        fun later(context: Context) { WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, work(15)) }
+        fun later(context: Context, seat: Seat) { WorkManager.getInstance(context).enqueueUniqueWork(seat.named(NAME), ExistingWorkPolicy.KEEP, work(seat, 15)) }
 
-        fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(NAME)
+        fun cancel(context: Context, seat: Seat) = WorkManager.getInstance(context).cancelUniqueWork(seat.named(NAME))
     }
 }
 
@@ -1510,23 +1519,23 @@ class NearWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
  */
 class WifiLeftWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        if (!Beetle.repo.signedIn) return Result.success()
+        val seat = seat ?: return Result.success()
         // Android can wake it too early: the phone only just joined, or its Wi-Fi has no internet. It waits on.
-        return if (Beetle.phone.wifiLeft()) Result.success() else Result.retry()
+        return if (seat.within { seat.phone.wifiLeft() }) Result.success() else Result.retry()
     }
 
     companion object {
         private const val NAME = "beetle-wifi-left"
 
-        fun wait(context: Context) {
-            val work = OneTimeWorkRequestBuilder<WifiLeftWorker>()
+        fun wait(context: Context, seat: Seat) {
+            val work = OneTimeWorkRequestBuilder<WifiLeftWorker>().setInputData(seat.asInput())
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.METERED).build())
                 .build()
             // Keep: one wait at a time, and one that is waiting on after an early wake stays.
-            WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.KEEP, work)
+            WorkManager.getInstance(context).enqueueUniqueWork(seat.named(NAME), ExistingWorkPolicy.KEEP, work)
         }
 
-        fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(NAME)
+        fun cancel(context: Context, seat: Seat) = WorkManager.getInstance(context).cancelUniqueWork(seat.named(NAME))
     }
 }
 

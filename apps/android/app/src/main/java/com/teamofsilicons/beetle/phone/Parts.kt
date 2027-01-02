@@ -76,10 +76,10 @@ class Args(private val o: JsonObject) {
     }
 }
 
-class Parts(private val app: Application, private val signals: Signals) {
+class Parts(private val app: Application, private val signals: Signals, kept: android.content.SharedPreferences) {
     private val resolver: ContentResolver get() = app.contentResolver
     val health = Health(app)
-    val pictures = Pictures(app)
+    val pictures = Pictures(app, kept)
 
     private fun has(p: String) = ContextCompat.checkSelfPermission(app, p) == PackageManager.PERMISSION_GRANTED
 

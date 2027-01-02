@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.decode
@@ -32,8 +33,8 @@ object Previews {
     /** A PDF's first page is drawn only for files up to this size: a card never fetches a large file. */
     const val PDF_MOST = 12L * 1024 * 1024
 
-    private val none: MutableSet<String> = Collections.synchronizedSet(HashSet())
-    private val peeks = ConcurrentHashMap<String, Peek>()
+    private val none: MutableSet<String> by own { Collections.synchronizedSet(HashSet()) }
+    private val peeks by own { ConcurrentHashMap<String, Peek>() }
     // One PDF at a time: each is fetched whole and drawn, and a thread may show several.
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
 

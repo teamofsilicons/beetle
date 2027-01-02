@@ -270,7 +270,7 @@ class CommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
         val allow = intent.action == ALLOW
-        later {
+        later(com.teamofsilicons.beetle.accounts.Seat.of(intent) ?: return) {
             Beetle.computers.answer(id, allow)?.let { problem -> Beetle.notifier.commandFailed(id, problem) }
         }
     }

@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.notify.ReplyReceiver
@@ -16,10 +17,10 @@ import java.io.File
 object DraftSync {
     private val drafts get() = Beetle.drafts
     private data class Worker(val job: Job, val schedule: DraftSchedule)
-    private val jobs = mutableMapOf<String, Worker>()
+    private val jobs by own { mutableMapOf<String, Worker>() }
     /** Drafts Beetle said no to (their chat is gone, say): trying them again soon would change nothing. */
-    private val refused = mutableSetOf<String>()
-    val changed = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    private val refused by own { mutableSetOf<String>() }
+    val changed by own { MutableSharedFlow<String>(extraBufferCapacity = 32) }
 
     fun stop() {
         jobs.values.toList().forEach { it.job.cancel() }

@@ -64,11 +64,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.SeatModel
+import com.teamofsilicons.beetle.accounts.ownState
 import com.teamofsilicons.beetle.data.Blueprint
 import com.teamofsilicons.beetle.data.HomeModels
 import com.teamofsilicons.beetle.data.Making
@@ -124,8 +124,8 @@ enum class HintTone { Plain, Good, Bad }
  * A silicon being made (or, with [resume], one made earlier and never deployed, being finished; [start]: at once).
  * Without its [form] it only asks for the approval (SiliconAsks.kt).
  */
-class CreateModel(val resume: String?, private val start: Boolean = false, form: Boolean = true) : ViewModel() {
-    private val api = Beetle.api
+class CreateModel(val resume: String?, private val start: Boolean = false, form: Boolean = true) : SeatModel() {
+    private val api = seat.api
 
     var page by mutableIntStateOf(if (resume != null) 2 else 1)
     var name by mutableStateOf("")
@@ -212,14 +212,14 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
     private val making = Making({ method, path, body, slow -> approved { api.request(method, path, body, slow).jsonObject } }, ::noted)
 
     init {
-        if (resume != null) viewModelScope.launch { load(); if (start && spec != null) deploy() }
+        if (resume != null) scope.launch { load(); if (start && spec != null) deploy() }
         else if (form) {
             kept?.let(::take)
             kept = null
-            viewModelScope.launch {
+            scope.launch {
                 blueprint = runCatching { api.get("/api/blueprint").decode<Blueprint>() }.getOrNull()?.takeIf { it.minds.isNotEmpty() }
-                models = Beetle.kept.read("home-models", HomeModels.serializer())
-                runCatching { api.get("/api/home/models").decode<HomeModels>() }.getOrNull()?.let { models = it; Beetle.kept.write("home-models", HomeModels.serializer(), it) }
+                models = seat.kept.read("home-models", HomeModels.serializer())
+                runCatching { api.get("/api/home/models").decode<HomeModels>() }.getOrNull()?.let { models = it; seat.kept.write("home-models", HomeModels.serializer(), it) }
             }
         }
     }
@@ -244,7 +244,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
     /** Left before it was made: what was filled in is there the next time. */
     override fun onCleared() {
         if (resume == null && spec == null && changed) {
-            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced, request)
+            seat.inside { kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced, request) }
         }
     }
 
@@ -294,7 +294,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
             else -> {
                 hinted("Checking…")
                 val mine = seq
-                checking = viewModelScope.launch {
+                checking = scope.launch {
                     delay(350)
                     try {
                         val r = api.get("/api/ids/available?id=${Api.enc("si:$v")}").jsonObject
@@ -375,7 +375,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
         unfinished = false
         steps.clear()
         steps.addAll(STEPS.filter { (k, _) -> k != "account" || spec == null }.map { (k, label) -> DeployStep(k, label) })
-        viewModelScope.launch {
+        scope.launch {
             val made = run()
             deploying = false
             if (made != null) done = made else failed = true
@@ -424,7 +424,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
             if (request != null) { kept = aside; aside = null }
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             s.seed?.takeIf { it.isNotBlank() }?.let { seed = it }
-            viewModelScope.launch { Beetle.repo.loadRail(); Beetle.repo.loadSilicons() }
+            scope.launch { seat.repo.loadRail(); seat.repo.loadSilicons() }
             val bytes = photoBytes
             if (bytes != null) {
                 try {
@@ -438,7 +438,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
         val made = s!!
         val base = "/api/silicons/${Api.enc(made.handle)}"
         mark("files", StepState.Run)
-        val follow = viewModelScope.launch {
+        val follow = scope.launch {
             api.stream("$base/events").collect { ev ->
                 if (ev.type != "deploy") return@collect
                 val step = ev.str("step") ?: return@collect
@@ -490,7 +490,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
         a.job?.cancel()
         a.problem = null
         a.code = null
-        a.job = viewModelScope.launch {
+        a.job = scope.launch {
             try {
                 val d = api.post("/api/auth/manage/start", json()).jsonObject
                 a.link = d.str("verification_uri_complete") ?: d.str("verification_uri")
@@ -515,11 +515,9 @@ class CreateModel(val resume: String?, private val start: Boolean = false, form:
 
     companion object {
         /** What was filled in and not made yet, kept while the app runs, for the account that wrote it. */
-        private var kept: Form? = null
-            get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+        private var kept: Form? by ownState { null }
         /** Their own form, while one a silicon asked for is on it. */
-        private var aside: Form? = null
-            get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+        private var aside: Form? by ownState { null }
 
         /** The next form opened has what a silicon asked for, as Beetle fills it in. */
         fun fill(form: JsonObject, photo: ByteArray?, file: Uri?, request: String, by: String) {

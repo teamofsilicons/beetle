@@ -1,5 +1,8 @@
 package com.teamofsilicons.beetle.data
 
+import com.teamofsilicons.beetle.org.Can
+import com.teamofsilicons.beetle.org.Org
+import com.teamofsilicons.beetle.org.Space
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -29,7 +32,17 @@ data class HostInfo(
 )
 
 @Serializable
-data class Me(val account: Account? = null, val mode: String? = null, val member: Boolean = false, val host: HostInfo = HostInfo())
+data class Me(
+    val account: Account? = null, val mode: String? = null, val member: Boolean = false, val host: HostInfo = HostInfo(),
+    /** "choose": nobody asked them yet how they use Beetle. "later": they came by a link to one silicon, and are asked once they want a Home or a silicon. */
+    val start: String? = null,
+    /** Where this account is: a person's own, or an organization's. A Beetle from before organizations says nothing. */
+    val space: Space? = null,
+    val org: Org? = null,
+    val can: Can = Can(),
+    /** False until there is a Home: the first silicon starts with making it. */
+    @SerialName("home_made") val homeMade: Boolean? = null,
+)
 
 /** Someone as Beetle's pages show them: a person, a silicon, or (for a list) a group. */
 @Serializable
@@ -508,7 +521,7 @@ data class CallAdded(val call: RingCall = RingCall(), val notRung: List<NotRung>
 
 /** A call that goes on in a group without the carbon, as the feed says it (`open`, server/ringing.js): they can join it. [cid]: the group's chat here. */
 @Serializable
-data class GroupCall(val ringid: String = "", val cid: String = "", val count: Int = 0, val on: List<Who> = emptyList(), val video: Boolean? = null) {
+data class GroupCall(val ringid: String = "", val cid: String = "", val count: Int = 0, val on: List<Who> = emptyList(), val video: Boolean? = null, @SerialName("_account") val account: String = "") {
     val key: String get() = "c:$cid"
 }
 
@@ -538,6 +551,8 @@ data class Ringing(
     val group: Boolean = false,
     val others: List<Who> = emptyList(),
     val video: Boolean? = null,
+    /** The account of theirs it is for: this app's own word, for where several are signed in. */
+    @SerialName("_account") val account: String = "",
 )
 
 /** A call they are on, on whichever of their devices (server/oncall.js). [client] is the Beetle that has it, null when that is not known, or it is in Silicon Ring's own app. */
@@ -548,6 +563,7 @@ data class OnCall(
     /** It is on this very install: Beetle started again while it went on. */
     val here: Boolean = false,
     val video: Boolean? = null,
+    @SerialName("_account") val account: String = "",
 )
 
 /** One of their devices, as a call says it. [app]: "Beetle", or "Ring" for Silicon Ring's own app. */
@@ -559,6 +575,7 @@ data class OnDevice(val name: String? = null, val platform: String? = null, val 
 data class CallOffer(
     val ringid: String = "", val with: Who = Who(), val group: Boolean = false, val count: Int = 0, val video: Boolean? = null,
     val from: OnDevice? = null, val to: OnDevice? = null, @SerialName("expires_in_ms") val expiresInMs: Long? = null,
+    @SerialName("_account") val account: String = "",
 )
 
 @Serializable
