@@ -8,6 +8,7 @@ Nobody who wrote this is a lawyer. What a lawyer should look at is in [its own l
 
 - [In short](#in-short)
 - [The rules that apply](#the-rules-that-apply)
+- [Rules that are coming](#rules-that-are-coming)
 - [What only the company can do](#what-only-the-company-can-do)
 - [What a lawyer should look at](#what-a-lawyer-should-look-at)
 - [The clocks](#the-clocks)
@@ -25,7 +26,8 @@ Nobody who wrote this is a lawyer. What a lawyer should look at is in [its own l
 
 | | |
 | --- | --- |
-| Who may use Beetle | People of 18 and over. They are asked when they were born, in a way that doesn’t hint at an answer. Only the result and the time are kept |
+| Who may use Beetle | People of 18 and over. Silicon Accounts asks when they were born, and Beetle itself asks whoever it doesn’t know that of, in a way that doesn’t hint at an answer |
+| What is kept of the date | That they are of age, when and from where that is known, and the day and the month, to wish them a happy birthday. The year nowhere |
 | Under 18 | Turned away, on that account and device. Nothing about them is kept but a mark that recognises them. Whoever has things here already gets two weeks and a copy |
 | Agreeing | Terms and rules in one tick, sending things to an AI company in a tick of its own. Never joined with the analytics |
 | A change in substance | Told 30 days before, agreed to when its day has come |
@@ -35,6 +37,7 @@ Nobody who wrote this is a lawyer. What a lawyer should look at is in [its own l
 | Acting | With a reason the person gets, and a way to object |
 | Blocking | No messages, calls, invitations or group adds. Nobody is told |
 | One’s data | A copy, and deleting the account, inside every app. Fourteen days to change one’s mind |
+| Objecting | Somebody whose account we closed keeps their things until they have an answer |
 | The company’s details | One file, `site/company.json`. A release fails while one that a page needs is empty |
 
 The code: `server/trust*.js`, `server/reports.js`, `server/my-data.js`, `server/routes-trust.js`. Each says at its top what it
@@ -48,11 +51,11 @@ Everything here was read on 2 January 2027. Where an official page couldn’t be
 
 | Rule | What it asks | What Beetle does |
 | --- | --- | --- |
-| **US: COPPA.** [16 CFR 312.2](https://www.law.cornell.edu/cfr/text/16/312.2), [the FTC’s questions and answers](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions), amended rule, 90 FR 16977, to be followed since 22 April 2026 | A child is under 13. A service for everybody may turn them away, if it asks for the age neutrally, lets any date be entered, and keeps somebody from trying again (H.3). What it learns to be a child’s is deleted (H.4) | The birth date step, the mark on account and device, deletion |
+| **US: COPPA.** [16 CFR 312.2](https://www.law.cornell.edu/cfr/text/16/312.2), [the FTC’s questions and answers](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions), amended rule, 90 FR 16977, to be followed since 22 April 2026 | A child is under 13. A service for everybody may turn them away, if it asks for the age neutrally, lets any date be entered, and keeps somebody from trying again (H.3). What it learns to be a child’s is deleted (H.4) | The date from Silicon Accounts or Beetle’s own step, the mark on account and device, deletion |
 | **EU: GDPR article 8.** [Text](https://gdpr-info.eu/art-8-gdpr/) | Consent of its own from 16, or from 13 where a country says so | 18 and over, so parents’ consent is never needed |
 | **India: Digital Personal Data Protection Act 2023**, sections 2(f), 9; rules of 2025. [Text on a private site](https://www.dpdpa.com); the ministry’s own page refused to open | A child is **under 18**. Provable consent of a parent, no tracking, no advertising aimed at children. Applies from **13 May 2027** | 18 and over. This alone is a good reason for the limit |
 | **UK: Online Safety Act and the Children’s Code.** [Ofcom on age checks](https://www.ofcom.org.uk/online-safety/protecting-children/age-assurance), updated 10 December 2026 | A date somebody types isn’t "highly effective age assurance". A service has to write down whether children are likely to use it | The step is right, but not proof in Ofcom’s eyes. The assessment is a person’s: [below](#what-only-the-company-can-do) |
-| **California: AB 1043**, Civil Code 1798.500 and on, in force since 1 January 2027 | An app asks the phone’s system or its store for an age signal when it is downloaded and opened. Apps from before have until 1 July 2027 | `POST /api/trust/age {signal}` takes it. The apps ask the system |
+| **California: AB 1043**, Civil Code 1798.500 and on, in force since 1 January 2027, and widened by AB 1856 | An app asks the phone’s system or its store for an age signal when it is downloaded and opened. Apps from before have until 1 July 2027. What the signal says counts as known | `POST /api/trust/age {signal}` takes it, also after the step was passed. The apps ask the system |
 | **Google Play: Child Safety Standards.** [Policy](https://support.google.com/googleplay/android-developer/answer/14747720) | For social apps: public standards against abuse of children, a way to report inside the app, acting on it, a named contact | `/child-safety`, reports, `safety` in `site/company.json` |
 | **The AI companies people connect.** [Anthropic](https://www.anthropic.com/legal/consumer-terms): 18 and over, and people have to know they talk to an AI. OpenAI: 13, with a parent’s permission under 18. Google: the country’s age for an account | Whoever connects an account needs to be allowed to have it | 18 and over covers all three |
 
@@ -73,6 +76,7 @@ telling is an offence, section 21). In the UK a service reports to the National 
 | **Apple, [guidelines](https://developer.apple.com/app-store/review/guidelines/) 1.2**, updated 16 October 2026 | For people’s own content: a filter, a report with an answer in time, blocking, a published contact | Report, block, the contact on `/rules`. What silicons may make is limited by the AI companies and by what they are told (`SILICON` in `trust-words.js`) |
 | **Google Play: [people’s content](https://support.google.com/googleplay/android-developer/answer/9876937), [AI-made content](https://support.google.com/googleplay/android-developer/answer/14094294)** | Terms accepted before somebody writes. What is forbidden, defined. Report and block in the app; what an AI said can be reported without leaving the app | The terms step, `/rules`, Report on every message of a silicon |
 | **EU: Digital Services Act**, for every hosting service, however small: articles 11 to 14 and 16 to 18 ([EUR-Lex](https://eur-lex.europa.eu/eli/reg/2022/2065/oj)) | A contact for authorities and for people, a representative in the EU, clear terms, notices that are answered, reasons for every decision, and telling the police when somebody’s life is in danger. Small companies are free of articles 15, 19 to 28 | Reports and acts are built on 16 and 17. Six months to object, as article 20 has it for big ones |
+| **India: IT Rules 2021**, rule 3(3), as changed on 10 February 2026 | Pictures, sound and video made with AI that look or sound real are labelled, and the label isn’t taken off. Text isn’t meant | `/rules#ai` asks it of people. What an AI company writes into a file stays in it: Beetle hands files on as they are |
 | **India: IT Rules 2021**, rule 3, [as changed on 10 February 2026](https://gazettetracker.com/g/CG-DL-E-10022026-269993) | Rules, privacy policy and agreement published, and people **reminded every three months**. A grievance officer with a name; a complaint confirmed within 24 hours and settled in 7 days, some in 36 hours, intimate pictures and impersonation in **2 hours**. What a court or the government orders, in 3 hours. What was removed and who was registered is kept for 180 days | `REMIND`, the clocks in the queue, `grievance` in `site/company.json`, `gone/` |
 | **US: TAKE IT DOWN Act**, 47 U.S.C. 223a, for services since 19 May 2026 | Intimate pictures without consent are gone within 48 hours | Two hours, as in India |
 | **US: DMCA**, 17 U.S.C. 512 | A named agent for copyright on the site and at the Copyright Office; who breaks it again and again is shut out | A report of its own kind that asks what the law asks. The agent is still to be registered |
@@ -91,15 +95,26 @@ telling is an offence, section 21). In the UK a service reports to the National 
 | **India: CERT-In, directions of 28 April 2022** | Certain incidents, a leak among them, reported **within 6 hours**. Logs kept for 180 days | [If data gets out](#if-data-gets-out) |
 
 **India and the analytics.** The act knows no ground that product analytics could stand on but consent, and it applies to an
-Indian company directly. So India belongs on the ask-first list (`BEETLE_ASK_FIRST=EEA,GB,CH,IN`): **at the latest from
-13 May 2027**, and better from the start. Whoever was counted without a yes would have to be asked then anyway.
+Indian company directly. It does so from 13 May 2027; Beetle asks first in India from the start, so that nobody has to be asked
+twice: `BEETLE_ASK_FIRST=EEA,GB,CH,IN` is the default.
 
 ### AI
 
 | Rule | What it asks | What Beetle does |
 | --- | --- | --- |
-| **EU AI Act, article 50**, in force since 2 August 2026, and the Commission’s guidelines of 20 July 2026 | People know that they talk to an AI, at the latest at the first contact. Terms alone aren’t enough. Whoever offers the app under its own name has the duty, outside the EU as well. An agent says that it is an AI, and for whom, wherever it may meet a person | "AI" beside a silicon’s name in chats and calls; what every silicon is told |
-| **California: SB 243**, Business and Professions Code 22601 and on | For AI companions: say that it is an AI, have and publish a way of dealing with somebody who may hurt themself | The same, the line on self-harm in `SILICON`, and `/rules#silicons`. Whether Beetle is such a service is a lawyer’s question |
+| **EU AI Act, article 50**, in force since 2 August 2026, and the Commission’s guidelines of 20 July 2026 | People know that they talk to an AI, at the latest at the first contact. Terms alone aren’t enough. Whoever offers the app under its own name has the duty, outside the EU as well. An agent says that it is an AI, and for whom, wherever it may meet a person | [The mark "AI"](#the-mark-ai), and what every silicon is told |
+| **The same, paragraph 2**, for systems from before August 2026 since 2 December 2026 | Who offers a system that makes text, pictures, sound or video marks what it makes so that a machine can tell | Each message of a silicon says in its data that a silicon wrote it. Files keep the marks of the AI company that made them. Whether more is asked of Beetle is a lawyer’s question |
+| **California: SB 243**, Business and Professions Code 22601 and on | For AI companions: say that it is an AI, have and publish a way of dealing with somebody who may hurt themself | The same, the line on self-harm in `SILICON`, and `/rules#ai`. Whether Beetle is such a service is a lawyer’s question |
+
+#### The mark "AI"
+
+It stands beside a silicon’s name where somebody may not know yet: in the head of a chat with a silicon that isn’t one’s own, in
+calls, in groups, on invitations and at a first message. Not in the list of chats, and not on one’s own silicons: whoever made
+one knows what it is, and the duty falls away where it is obvious.
+
+That is enough. The Commission’s guidelines ask for one clear notice before or at the first contact (40), and that an agent says
+what it is and for whom it acts when somebody meets it elsewhere (31). The second is in what every silicon is told: a silicon can
+write an email or call a number, where no app of ours is.
 
 ### How Google does it
 
@@ -108,25 +123,51 @@ deleting, keeping; an archive of earlier versions; four ways of keeping (until y
 account is here, longer for a named reason); deletion at once from view and then from the copies; suspension with a notice and
 an appeal; for somebody too young fourteen days before the account goes.
 
+## Rules that are coming
+
+Everything here with a date in the future, and what was done about it. What Beetle can do is done now, so that nobody has to
+remember it. Looked up on 2 January 2027, mostly in what law firms and the press wrote about it, not in the laws themselves.
+
+| From | Rule | What it changes | Done, or who does what by when |
+| --- | --- | --- | --- |
+| January 2027 on, country by country | **Android: developer verification.** [Google](https://developer.android.com/developer-verification), [questions](https://developer.android.com/developer-verification/guides/faq) | An app from somebody who isn’t registered can only be installed or updated with extra steps and a day’s wait. Beetle’s Android app comes from our own site, so this is for it | **The company registers** as an organization in the Android Developer Console: a D-U-N-S number (up to 28 days to get), 25 dollars, the app’s package name and its signing key. **Now** |
+| 6 May 2027 Utah, 1 July 2027 Louisiana and California for apps from before; Texas and Alabama already or during the year | **Age signals** of the phone’s system or its store. [Overview](https://guptadeepak.com/app-store-age-laws-2027/) | An app asks for the signal and heeds it | The server takes it: **done**. The iPhone and Android apps ask for it: [what the apps show](#what-the-apps-show), 9. With their next release, at the latest in April |
+| 13 May 2027 | **India’s act and its rules** (3, 5 to 16, 22, 23). [Dates](https://dpdpactindia.in/blog/dpdp-time-limits/) | Consent for the analytics | **Done**: asked first in India from the start |
+| | | A notice that stands by itself, before somebody says yes | **Done**: the birth date step says what for, the terms step leads to `/privacy`, the analytics card to its own part of it |
+| | | The notice and the question also in the 22 languages of the constitution’s Eighth Schedule, if somebody wants | **The company** decides which, and has them translated, by 1 May. The pages can hold them, the steps take their words from one file |
+| | | The right to name somebody who acts for one after one’s death or when one can’t | **Done** by letter: `/privacy` says how. It is rare, and a person should look at it |
+| | | A complaint answered within 90 days | **Done**: we promise a month |
+| | | Logs that show who got at data, for a year (rule 6) | **Done**: the server’s own log, the admin panel’s and what silicons asked of a computer are kept for a year |
+| | | A leak is told to the Board and to everybody affected | **Done**: [If data gets out](#if-data-gets-out) |
+| | | Personal data, traffic data and logs kept for **at least a year**, also after somebody deleted their account, for what the state may ask (rule 8(3)). Who reads it how broadly [differs](https://dpdprules.org/blog/dpdp-retention-rule-8-explained) | **Not built.** It contradicts what we promise and what Europe asks for: gone after two weeks. **A lawyer** says by 1 April what it means for us, because the privacy page has to change 30 days before. In the code it is `GONE` and `DAYS` in `trust-leave.js` |
+| 26 May 2027 | **UK: 16 for social media.** [techUK](https://www.techuk.org/insights/policy-views/under-16-social-media-regulations-what-members-need-to-know) | Services with an endless feed or the like keep everybody under 16 out, with more than a typed date | Nothing: what is mainly for messages and calls is left out, and Beetle is for 18 and over. **Whoever writes the UK’s assessment** says so in it |
+| No day yet | **UK: AI chatbots** under the Online Safety Act | A proposal. Illegal content that an AI makes would count as a service’s own | Somebody looks again in spring |
+| 1 July 2027 | **California: SB 243**, a yearly report to the Office of Suicide Prevention. [Skadden](https://www.skadden.com/insights/publications/2025/10/new-california-companion-chatbot-law) | How often people were pointed to help, and how that is done | Only if Beetle is a "companion chatbot". What is done is on `/rules#danger`. We don’t read chats, so there is no number. **A lawyer**, by 1 June |
+| 1 July 2027 | **California: SB 1119**, and AB 2246 and AB 1709 since January. [Fenwick](https://www.fenwick.com/insights/publications/california-enacts-comprehensive-child-safety-laws-targeting-ai-chatbots) | Duties of chatbots and services that let children in, or that children are likely to use | Nothing while Beetle is for 18 and over and keeps to it |
+| December 2027 | **EU AI Act: uses of high risk**, such as choosing who is hired or gets a loan. [Overview](https://usercentrics.com/knowledge-hub/eu-ai-act-high-risk-delay-article-50-transparency-consent/) | Heavy duties for who offers or uses AI for that | `/rules#ai` forbids letting a silicon alone decide such things about somebody |
+
 ## What only the company can do
 
 Nothing of this is done by code, and nothing was sent to anybody.
 
 1. **Representatives** in the EU (GDPR article 27, DSA article 13) and the UK. Firms do it for a yearly fee. Their names go
    into `eu_representative` and `uk_representative` in `site/company.json`.
-2. **A telephone number** for `site/company.json`. Apple’s terms for apps with terms of their own ask for one.
+2. **A telephone number** for `site/company.json`. Apple’s terms for apps with terms of their own ask for one, and so do India’s
+   rules for whoever offers a service. **The release stops until it is there.**
 3. **A copyright agent**, registered at the US Copyright Office: 6 dollars, again every three years. Then `copyright_agent`.
 4. **NCMEC**: register for the CyberTipline, or find out how a company outside the US reports. The UK’s National Crime Agency
    has a portal of its own.
 5. **CERT-In**: name a person they can reach at any hour.
 6. **The UK’s assessments**, written down and signed by a named person: illegal content, whether children are likely to use
    Beetle, and then the children’s one. Ofcom’s website leads through each.
-7. **Who holds the right `safety`**: `BEETLE_ADMIN_SAFETY`, at least two people, so that one of them is always there.
+7. **Who holds the right `safety`**: `BEETLE_ADMIN_SAFETY`, at least two people, so that one of them is always there. From then
+   on an objection can be answered by somebody else than who decided, and `OBJECT` in `trust-words.js` can say so.
 8. **Somebody looks at reports every day**, and within two hours at the three most urgent kinds.
 9. **Every two to three months**, a look at the rules: the reminder goes out by itself, but whether the pages are still true is
    a person’s judgement.
 10. **The agreements** with each company that handles data: PostHog’s is signed. Amazon, Apple and Google have theirs in their
     terms; each has to be accepted once in the name of Silicon Research.
+11. **Android’s developer verification**, and the languages of India: [Rules that are coming](#rules-that-are-coming).
 
 ## What a lawyer should look at
 
@@ -134,7 +175,9 @@ Nothing of this is done by code, and nothing was sent to anybody.
   the UK and India a consumer keeps the protection of their own country; the terms say so.
 - Whether the second tick (things go to an AI company) may be a condition for using Beetle. We think so: without it there is
   nothing to use.
-- Whether the analytics outside Europe may rest on legitimate interest, and the moment to ask first in India.
+- Whether the analytics outside Europe and India may rest on legitimate interest.
+- India’s rule 8(3), to keep data for a year also of somebody who left, and what of it is for us. Before 1 April 2027.
+- Whether article 50(2) of the AI Act, marking what an AI made, asks more of Beetle than of the AI companies.
 - Whether Beetle falls under the TAKE IT DOWN Act, SB 243, and which parts of the UK’s Online Safety Act.
 - Who decides about data in the other apps of Silicon (Accounts, DM, Ring, Briefcase and so on), and whether their policies
   name the same company as ours.
@@ -155,9 +198,14 @@ The shortest time any of the rules asks for, so that nobody has to think about c
 | Hate, violence, private details | 24 hours | 36 hours | India, rule 3(2)(a) |
 | Scam, copyright, something else | 24 hours | 7 days | India, rule 3(2)(a) |
 
+No limit stops a report about a child’s safety or about somebody in danger, whoever sends it and however many they sent.
+
 Others: an order of a court or the government 3 hours (India, rule 3(1)(d)), information for an authority 72 hours. Somebody’s
 question about their data one month (GDPR article 12). An objection to a decision: as soon as we can, by somebody else than who
-decided it.
+decided it, once there are two. Until it is answered nothing of a closed account is deleted, and then for a week at least.
+
+How long things are kept is in `KEPT` of `trust-clean.js` and `DAYS` and `GONE` of `trust-leave.js`; the server’s own log in
+`deploy/setup-server.sh`. The privacy page says the same numbers, and `test/trust-pages.test.js` compares them.
 
 ## The shapes
 
