@@ -5,12 +5,14 @@
 //   { type: 'org', change: 'profile' | 'members' | 'teams' | 'invites' | 'silicons' | 'settings' | 'owners' }
 //                                         `silicons` also when somebody asks to talk to one of theirs, or a guest comes or goes,
 //                                         to whoever may let guests in: that is an individual too
-//   { type: 'accounts' }                  read /api/device/accounts again: a role, an organization's name, an invitation
+//   { type: 'accounts' }                  read /api/device/accounts again: a role, an organization's name, an invitation.
+//                                         Also when somebody who asked to come in wasn't let in: a page that waits looks again
 //   { type: 'me' }                        read /api/me again
 //   { type: 'notify', mute, quiet }       how loud it is, changed here or on another of their devices
 import * as auth from './auth.js';
 import * as feed from './feed.js';
 import * as may from './may.js';
+import * as links from './org-links.js';
 import * as notify from './notify.js';
 import * as orgs from './orgs.js';
 import * as people from './people.js';
@@ -32,6 +34,8 @@ orgs.watch(({ org, change, uuid }) => {
   if (change === 'profile') for (const carbon of feed.withStreams((id) => orgs.orgOf(id) === org)) feed.tellAccounts(carbon);
 });
 social.onGuests((spec) => { for (const id of may.audience(spec, 'guests')) feed.tellNew(id, { type: 'org', change: 'silicons' }); });
+links.onAnswered((org, asked, yes) => { if (!yes) feed.tellAccounts(asked.who.id); });
+social.onNotLetIn((spec, who) => feed.tellAccounts(who.id));
 people.watch(({ id }) => feed.tellNew(id, { type: 'me' }));
 notify.watch((carbon) => { feed.resettle(carbon); feed.tellNew(carbon, { type: 'notify', ...notify.get(carbon) }); });
 // Silicon Accounts ended a work account's sign-in: it may be that they were taken out. Whoever sees everybody looks again.

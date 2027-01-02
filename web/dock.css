@@ -1,14 +1,14 @@
-/* The side window (dock.js): what is opened inside Beetle, beside the chat. A flat panel with a row
-   of tabs; on a narrow screen it takes the whole window and has a way back to the chat. */
-.dock { position: relative; flex: none; width: clamp(360px, 44vw, 860px); min-width: 320px; max-width: calc(100vw - var(--side-width, 296px) - 320px); display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+/* The side window (dock.js): what is opened inside Beetle, beside the chat. A sheet of its own
+   beside the chat's, with a row of tabs; on a narrow screen it takes the whole window and has a way back to the chat. */
+.dock { position: relative; flex: none; width: clamp(360px, 44vw, 860px); min-width: 320px; max-width: calc(100vw - var(--side-width, 296px) - 320px); display: flex; flex-direction: column; margin: var(--gap) var(--gap) var(--gap) 0; border: 1px solid var(--page-line); border-radius: var(--radius-container); background: var(--surface); }
 .dock[hidden] { display: none; }
-.dock-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 3; cursor: col-resize; touch-action: none; }
-.dock-grip::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background-color var(--duration-fast) var(--ease-standard); }
-@media (hover: hover) and (pointer: fine) { .dock-grip:hover::after { background: var(--border-strong); } }
-.dock.sizing .dock-grip::after { background: var(--accent); }
+.dock-grip { position: absolute; left: -11px; top: 8px; bottom: 8px; width: 13px; z-index: 3; outline: none; cursor: col-resize; touch-action: none; }
+.dock-grip::after { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 24px; margin-top: -12px; border-radius: var(--radius-full); corner-shape: round; background: var(--border-strong); opacity: 0; transform: scaleY(.6); transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-standard) var(--ease-standard); }
+.dock-grip:hover::after, .dock-grip:focus-visible::after, .dock.sizing .dock-grip::after { opacity: 1; transform: none; }
+.dock-grip:focus-visible::after, .dock.sizing .dock-grip::after { background: var(--foreground); }
 /* While it is dragged the frames must not swallow the pointer. */
 .dock.sizing .dock-body, html:has(.dock.sizing) .tabs { pointer-events: none; }
-.dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 5px 8px 5px 10px; border-bottom: 1px solid var(--border); background: var(--canvas); }
+.dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 5px 8px 5px 10px; border-bottom: 1px solid var(--border); border-radius: calc(var(--radius-container) - 1px) calc(var(--radius-container) - 1px) 0 0; background: var(--surface); }
 .dock-tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .dock-tabs::-webkit-scrollbar { display: none; }
 .dock-tab { flex: 0 1 190px; min-width: 64px; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 9px; border-radius: var(--radius-control); corner-shape: var(--corner-shape); color: var(--text-secondary); font-size: 13.5px; cursor: default; user-select: none; }
@@ -38,7 +38,7 @@
 .dock-frame[hidden] { display: none; }
 
 /* Full size: over the chat, which stays as it was under it. The list of chats is still there. */
-html.dock-full .dock { position: absolute; top: 0; bottom: 0; left: var(--side-width, 296px); right: 0; z-index: 4; width: auto; max-width: none; border-left: 0; }
+html.dock-full .dock { position: absolute; top: 0; bottom: 0; left: var(--side-width, 296px); right: 0; z-index: 4; width: auto; max-width: none; }
 html.dock-full .main { visibility: hidden; }
 html.dock-full .dock-grip { display: none; }
 html.dock-full #app { position: relative; }
@@ -48,12 +48,12 @@ html.dock-full #app { position: relative; }
 .dock-ask textarea { min-height: 60px; resize: vertical; }
 
 /* No room for it beside a chat: it takes the window, with a way back. */
-html.narrow .dock { position: fixed; inset: 0; z-index: 40; width: auto !important; min-width: 0; max-width: none; border-left: 0; }
+html.narrow .dock { position: fixed; inset: 0; z-index: 40; width: auto !important; min-width: 0; max-width: none; border: 0; border-radius: 0; }
 html.narrow .dock-grip { display: none; }
 html.narrow .dock-back { display: inline-flex; }
 html.narrow .dock-head { padding-top: max(5px, env(safe-area-inset-top)); }
 @media (max-width: 980px) {
-  .dock { position: fixed; inset: 0; z-index: 40; width: auto !important; min-width: 0; max-width: none; border-left: 0; }
+  .dock { position: fixed; inset: 0; z-index: 40; width: auto !important; min-width: 0; max-width: none; margin: 0; border: 0; border-radius: 0; }
   .dock-grip { display: none; }
   .dock-back { display: inline-flex; }
 }

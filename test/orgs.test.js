@@ -49,6 +49,22 @@ test('somebody of another organization sees nothing of this one', async () => {
   assert.ok(members.every((m) => m.id.endsWith('.globex')));
   assert.equal((await w.as('c:dev.globex', 'GET', `/api/org/members/${uuid(MEMBER)}`)).status, 404);
 });
+test('a member reads the log about themself alone, and not who did it', async () => {
+  const mine = `person=${uuid(MEMBER)}`;
+  await ok(ADMIN, 'PUT', `/api/org/members/${uuid(MEMBER)}/silicons/atlas.acme`);
+  const line = async (who) => (await ok(who, 'GET', `/api/org/log?${mine}`)).items.find((e) => e.what === 'silicon.who');
+  assert.deepEqual((({ by, text }) => [by.id, text])(await line(ADMIN)), [ADMIN, 'Ana Ruiz let Theo Park use Atlas.']);
+  assert.deepEqual((({ by, text }) => [by, text])(await line(MEMBER)), [{ uuid: null, id: null, name: 'Somebody' }, 'Somebody let Theo Park use Atlas.']);
+  const { items, missing, why } = await ok(MEMBER, 'GET', `/api/org/log?${mine}`);
+  assert.deepEqual([missing, why], ['organizations', 'admins_only']);
+  for (const e of items) assert.ok([null, uuid(MEMBER)].includes(e.by?.uuid ?? null) && [e.by?.uuid, e.about.person].includes(uuid(MEMBER)), JSON.stringify(e));
+  assert.ok(!/Ana|Dev Marlow/.test(JSON.stringify(items)));
+  const csv = await w.as(MEMBER, 'GET', `/api/org/log.csv?${mine}`);
+  assert.equal(csv.status, 200);
+  assert.ok(!/Ana Ruiz|c:ana/.test(JSON.stringify(csv.body)));
+  for (const q of ['', `?person=${uuid(ADMIN)}`, `?team=${team('Design')}`, `?${mine}&person=${uuid(ADMIN)}`]) for (const at of ['log', 'log.csv']) await no(MEMBER, 'GET', `/api/org/${at}${q}`, undefined, 403, 'no_right');
+  await ok(ADMIN, 'DELETE', `/api/org/members/${uuid(MEMBER)}/silicons/atlas.acme`);
+});
 test('a member sees themself, who runs it and their teams, and of others no activity', async () => {
   const { members, all } = await ok('c:bochen.acme', 'GET', '/api/org/members');
   assert.equal(all, false);

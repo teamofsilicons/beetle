@@ -6,13 +6,16 @@
 //   data/trust/holds.json            { "<uuid>": { at, by, words, until } }   an authority asked us to delete nothing of theirs
 //
 // What goes, file by file: `gone` below. What other modules keep about somebody they let go of themselves, with `also`.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as accounts from './accounts.js';
 import * as attention from './attention.js';
 import * as auth from './auth.js';
 import * as calllog from './calllog.js';
+import * as chats from './chats.js';
 import { config } from './config.js';
+import * as dm from './dm.js';
 import * as feed from './feed.js';
 import * as home from './home.js';
 import * as may from './may.js';
@@ -204,7 +207,37 @@ function groupLinks(l) {
   for (const [cid, list] of Object.entries(d.asked || {})) d.asked[cid] = list.filter((r) => !is(r.who));
   writeJson(file, d);
 }
+// What they started to write and didn't send is kept by Silicon DM, with their account there. Beetle clears it while it can still
+// speak for them: on the day, or before they sign out of the last place where they are signed in (index.js asks `signingOut`). Not
+// when they ask to leave: until the day everything is still there. A chat that fails holds nothing up.
+async function clearDrafts(session) {
+  const begun = [];
+  for (let cursor = '', i = 0; i < 50; i += 1) {
+    const page = await dm.request(session, 'GET', `/conversations?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    begun.push(...(page.items || []).filter((c) => c.draft_version));
+    cursor = page.next_cursor || '';
+    if (!cursor) break;
+  }
+  let stay = 0;
+  const clear = async ({ id }) => {
+    const ask = (body) => chats.syncDraft(session, id, `chat:${id}`, body, () => {});
+    const d = await ask(null);
+    if (d.draft && (await ask({ change: crypto.randomUUID(), version: d.version, draft: null })).draft) throw new Error('written in meanwhile');
+  };
+  for (let i = 0; i < begun.length; i += 6) await Promise.all(begun.slice(i, i + 6).map((c) => clear(c).catch(() => { stay += 1; })));
+  if (stay) console.error(`[beetle] Of an account that leaves, ${stay} unsent messages could not be cleared at Silicon DM.`);
+}
+const signInsOf = (l) => auth.signIns().filter((s) => s.account.uuid === l.uuid && auth.hasApp(s, 'dm')).reverse();
+// Before these sign-ins end: somebody who leaves, and isn't signed in anywhere else, has nobody to clear their drafts on the day.
+export async function signingOut(sessions) {
+  const last = sessions.filter((s) => { const l = s?.sid && of(s.account); return l && !l.going && signInsOf(l).every((x) => x.sid === s.sid); });
+  if (last.length) await Promise.race([Promise.allSettled(last.map(clearDrafts)), new Promise((r) => { setTimeout(r, 5000).unref(); })]);      // the page isn't kept waiting for long
+}
 const STEPS = [
+  ['drafts', async (l) => {
+    if (l.why === 'accounts') return;                                       // no sign-in of theirs is good any more
+    for (const s of signInsOf(l)) { try { await clearDrafts(s); return; } catch { /* another sign-in of theirs may still work */ } }
+  }],
   ['silicons', async (l, session) => { for (const s of mySilicons(l.id)) await removeSilicon(s, session, l); emptyTrash(l); }],
   ['home', emptyHome],
   ['others', async (l) => { for (const fn of others) await fn({ uuid: l.uuid, id: l.id, why: l.why }); }],
