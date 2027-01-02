@@ -97,13 +97,16 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Yes | Yes, that’s OK | Keep it on |
 | Screen reader: no | No thanks, don’t share how I use this site | Turn it off, don’t share how I use this site |
 | Screen reader: yes | Yes, that’s OK, share how I use this site | Keep it on, share how I use this site |
-| Afterwards, no | OK, it stays off. You can change that at the foot of any page. | It’s off. We’re deleting what we had. |
-| Afterwards, yes | Thank you. You can turn it off at the foot of any page. | the same |
+| Afterwards, no | OK, it stays off. | It’s off. We’re deleting what we had. |
+| Afterwards, yes | Thank you. You can change your mind at the foot of any page. | Thank you. You can turn it off at the foot of any page. |
 
 - **Foot of every page:** Privacy choices. It opens the card again as it stands now: the one that tells while it is on,
   otherwise the one that asks. Whoever turns it off there reads "It’s off. We’re deleting what we had."
 - **A copy, when there is nothing:** We have nothing from this browser.
-- **A browser that asks not to be tracked** gets no card. Privacy choices then leads to `/privacy#counting`.
+- **How it stands,** above the buttons in Privacy choices: It’s on in this browser. · It’s off in this browser.
+- **A browser that asks not to be tracked** gets no card. Privacy choices then says: "We look at which pages people read, to
+  improve this site. Your browser asks sites not to, so it’s off here." / Close. Without the first sentence nobody knows
+  what "it" is.
 - The site doesn’t say "We won’t ask again": that answer is kept in this browser only, and only for a year.
 
 ### Settings → Privacy
@@ -111,6 +114,8 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Place | Now | New |
 | --- | --- | --- |
 | The switch | Count how I use Beetle / Screens, features, speed and errors, so we can make it better. Never what you write, your names or your files. / What is counted | **Share how I use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in your chats, calls or files. / What we see |
+| The same, in an organization | – | … Never what’s in your chats, calls or files. This is for Beetle’s team. What {organization}’s admins see is separate, and this switch doesn’t change it. / What we see |
+| Right below it, in an organization | – | **What {organization}’s admins see about you** / The same page they see, with only you on it. We keep it for 90 days. |
 | Turned on, said once | – | Thank you. |
 | Turned off, said once | Beetle no longer counts how you use it. What was there is being deleted. | It’s off. We’re deleting what we had. |
 | Turned off by an organization | Your organization turned this off for everyone in it. | Your organization turned this off for everyone. |
@@ -123,19 +128,48 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Deleting, afterwards | It is being deleted. That can take a few days. | We’re deleting it. That can take a few days. |
 | Screen reader: the switch | its title | Share how I use Beetle, on / off |
 
+**In an organization, never "your organization doesn’t see it".** We don’t hand it over, but its owners and admins have a page
+that shows much the same about a person, by name: on which days, on what kind of device, which silicons and how much. A
+sentence that is true of our numbers alone would calm somebody about the very thing their admins can see.
+
+### An organization’s settings, for its owners
+
+**Wonder:** *Am I giving my people away? Do I get to see what they do?* The switch doesn’t share anything in their name: on
+means that each of them decides. So its title says "let". Off doesn’t touch the organization’s own Activity page, so the
+text keeps the two apart.
+
+| Place | Now | New |
+| --- | --- | --- |
+| The switch | Share how people here use Beetle / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. | **Let people here share how they use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. It’s for Beetle’s team, and separate from your Activity page. Everyone can turn it off for themself. / What we see |
+| Turned on, said once | Thank you. Everyone decides for themself again. | Thank you. It’s up to each person again. |
+| Turned off, said once | It’s off for everyone here. We’re deleting what we had. | the same |
+| Screen reader: the switch | – | Let people here share how they use Beetle, on / off |
+
+No question before "off": nobody in the organization loses anything by it, and a no is as easy here as anywhere.
+
 ### The top of `/privacy#counting`
 
-The link in the cards leads here, so its first half has to be as light as the card, and complete.
+The link in the cards leads here, so its first half has to be as light as the card. It names every kind of thing, and the
+table further down has each of them in full. Each line begins with what it is about, so that somebody can look for the one
+they wonder about.
 
 > **What we see when you use Beetle**
 >
-> We see how Beetle gets used, so we can fix what breaks and build what helps. Here is all of it:
+> We see how Beetle gets used, so we can fix what breaks and build what helps. Here it is in short, and the table below has
+> every detail:
 >
-> - Which screens and features you use, on which days, how fast they are, and what breaks.
-> - How your silicons’ answers and your calls went, as numbers: how long, which AI model, whether it worked.
-> - What kind of device you have, its system, language and time zone, and the country you’re in. We look the country up from
->   your internet address and don’t keep the address.
-> - How you first found us.
+> - **What you use:** which screens, features and settings, on which days and for how long, how fast they are, and what
+>   breaks.
+> - **How you got started:** whether connecting an AI account and starting a silicon worked, and where you got stuck.
+> - **Silicons’ answers and your calls, as numbers:** how long they took, which AI model, whether it worked.
+> - **Notifications:** whether they’re on, and that one was shown or opened. Never what it said.
+> - **Invitations:** that you made one or took one up. Never who it was for or from.
+> - **Your device:** what kind it is, its system, language and time zone, and the country you’re in. We look the country up
+>   from your internet address and don’t keep the address.
+> - **How you first found us.**
+> - **If your account belongs to an organization:** which one, your role in it, and that you changed something there, such as
+>   a team. We don’t give your organization any of this. But its owners and admins have a page of their own, which shows
+>   when you use Beetle there and how much, whether this is on or off. [What they see](#organizations)
 >
 > **What isn’t part of it:** what you and your silicons write, say and send. Not your messages, not your calls, not your
 > files, and no names from them.
@@ -146,10 +180,14 @@ The link in the cards leads here, so its first half has to be as light as the ca
 > You can turn it off, get a copy or delete it in Settings → Privacy. If you turn it off, we delete what we had.
 >
 > **On our site** we see which pages you read, how you found us and on what device. Two cookies of ours remember this browser
-> and your answer for a year. If you sign in to Beetle later, your visits are joined to your account. Does your browser ask
-> sites not to track you? Then none of this happens on our site.
+> and your answer for a year. If you sign in to Beetle later, your visits are joined to your account, unless you said no.
+> Does your browser ask sites not to track you? Then none of this happens on our site.
 
-Adverts and selling belong here, where somebody is looking for exactly that, and not on a card.
+- **Below the table,** where the page says that PostHog gets a number and not a name: "PostHog gets a number for your account
+  and one for your organization, and no names. Our own server can put names to them, when we want to help you or ask how
+  it’s going."
+- Adverts and selling belong here, where somebody is looking for exactly that, and not on a card.
+- Whatever is counted one day and isn’t in this list goes into the list first.
 
 ### What I’d change in the flow
 
@@ -186,7 +224,7 @@ screen.
 | Button | Continue | the same | the same |
 | Something is missing | Please fill in the day, the month and the year. | the same | the same |
 | No such date | That date doesn’t fit. Please check the day, the month and the year. | the same | the same |
-| Too many tries | That’s a lot of tries. Please try again at {time}. | the same | the same |
+| Too many tries | That’s a lot of tries. Please try again at {time}. | Please try again {when}, such as "in 3 hours". | the same |
 | Screen reader: the fields | Day you were born / Month you were born / Year you were born | the same | the same |
 | Look back, title | Born on 4 March 1990? | the same | the same |
 | Look back, text | Please check it. You can’t change it here afterwards. | the same | the same |
@@ -215,7 +253,7 @@ Accounts calls it "date of birth" wherever it shows it, so these pages do too.
 | Title | **When were you born?** | **When were you born?** |
 | Text | Some apps have to check your age, and some wish you a happy birthday. The date stays in your account, and an app sees it only after you’ve said yes to that. | {app} asks for your date of birth. We keep it in your account, and {app} sees it if you continue. No other app does, unless you say yes there too. |
 | Link | Why do you ask? | Why do you ask? |
-| What it opens | The law has different rules for different ages, so many apps have to ask. With the date in your account, you don’t have to type it in each of them. You can see it under Personal Info, and which apps may see it. | the same |
+| What it opens | The law has different rules for different ages, so many apps have to ask. With the date in your account, you don’t have to type it in each of them. You’ll find it under Personal Info, and Connected Apps shows which apps may see it. | the same |
 | Button | Continue | Continue |
 | Something is missing, no such date, too many tries | as in Beetle | as in Beetle |
 | Screen reader: the fields | as in Beetle | as in Beetle |
@@ -240,12 +278,16 @@ tell people what to type.
 
 Never "We haven’t kept your date of birth" on the first of them: there it is kept.
 
-**Somebody invited to a work account** is asked as well, and there "an app sees it only after you’ve said yes" isn’t the whole
-truth: the date goes into the work account, by way of Silicon Organizations. So that page needs its own line, and which one is
-true has to be checked before it goes in:
+**A work account** has a date of its own, which stays in Silicon Accounts. What the organization gets about its people is id,
+name and photo.
 
-- nobody in the organization can see it: "It goes into your work account. Nobody at {organization} can see it."
-- its admins can: "It goes into your work account, and {organization}’s admins can see it."
+| | New |
+| --- | --- |
+| Invited, without an account so far; under the field | It goes into your work account. Nobody at {organization} can see it. |
+| Invited, with an account; the date is taken over and nobody is asked | Your date of birth goes along into your work account. Nobody at {organization} can see it. |
+
+"Write to [support]" only appears once there is an address to write to. The address should be there before
+anybody can be turned away: without it, whoever slipped on the year has no way back.
 
 ### The birthday, in Settings
 
@@ -257,23 +299,27 @@ true has to be checked before it goes in:
 | In an organization | **Celebrate my birthday** / On 4 March Beetle looks a little festive for you. We don’t show it to anybody else, and {organization}’s silicons aren’t told. |
 | The day is wrong, under the switch | Is the day wrong? Change it in your [Silicon Account], and it changes here too. |
 | Born on 29 February | … On 29 February, and on the 28th in other years, Beetle looks … |
-| Turned off, said once | OK, 4 March will be a day like any other. |
+| Turned off, said once | OK, no celebration. We’ve deleted the day. |
 | Turned on, said once | OK, we’ll celebrate on 4 March. |
 | Beetle doesn’t know the day | **Celebrate my birthday** / Tell us the day and the month, if you like. We don’t need the year. / Add it |
 | Screen reader: the switch | Celebrate my birthday, on / off |
 | Your data, and in the copy | **Your birthday: 4 March** / From the birth date you gave, Beetle kept the day and the month. |
 | In the copy, beside the age (`server/my-data.js`) | That you are 18 or over, when you told us, and how. From your birth date we kept the day and the month, and not the year. |
-| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. It goes when you delete your account. You can turn the celebration off in Settings. |
+| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. You can turn the celebration off in Settings, and then we delete the day. A silicon that has already heard it may remember it, so tell it if you’d rather it didn’t bring it up. When you delete your account, the day goes too. Silicon Accounts keeps the whole date in your account there. |
+| On `/privacy`, in "What do you keep, and for how long?" | **Your settings,** such as which chats are silent, whom you blocked, and whether you see festivals / So that Beetle is the way you want it / While your account is here, or until you change them |
 
-### What I’d change about the birthday
+**What the words count on:**
 
-- **Off should also delete the day.** When nobody celebrates, nothing needs it. Then the line is "OK, no celebration.
-  We’ve deleted the day." For that Beetle has to remember the "off", because Silicon Accounts sends the date again with
-  every sign-in. Until it is built, leave the deletion out: the switch stops the celebration, and the day stays in Your data.
-- **A wrong day is corrected in one place.** What is changed in the Silicon Account changes here too, so a second field in
-  Beetle would be overwritten at the next sign-in. The line under the switch leads there.
-- **What a silicon is told that day** should end with: "It’s for them alone. Don’t mention it to anybody else." A silicon
-  that other people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
+- Off deletes the day. Only the "off" stays, so that the next sign-in doesn’t bring the day back.
+- A wrong day is corrected in the Silicon Account, and only there. A second field in Beetle would be overwritten at the next
+  sign-in.
+- "Whether you see festivals", not "which": the choice is where I am, all of them, or off. "Which" sounds as if we kept
+  somebody’s faith.
+- A silicon can write the day into its memories, and then it may say "happy birthday" a year after somebody turned that
+  off. **To change in what it is told:** add "Don’t write the day down: Beetle tells you again when it comes." Somebody who
+  tells a silicon their birthday themself isn’t touched by that. The line on `/privacy` stays true either way.
+- What a silicon is told that day ends with: "It’s for them alone. Don’t mention it to anybody else." A silicon that other
+  people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
 ### Turned away
 
@@ -657,7 +703,7 @@ nothing here is brisk and nothing asks them to prove anything.
 | Place | Now | New |
 | --- | --- | --- |
 | Title | Report | **What’s wrong?** |
-| Text | A person of our team reads it. Whoever you report isn’t told it was you. | Somebody on our team reads every report. We don’t tell {name} who sent it. |
+| Text | A person of our team reads it. Whoever you report isn’t told it was you. | Somebody on our team reads every report. We don’t tell the person it’s about who sent it. |
 | A child’s safety | Sexual content with a child, grooming, or a child in danger | A child shown in a sexual way, approached by an adult, or in danger |
 | Intimate pictures | Real or made with AI, of you or of somebody else | the same |
 | Pretending to be somebody | Somebody else’s name, face or voice, or an AI that says it is a person | Pretending to be somebody else / the same |
@@ -670,7 +716,7 @@ nothing here is brisk and nothing asks them to prove anything.
 | The field for their words | – | Anything you’d like to add? You don’t have to. |
 | Buttons | – | Cancel · Send |
 | Sent | Thank you. We have it. / Your number is {no}. You’ll hear here what came of it. | **Thank you for telling us** / We’ll answer you here. Your report is number {no}. / Block {name} · Done |
-| Too many | You sent a lot of reports today. Try again later. | That’s a lot for one day, and we’re reading all of it. You can send more from {time}. If somebody is in danger, please call for help now. |
+| Too many | You sent a lot of reports today. Try again later. | That’s a lot for one day, and we’re reading all of it. You can send more {when}. If somebody is in danger, please call for help now. |
 
 | What came of it | Now | New |
 | --- | --- | --- |
@@ -687,7 +733,7 @@ nothing here is brisk and nothing asks them to prove anything.
 
 | Place | Now | New |
 | --- | --- | --- |
-| The question | – | **Block {name}?** / You won’t get messages, calls or invitations from {name} any more. We don’t tell {name}, but they may notice. In groups you share, you still see each other. / Cancel · Block {name} |
+| The question | – | **Block {name}?** / You won’t get messages, calls or invitations from {name} in Beetle any more. We don’t tell {name}, but they may notice. / In groups you share, what {name} writes is folded up, and they still see what you write. Other apps that show Silicon DM still show their messages. / Cancel · Block {name} |
 | Afterwards | – | {name} is blocked. / Undo |
 | Afterwards, calls aren’t blocked yet | – | {name} is blocked. Calls may still get through for a moment. |
 | They can use a silicon of theirs | – | {name} can still talk to {silicon}. / Leave it · Take {name} out |
@@ -702,14 +748,15 @@ notice.
 ### Too much in one day
 
 "You invited a lot of people today. Try again later." sounds like a teacher, and "later" isn’t a time. All of them in one
-form: **what is used up, and when it goes on.**
+form: **what is used up, and when it goes on.** {when} is a length, "in 3 hours", and not a time of day: Beetle doesn’t know for
+sure where somebody is.
 
 | For | New |
 | --- | --- |
-| Invitations · links · people asked into groups | That’s all the invitations for today. You can send more from {time}. · … all the links … make more … · … all the people you can ask into groups today. You can go on from {time}. |
-| New chats · calls · people called | That’s all the new chats for today. You can start more from {time}. · That’s a lot of calls in an hour. You can call again from {time}. · That’s everybody you can call today. You can call more people from {time}. |
-| Copies · objections | That’s all the copies for today. You can make the next one from {time}. · We have what you wrote, and we’re reading it. You can add more from {time}. |
-| The same, from a shared connection | Too many tries from this connection. Please try again at {time}. |
+| Invitations · links · people asked into groups | That’s all the invitations for today. You can send more {when}. · … all the links … make more … · … all the people you can ask into groups today. You can go on {when}. |
+| New chats · calls · people called | That’s all the new chats for today. You can start more {when}. · That’s a lot of calls in an hour. You can call again {when}. · That’s everybody you can call today. You can call more people {when}. |
+| Copies · objections | That’s all the copies for today. You can make the next one {when}. · We have what you wrote, and we’re reading it. You can add more {when}. |
+| The same, from a shared connection | Too many tries from this connection. Please try again {when}. |
 
 ### We stop an account
 
@@ -727,8 +774,8 @@ it.
 | **Closed** | Your account is closed / You can’t use Beetle any more. What you have here is deleted on {day}. Until then you can get a copy. | **We’ve closed your account** / You can’t use Beetle any more. What you made is still here until {day}, and you can get a copy. After that it’s deleted. |
 | The heading above the reason | Why | Why we did this |
 | Objecting, the button | I don’t agree | I don’t agree |
-| Objecting, paused | You can tell us why we are wrong, until {day}. Somebody reads it who can change it. | Tell us what we got wrong. Somebody who didn’t decide this reads it, and can change it. You have until {day}. |
-| **Objecting, closed** | the same | Tell us what we got wrong. Somebody who didn’t decide this reads it, and can change it. Please write before {deleted_day}: you can still do it until {day}, but by then what you made is gone. |
+| Objecting, paused | You can tell us why we are wrong, until {day}. Somebody reads it who can change it. | Tell us what we got wrong. Somebody on our team reads it, and can change it. You have until {day}. *("Somebody who didn’t decide this" as soon as two people do this work.)* |
+| **Objecting, closed** | the same | Tell us what we got wrong. Somebody on our team reads it, and can change it. Write before {deleted_day}, and nothing is deleted until you have our answer. You can still write until {day}, but by then what you made is gone. |
 | Sent | – | Thank you. We have it, and we’ll answer you here. |
 | We stay with it | – | **We’ve looked again, and it stays as it is** / {answer} |
 | We were wrong | – | **We were wrong. Your account is open again** / {answer} / We’re sorry. *(and, if something was deleted meanwhile: What you made was deleted on {day}, and we can’t bring it back.)* |
@@ -767,9 +814,9 @@ sign-ins and safety copies work.
 | | Your list of chats, your settings, and what your phones and computers told Beetle | Your list of chats, your settings, your birthday, and what your phones and computers told Beetle |
 | | What was counted about you | What we know about how you used Beetle |
 | **Heading, what stays** | – | **What stays, and where** |
-| | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter. They’re in Silicon DM. Calls are in Silicon Ring and files in Silicon Briefcase, and you can delete those there. |
+| | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter, and what their silicons remember of you. The messages are in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there. |
 | | Your Silicon Accounts sign-in stays. You delete it at {address}, and then it goes everywhere. | **Your sign-in:** it belongs to Silicon Accounts and opens other apps too. You can delete it there, [in its settings]. Then it’s gone everywhere. |
-| | Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it. | **With us, for a while:** safety copies of our server, for 7 days. Your id and the day you left, for 180 days, because the law asks for it. And if there was a report by you or about you, that report, for up to a year after we settled it, so that people stay safe and we can answer for what we did. Then all of that is gone too. |
+| | Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it. | **With us, for a while:** safety copies of our server, for 7 days. What you agreed to, your id and the day you left, for 180 days, because the law asks for it. The logs of our server and our team, with names, ids and times but nothing you wrote, for a year. And if there was something to settle, such as a report, what was said and decided, for a year after that. Then all of that is gone too. |
 | In an organization | Your account in {name} stays. You leave {name} in its settings. | the same |
 | Its only owner | You’re the only owner of {name}. Somebody else has to take it on first. / Offer it to them in the settings of {name}. If there’s nobody, write to us. | {name} needs an owner, and you’re the only one. Hand it on first, in the settings of {name}. If there’s nobody, write to us. |
 | We can’t tell | We can’t tell from here whether {name} has another owner. / Sign in with your account in {name}, then try again. | the same |
@@ -780,6 +827,17 @@ sign-ins and safety copies work.
 
 **A line to change whatever you do with the rest:** "Everything of yours here *goes on* {day}" can be read as "continues".
 Say "will be deleted on".
+
+**What somebody wrote to a silicon that isn’t theirs** stays in its memory and its work log, with whoever runs it. The
+app says so in half a sentence, and the pages in full:
+
+| Place | Words |
+| --- | --- |
+| `/delete-account`, "What stays" | What you wrote to silicons that aren’t yours / In their memory and work log, with whoever runs them / Until that person or organization deletes it |
+| `/privacy`, under 18, after "they get two weeks to take a copy" | and then their account here is deleted. What they wrote to others, and to silicons that aren’t theirs, stays there, as with any letter. [What else can stay, and for how long](/delete-account#stays) |
+
+Not "*only* what they wrote to others stays": files and calls stay in the other services, and the server’s copies and logs for
+their time, whatever somebody’s age. And "can stay", because of somebody under 18 we keep less than that page lists.
 
 ### News of the terms, and the reminder
 

@@ -12,13 +12,15 @@ import path from 'node:path';
 import * as auth from './auth.js';
 import { config } from './config.js';
 import * as phone from './phone.js';
+import * as orgs from './orgs.js';
 import * as reports from './reports.js';
 import * as acts from './trust-acts.js';
 import * as trust from './trust.js';
 import { kindOf } from './trust-words.js';
+import * as door from './admin-auth.js';
 import * as trusted from './admin-trust.js';
 import * as whose from './admin-whose.js';
-import { address, notices, rights } from './admin-settings.js';
+import { address, notices, org, rights } from './admin-settings.js';
 import { readJson, writeJson } from './util.js';
 
 const HOUR = 3600e3;
@@ -32,8 +34,10 @@ const book = () => (kept ||= { told: {}, at: 0, ...readJson(file, {}) });
 // ---------- to whom ----------
 
 const idOf = (uuid) => auth.signIns().find((s) => s.account.uuid === uuid)?.account.id || trust.idOf(uuid) || whose.named(uuid)?.id || null;
-// Who is named, for the page: { name, id, devices } with the number of devices it sounds on. id null: not known here yet.
-export const told = () => [...notices].map((uuid) => { const id = idOf(uuid); return { id, name: id && whose.nameOf(id), devices: id ? phone.told(id) : 0, safety: rights.safety.has(uuid) }; });
+// Who is named, for the page: { name, id, devices } with the number of devices it sounds on. id null: never signed in to Beetle;
+// then the name is what the
+// organization says or this panel's own sign-in, or null.
+export const told = () => [...notices].map((uuid) => { const id = idOf(uuid); return { id, name: (id && whose.nameOf(id)) || orgs.look(org)?.people?.[uuid]?.name || door.nameOf(uuid), devices: id ? phone.told(id) : 0, safety: rights.safety.has(uuid) }; });
 // What is about a child's safety goes to those who may open it. If none of those is named, everybody hears that something waits.
 const listeners = (close) => { const may = [...notices].filter((u) => rights.safety.has(u)); return close && may.length ? may : [...notices]; };
 
