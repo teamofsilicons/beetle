@@ -2,10 +2,10 @@
    colour of its own, on its icon and on the words you can say. */
 html { scroll-behavior: smooth; }
 .af main { padding: clamp(48px, 7vw, 104px) var(--edge) 100px; }
-.af h1 { max-width: 7em; font-size: clamp(46px, 7vw, 108px); }
+.af h1 { max-width: 14em; }
 .af main > .lede { margin-top: 26px; }
 .af-find { display: flex; align-items: center; gap: 12px; max-width: 460px; height: 54px; margin-top: 34px; padding: 0 18px; border-radius: 12px; corner-shape: squircle; background: var(--plate); }
-.af-find:focus-within { outline: 2px solid #2b62ff; outline-offset: 2px; }
+.af-find:focus-within { outline: 2px solid #2c6a35; outline-offset: 2px; }
 .af-find i { color: var(--faint); font-size: 20px; }
 .af-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 17.5px; }
 .af-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
@@ -13,7 +13,7 @@ html { scroll-behavior: smooth; }
 .af-nav i { font-size: 17px; }
 .af-section { display: grid; grid-template-columns: minmax(0, 26%) minmax(0, 1fr); gap: 24px 5vw; margin-top: clamp(64px, 8vw, 120px); scroll-margin-top: 96px; }
 .af-section > header { position: sticky; top: 96px; align-self: start; display: grid; gap: 16px; }
-.af-section h2 { font-size: clamp(28px, 2.7vw, 42px); line-height: 1; }
+.af-section h2 { font-size: clamp(25px, 2.1vw, 31px); line-height: 1.1; }
 .af-section > header p { margin-top: 12px; max-width: 20em; color: var(--soft); font-size: 15.5px; line-height: 1.42; }
 .af-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; corner-shape: squircle; background: var(--af-tint); color: var(--af-ink); font-size: 27px; }
 .af-section ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 0 32px; }

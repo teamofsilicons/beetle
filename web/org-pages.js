@@ -101,10 +101,8 @@ export function siliconsPage(ctx, box, t) {
 const changes = (n) => { n.dataset.changes = ''; return n; };
 function askRow(ctx, r) {
   const face = avatar({ id: r.wish.id, displayName: r.wish.name, seed: r.wish.seed, pfp: r.wish.pfp });
-  const by = r.answeredBy?.name || 'An owner or admin';
-  if (!r.mine) return h('button', { class: 'hub-row', type: 'button', 'data-key': `wish:${r.id}`, onclick: () => wishes.look(r.id) }, face, h('span', { class: 'hub-words' }, h('b', {}, r.title), h('small', {}, r.says)), icon('caret-right', 'tail'));
-  const text = { waiting: 'Owners and admins were asked.', making: r.stopped ? r.says : 'It’s being made.', made: `${by} said yes.`, declined: `${by} said no.${r.reason ? ` “${r.reason}”` : ''}` }[r.state];
-  const kids = [face, h('span', { class: 'hub-words' }, h('b', {}, r.made?.name || r.wish.name), h('small', {}, text))];
+  const kids = [face, h('span', { class: 'hub-words' }, h('b', { dir: 'auto' }, r.title), h('small', { dir: 'auto' }, r.says))];
+  if (!r.mine) return h('button', { class: 'hub-row', type: 'button', 'data-key': `wish:${r.id}`, onclick: () => wishes.look(r.id) }, kids, icon('caret-right', 'tail'));
   return r.made ? h('button', { class: 'hub-row', type: 'button', onclick: () => ctx.go(`#/s/${r.made.handle}`) }, kids, icon('caret-right', 'tail')) : h('div', { class: 'hub-row' }, kids, h('span', { class: 'hub-end' }, when(r.at)));
 }
 async function bring(ctx, s, page) {

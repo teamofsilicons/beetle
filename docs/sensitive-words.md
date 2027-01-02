@@ -315,9 +315,9 @@ anybody can be turned away: without it, whoever slipped on the year has no way b
   sign-in.
 - "Whether you see festivals", not "which": the choice is where I am, all of them, or off. "Which" sounds as if we kept
   somebody’s faith.
-- A silicon can write the day into its memories, and then it may say "happy birthday" a year after somebody turned that
-  off. **To change in what it is told:** add "Don’t write the day down: Beetle tells you again when it comes." Somebody who
-  tells a silicon their birthday themself isn’t touched by that. The line on `/privacy` stays true either way.
+- A silicon that writes the day into its memories may say "happy birthday" a year after somebody turned that off. So it is
+  told: "Don’t write the day down: Beetle tells you again when it comes." That makes it less likely and can’t rule it out, so
+  the line on `/privacy` stays. Somebody who tells a silicon their birthday themself isn’t touched by it.
 - What a silicon is told that day ends with: "It’s for them alone. Don’t mention it to anybody else." A silicon that other
   people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
@@ -600,8 +600,10 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | Activity, foot of the page | You see when and how much, never the words. What people did in other apps isn’t here. | – | This shows when and how much, not what was said. What people did in other apps isn’t here. |
 | Opening a work log | – | *May I?* | What people wrote to Pebble can be in here. That you opened it is noted in Acme’s activity. / Go back · Open the log |
 | Joining as a guest | You talk to it from your own account. You won’t be a member of Acme. | *Am I signing up for something?* | You talk to Pebble from your own account, and you don’t become a member of Acme. |
-| Asked to join | Acme’s admins were asked. You’ll hear here and by email. / Take it back | *And now?* | We’ve asked Acme’s admins. You’ll hear here and by email. / Take it back |
+| Asked to join | Acme’s admins were asked. You’ll hear here and by email. / Take it back | *And now?* | We’ve asked Acme’s admins. You’ll hear here when there’s an answer. / Take it back |
 | Not let in | – | *Why not?* | **Acme didn’t let you in** / If you think that’s a mistake, talk to whoever sent you the link. / OK |
+| Asked to talk to one silicon | You asked to talk to Quill / You’ll hear here as soon as you’re let in. / OK | *And if it’s a no?* | **You asked to talk to Quill** / You’ll hear here when there’s an answer. / OK · Take it back |
+| The answer is no | – | *Did Quill say that? Did I do something wrong?* | **You can’t talk to Quill** / We asked, and the answer was no. If you think that’s a mistake, talk to whoever sent you the link. / OK |
 | A link that is over | This link doesn’t work any more. Ask whoever sent it for a new one. | – | the same |
 | An app is blocked | Acme doesn’t allow all the apps Beetle needs. / Ask an owner or admin of Acme. | *What did I do?* | **Beetle can’t open Acme yet** / Acme hasn’t allowed {app}, and Beetle needs it. An owner or admin can turn it on. / Use another account · Try again |
 | A silicon was taken away | You can’t use Pebble any more. | *Was I punished? By whom?* | **Pebble isn’t available to you any more** / Somebody at Acme changed who can use it. If you still need it, ask an owner or admin. / OK |
@@ -623,6 +625,10 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | Who can use it, always there | Owners and admins can always use it. | – | the same |
 | Made in an admin’s name | Silicons they make are made in your name at Silicon Organizations. Beetle’s log says who asked. | *Am I liable for it?* | At Silicon Organizations it’ll say that you made them. Beetle notes who asked. |
 | Silicon Organizations is away | Silicon Organizations isn’t answering. You can chat; changes have to wait. | – | You can chat as always. Changes to Acme have to wait: Silicon Organizations isn’t answering right now. |
+
+**A no to one silicon.** Not "You weren’t let in to Quill": nobody comes *into* a silicon, they want to talk to it. The line
+says that it is an answer and not a fault, and "we asked" keeps it from sounding as if Quill had said no. It doesn’t say who
+did or why, and doesn’t promise that asking again helps.
 
 **They/them:** where the plan says "they" about one named person next to a group, repeat the name instead, as above. It is
 clearer, and nobody’s pronoun is guessed.
@@ -815,7 +821,7 @@ sign-ins and safety copies work.
 | | What was counted about you | What we know about how you used Beetle |
 | **Heading, what stays** | – | **What stays, and where** |
 | | Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there. | **With the people you wrote to:** your messages, as with any letter, and what their silicons remember of you. The messages are in Silicon DM. Files are in Silicon Briefcase, where you can delete them. Calls are in Silicon Ring, and go when you delete your Ring account there. |
-| | Your Silicon Accounts sign-in stays. You delete it at {address}, and then it goes everywhere. | **Your sign-in:** it belongs to Silicon Accounts and opens other apps too. You can delete it there, [in its settings]. Then it’s gone everywhere. |
+| | Your Silicon Accounts sign-in stays. You delete it at {address}, and then it goes everywhere. | **Your sign-in:** it belongs to Silicon Accounts and opens other apps too. You can delete it there, [in its settings]. Then nobody can sign in with it any more. Silicon Accounts keeps your name, birth date and time zone. |
 | | Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it. | **With us, for a while:** safety copies of our server, for 7 days. What you agreed to, your id and the day you left, for 180 days, because the law asks for it. The logs of our server and our team, with names, ids and times but nothing you wrote, for a year. And if there was something to settle, such as a report, what was said and decided, for a year after that. Then all of that is gone too. |
 | In an organization | Your account in {name} stays. You leave {name} in its settings. | the same |
 | Its only owner | You’re the only owner of {name}. Somebody else has to take it on first. / Offer it to them in the settings of {name}. If there’s nobody, write to us. | {name} needs an owner, and you’re the only one. Hand it on first, in the settings of {name}. If there’s nobody, write to us. |
@@ -834,10 +840,15 @@ app says so in half a sentence, and the pages in full:
 | Place | Words |
 | --- | --- |
 | `/delete-account`, "What stays" | What you wrote to silicons that aren’t yours / In their memory and work log, with whoever runs them / Until that person or organization deletes it |
+| The same table, after "Messages you wrote to others" | What you started to write and didn’t send / Silicon DM / Beetle clears it on the day your account is deleted. If you sign out everywhere before that, it’s cleared then, and doesn’t come back if you keep your account. If that fails, you can delete it there, and it goes when you delete your sign-in |
 | `/privacy`, under 18, after "they get two weeks to take a copy" | and then their account here is deleted. What they wrote to others, and to silicons that aren’t theirs, stays there, as with any letter. [What else can stay, and for how long](/delete-account#stays) |
 
 Not "*only* what they wrote to others stays": files and calls stay in the other services, and the server’s copies and logs for
 their time, whatever somebody’s age. And "can stay", because of somebody under 18 we keep less than that page lists.
+
+"Doesn’t come back" has to be there: the page promises that "Keep my account" brings everything back, and this doesn’t come
+back. "It goes when you delete your sign-in", because whoever did that first can’t get into Silicon DM any more: Silicon DM
+then deletes it itself.
 
 ### News of the terms, and the reminder
 
@@ -895,6 +906,23 @@ app?*
 
 - "End its sign-in" has to be there: without it "for nothing else" isn’t true.
 - "At the latest 60 days" counts on the entry being deleted then, and not only left out of the list.
+
+**What stays on the device,** `/privacy`, in "Do you use cookies?", before the mark. **Wonder:** *Can somebody who takes my
+computer read my chats? What do I do before I give it away?*
+
+> Beside them, Beetle keeps things in your browser or app that never leave it by themselves: your list of chats with the newest
+> messages, which accounts are signed in there, the files you had open, pictures already loaded, and small choices, such as your
+> camera and that you agreed to calls being recorded. On a phone, iPad or Mac also your chats and calls, or the newest part of
+> them, so that they open without a connection. Signing out removes the chats and calls. Clearing the browser’s data, or removing
+> the app, removes the rest. But Apple devices keep your sign-in when you remove the app, and a Mac keeps all of it, so sign out
+> there first.
+>
+> What you start to write does leave it: [Silicon DM](#services) keeps it with your messages until you send or delete it, so that
+> you can go on on another device.
+
+- "A phone", not "an iPhone": Android keeps the newest messages of each chat that was opened, and its calls.
+- Whoever deletes Beetle from an iPhone or iPad and installs it again stays signed in. That is decided, so "Apple devices keep
+  your sign-in" has to stay: many expect to be signed out.
 
 On `/child-safety` no warmth, no wit and no promises about ourselves. Facts, numbers to call, and who answers.
 

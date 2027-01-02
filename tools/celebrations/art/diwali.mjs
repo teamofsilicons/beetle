@@ -14,7 +14,6 @@ const rangoli = g({},
   path('M-40 0A40 40 0 0 1 40 0Z', C.purple), half(9, () => dot(0, -33.5, 2.6, C.cream)),
   path('M-27 0A27 27 0 0 1 27 0Z', C.pink), half(7, () => petal(8, 17, 6, C.cream)), path('M-9 0A9 9 0 0 1 9 0Z', C.gold));
 
-export const wash = { light: '#fdf8ef', dark: '#211b14' };
 export const opening = { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gold, C.orange, C.yellow, C.pink] };
 export const alt = 'Clay lamps burning in front of a rangoli';
 const bloom = (i) => marigold(4.1, i % 4 < 2 ? C.orange : C.gold, i % 4 < 2 ? '#f7a23b' : '#f9c64f', i % 4 < 2 ? C.gold : C.yellow);

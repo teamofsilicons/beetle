@@ -874,7 +874,7 @@
     refs.input = el('textarea', { rows: '1', placeholder: `Message ${name}`, 'aria-label': `Message ${name}`, enterkeyhint: 'send' });
     refs.attach = tool('attach', 'plus', 'Attach', (e) => (pop && pop.kind !== 'suggest' ? closePop() : addMenu(e.currentTarget)), { 'data-count': 'composer.attach', 'data-pop': 'add', 'aria-haspopup': 'menu' });
     refs.mic = el('button', { 'data-count': 'composer.voice', class: 'bt-tool bt-mic', type: 'button', 'data-part': 'voice', title: 'Voice note', 'aria-label': 'Record a voice note', onclick: () => startVoice() }, ic('microphone'));
-    refs.send = el('button', { class: 'bt-send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, ic('arrow-up', true));
+    refs.send = el('button', { 'data-count': 'composer.send', class: 'bt-send', type: 'submit', title: 'Send', 'aria-label': 'Send' }, ic('arrow-up', true));
     refs.file = el('input', { type: 'file', multiple: true, hidden: true, tabindex: '-1', onchange: () => { addFiles(refs.file.files); refs.file.value = ''; } });
     refs.tray = el('div', { class: 'bt-tray', hidden: true });
     // Emoji, GIFs and stickers, in sight at the field's end: the picker opens where it was left.
@@ -1199,6 +1199,7 @@
       refs.send.hidden = mode === 'mic';
       refs.mic.hidden = mode !== 'mic' || hiddenPart('voice');
       refs.send.classList.toggle('stop', mode === 'stop');
+      if (mode === 'stop') refs.send.removeAttribute('data-count'); else refs.send.dataset.count = 'composer.send';
       refs.send.replaceChildren(ic(mode === 'stop' ? 'stop' : 'arrow-up', true));
       refs.send.title = mode === 'stop' ? 'Stop' : 'Send';
       refs.send.setAttribute('aria-label', refs.send.title);
@@ -1378,9 +1379,9 @@
   function chatItems() {
     const mine = !chatMode && !guest;
     return [
-      features.search ? ['magnifying-glass', 'Search', () => lookIn('search')] : null,
-      features.shared ? ['images', 'Shared files', () => lookIn('shared')] : null,
-      features.pins && pins.list.length ? ['push-pin', 'Pinned messages', () => lookIn('pins')] : null,
+      features.search ? ['magnifying-glass', 'Search', counted('chat.search', () => lookIn('search'))] : null,
+      features.shared ? ['images', 'Shared files', counted('chat.shared', () => lookIn('shared'))] : null,
+      features.pins && pins.list.length ? ['push-pin', 'Pinned messages', counted('chat.pinned', () => lookIn('pins'))] : null,
       'sep',
       picksModel() ? ['brain', 'Model', (from) => { const list = modelList(); if (openSub(from, list)) list.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true }); }, '', 'sub', modelNow()] : null,
       mine && !hiddenPart('fresh') ? ['note-pencil', 'Start fresh', () => ask('fresh', true).catch(say)] : null,
@@ -1413,13 +1414,13 @@
   function addItems() {
     const files = !hiddenPart('attach');
     return [
-      files ? ['image', 'Photo or file', () => refs.file.click(), 'blue', 'From this device'] : null,
-      files ? ['camera', 'Camera', openCamera, 'coral', 'Take a photo or a video'] : null,
-      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', pickBriefcase, 'amber', 'A file you keep there'] : null,
+      files ? ['image', 'Photo or file', counted('composer.file', () => refs.file.click()), 'blue', 'From this device'] : null,
+      files ? ['camera', 'Camera', counted('composer.camera', openCamera), 'coral', 'Take a photo or a video'] : null,
+      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', counted('composer.briefcase', pickBriefcase), 'amber', 'A file you keep there'] : null,
       files && !guest && features.write ? ['file-text', 'New document', () => makeDoc('write'), 'violet', 'Written beside the chat'] : null,
       files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc'), 'green', 'Filled in beside the chat'] : null,
-      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker(), 'rose', 'Search for one'],
-      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker(), 'orange', 'From your packs, or a new one'],
+      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', counted('composer.gif', () => gifPicker()), 'rose', 'Search for one'],
+      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', counted('composer.sticker', () => stickerPicker()), 'orange', 'From your packs, or a new one'],
     ].filter(Boolean);
   }
   function addMenu(anchor) {
@@ -1474,7 +1475,7 @@
       items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
     }
     const theirs = held(e) && e.role !== 'user' && bubbly(e);
-    if (theirs) items.push('sep', ['flag', 'Report', counted('message.report', () => ask('report', e.id).catch(say)), '', 'stay']);
+    if (theirs) items.push('sep', ['flag', 'Report', () => ask('report', e.id).catch(say), '', 'stay']);
     if (held(e) && e.deletable) items.push(...(theirs ? [] : ['sep']), ['trash', 'Delete', counted('message.delete', () => removeMessages([e.id])), 'danger', 'stay']);
     return items;
   }
@@ -3596,7 +3597,7 @@
   // The row is kept and changed in place, so an open list stays open.
   let liveView = null;
   function liveRow() {
-    if (!liveView || liveView.id !== state.live.id) liveView = makeLive(state.live.id);
+    if (!liveView || liveView.id !== state.live.id) { liveView = makeLive(state.live.id); slowly(false); }
     updateLive(liveView, state.live);
     return liveView.node;
   }
@@ -3615,11 +3616,26 @@
     });
     v.dots = el('div', { class: 'bt-bubble bt-typing bt-top bt-end' }, el('span', { class: 'bt-dots' }, el('i'), el('i'), el('i')));
     v.bubble = el('div', { class: 'bt-bubble bt-prose bt-top bt-end', dir: 'auto', hidden: true });
+    v.slow = el('p', { class: 'bt-slow', role: 'status', hidden: true }, 'Still on it. This one is taking longer.');
     v.node = el('div', { class: 'bt-msg silicon si live', 'data-id': id, 'data-first': '', 'data-last': '', 'aria-busy': 'true' },
-      el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, v.card, el('div', { class: 'bt-content' }, v.dots, v.bubble))));
+      el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, v.card, el('div', { class: 'bt-content' }, v.dots, v.bubble), v.slow)));
     return v;
   }
+  // Nothing new was seen here for three minutes while it works: once in an answer it says that it is still on it, until there
+  // is something new.
+  const LONG = 180000;
+  let slow = { id: null, at: 0, on: false, told: false, timer: 0 };
+  function slowly(fresh) {
+    clearTimeout(slow.timer);
+    const t = state.live;
+    if (!t) return;
+    // A chat opened in the middle of an answer: nothing new since its last step.
+    if (slow.id !== t.id) slow = { id: t.id, at: fresh ? Date.now() : Math.min(Date.now(), Date.parse(t.steps?.at(-1)?.at || t.startedAt) || Date.now()), on: false, told: false, timer: 0 };
+    else if (fresh) { slow.at = Date.now(); if (slow.on) { slow.on = false; renderLive(); } }
+    if (!slow.told) slow.timer = setTimeout(() => { if (state.live?.id === slow.id) { slow.on = slow.told = true; renderLive(); } }, Math.max(0, slow.at + LONG - Date.now()));
+  }
   function updateLive(v, t) {
+    v.slow.hidden = !(slow.on && slow.id === t.id);
     const writing = !!t.text;
     v.node.classList.toggle('writing', writing);
     v.dots.hidden = writing;
@@ -4468,6 +4484,7 @@
         stoppedTyping(entry);
         const how = take(entry);
         if (entry.role === 'divider') state.live = null;
+        if (how === 'fresh') slowly(true);
         renderThread();
         if (how === 'fresh') arrived(entry);
         if (how === 'fresh' || changed) emit('message', entry);
@@ -4486,7 +4503,7 @@
         // Beetle hands the thread over only after a read that worked: what kept the chat from talking is over.
         if (state.problem) { state.problem = ''; renderStatus(); }
         // A silicon's thread read again also says whether it is still working on a reply.
-        if (!chatMode && 'live' in ev) { state.live = ev.live || null; liveView = null; renderStatus(); }
+        if (!chatMode && 'live' in ev) { state.live = ev.live || null; liveView = null; slowly(false); renderStatus(); }
         if ('blocked' in ev) state.blocked = ev.blocked || null;
         renderThread();
         emit('history', { entries: state.entries.slice() });
@@ -4562,18 +4579,21 @@
         break;
       case 'turn.start':
         state.live = { id: ev.turn.id, startedAt: ev.turn.startedAt, steps: [], text: '' };
+        slowly(true);
         renderStatus(); renderLive(); emit('turn', { state: 'start', id: ev.turn.id });
         break;
       case 'turn.step': {
         if (!state.live) state.live = { id: ev.turnId, startedAt: new Date().toISOString(), steps: [], text: '' };
         const at = state.live.steps.findIndex((x) => x.id === ev.step.id);
         if (at >= 0) state.live.steps[at] = ev.step; else state.live.steps.push(ev.step);
+        slowly(true);
         renderLive(); emit('turn', { state: 'step', step: ev.step });
         break;
       }
       case 'turn.text':
         if (!state.live) state.live = { id: ev.turnId, startedAt: new Date().toISOString(), steps: [], text: '' };
         state.live.text += ev.delta;
+        slowly(true);
         renderLive(); emit('turn', { state: 'text', delta: ev.delta, text: state.live.text });
         break;
       case 'turn.end': {

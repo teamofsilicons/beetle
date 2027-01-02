@@ -3,6 +3,7 @@
 // browser's own permission is. A closed Beetle says nothing: the phone app is for that.
 import * as prefs from './prefs.js';
 import { account } from './whose.js';
+import * as measure from './measure.js';
 
 const KEY = 'beetle.notify';
 const mine = new Map();                     // what this page is showing: "c:alex s:pebble" (the account, and the key) -> Notification
@@ -63,7 +64,7 @@ const away = () => document.hidden || !document.hasFocus();
 
 // `key` says what it is about: a later one about the same thing takes its place. `id` tells one
 // from the next, and is the same in every tab of this browser, so two open tabs show one. `of`: the account it is for.
-export function show(key, { id = '', title, body = '', icon = null, sticky = false, call = false, of = account(), onOpen } = {}) {
+export function show(key, { id = '', title, body = '', icon = null, sticky = false, call = false, kind = call ? 'call' : 'other', of = account(), onOpen } = {}) {
   const { how } = as(of);
   const mind = prefs.ofAccount(of);
   const message = !call && !sticky;         // what only tells; a call, and a silicon that waits for an answer, come through at any hour
@@ -80,7 +81,9 @@ export function show(key, { id = '', title, body = '', icon = null, sticky = fal
     n = new Notification(place ? `${title} · ${place}` : title, { body, tag: `beetle:${at}:${id}`, icon: icon || '/beetle-192.png', requireInteraction: sticky, silent: call ? false : how !== 'aloud' || !mind.sound || !first() });    // said either way: Safari takes no word for quiet
   } catch { return; }
   mine.set(at, n);
-  n.onclick = () => { window.focus(); drop(at); onOpen?.(); };
+  const count = of === account();                   // for another account it is not theirs to be counted
+  if (count) measure.notification(kind, 'shown');
+  n.onclick = () => { if (count) measure.notification(kind, 'opened'); window.focus(); drop(at); onOpen?.(); };
   n.onclose = () => { if (mine.get(at) === n) mine.delete(at); };
 }
 function drop(at) {

@@ -85,7 +85,7 @@ function prompt() {
   open = q.id;
   if (!shown.has(q.id)) {
     shown.add(q.id);
-    notify.show(`access:${q.id}`, { id: q.id, title: q.title || `${q.silicon.name} asks for access`, body: q.title ? q.text : q.says, sticky: true, onOpen: () => window.focus() });
+    notify.show(`access:${q.id}`, { id: q.id, title: q.title || `${q.silicon.name} asks for access`, body: q.title ? q.text : q.says, sticky: true, kind: 'permission', onOpen: () => window.focus() });
   }
   // Each part it asks for can be left out. What only the computer itself can allow has no box here.
   const picked = new Set(q.caps);

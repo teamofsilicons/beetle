@@ -1,0 +1,11 @@
+{"revision":"2026-12-23.2",
+ "categories":[
+  {"id":"code","label":"Code","models":["gpt/astra/latest/high","claude/opus/latest/max","gemini/neon/latest/xhigh","gpt/sol/latest/high","claude/sonnet/latest/high"]},
+  {"id":"design","label":"Design","models":["gpt/astra/latest/max","claude/opus/latest/max","gemini/neon/latest/high","gpt/terra/latest/xhigh","kimi/k-pro/latest/high","claude/sonnet/latest/high"]},
+  {"id":"research","label":"Research","models":["gpt/astra/latest/max","claude/fable/latest/max","claude/opus/latest/max","gemini/neon/latest/xhigh","kimi/k-pro/latest/high","deepseek/v4/latest/high"]},
+  {"id":"writing","label":"Writing","models":["claude/opus/latest/medium","gpt/terra/latest/medium","claude/sonnet/latest/medium","gemini/neon/latest/medium","gpt/sol/latest/medium"]},
+  {"id":"general","label":"General","models":["gpt/astra/latest/medium","gpt/terra/latest/medium","claude/opus/latest/medium","gemini/neon/latest/high","gpt/sol/latest/medium","claude/sonnet/latest/medium","claude/haiku/latest/low"]},
+  {"id":"fast","label":"Fast","models":["gpt/astra/latest/medium/fast","gpt/terra/latest/medium/fast","claude/opus/latest/medium/fast","gemini/neon/latest/high","gpt/sol/latest/medium/fast","claude/sonnet/latest/medium","claude/haiku/latest/low"]},
+  {"id":"economy","label":"Economy","models":["gemini/hydrogen/latest/low","gpt/terra/latest/low","deepseek/v4/latest/low","claude/haiku/latest/low","gpt/luna/latest/low"]},
+  {"id":"open-weight","label":"Open Weight","models":["kimi/k-pro/latest/high","deepseek/v4/latest/high","glm/glm/latest/high","qwen/qwen/latest/high","qwen/coder/latest/high","llama/muse-spark-open/latest/medium","llama/maverick/latest/medium"]}
+ ]}

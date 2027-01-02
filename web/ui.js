@@ -44,6 +44,8 @@ export const askApproval = (error) => {
 
 let sawBuild = null;                        // fresh.js: each answer names the host's build
 let whileSending = (work) => work;
+let asked = null;                           // counted.js: what a request that changes something came to
+export const onAsked = (fn) => { asked = fn; };
 export const onBuild = (saw, sending) => { sawBuild = saw; whileSending = sending; };
 // What was asked for before another account took the page over is not answered any more: whoever waited for it was busy
 // with the account before, and goes no further. `device`: what is about all accounts of this browser is answered all the
@@ -54,24 +56,30 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
   const over = () => !device && turn !== whose.turn();
   let res;
   let text;
+  const began = performance.now();
+  const told = (status, data) => { if (method !== 'GET' && !again) try { asked?.({ method, path, body, status, code: data?.error?.code, ms: performance.now() - began, mine: !device && (!as || as === whose.account()) }); } catch (e) { console.error(e); } };
   try {
     const sent = (work) => (method === 'GET' ? work : whileSending(work));
     res = await sent(fetch(path, { method, headers: { ...(body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}), ...(as ? { 'Beetle-Account': as } : {}) }, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
     text = await res.text();
   } catch {
     if (over()) return never;
+    told(0);
     throw new ApiError(0);
   }
   if (over()) return never;
   sawBuild?.(res.headers.get('x-beetle-build'));
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  told(res.status, data);
   if (!res.ok) {
     if (data?.error?.code === 'needs_account_approval' && approver && !again) {
       approving ||= approver(data.error).finally(() => { approving = null; });   // one dialog, however many requests wait on it
       if (await approving) return api(path, { method, body, again: true, as });
     }
     if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
+    // Its organization doesn't allow an app Beetle needs: the account waits, as when the live stream says it.
+    if (res.status === 403 && path !== '/api/me' && !as && !device && data?.error?.code === 'organization_blocks_app') window.dispatchEvent(new Event('beetle:signed-out'));
     if (res.status === 403 && !as && !device && WAITS.has(data?.error?.code)) window.dispatchEvent(new Event('beetle:waits'));
     throw new ApiError(res.status, data);
   }
@@ -223,7 +231,7 @@ export function menu(at, items, { head = null, onClose = null, side = 'below', a
   const button = at instanceof Element ? at : null;
   const opener = button || document.activeElement;
   let open = true;
-  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-label': it.says || null, 'aria-keyshortcuts': it.keys || null, 'data-key': it.key || null, class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
+  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'data-count': it.count || null, 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-label': it.says || null, 'aria-keyshortcuts': it.keys || null, 'data-key': it.key || null, class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
     it.face || (it.icon ? icon(it.icon) : null), h('span', { class: it.about ? 'menu-two' : null }, it.label, it.about ? h('small', {}, it.about) : null), it.tail || null, it.on ? icon('check', 'menu-tick') : null);
   const box = h('div', { class: 'menu', role: 'menu', 'aria-label': label, tabindex: '-1' }, head, list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : row(it))));
   const held = float(box, button || { x: at.x, y: at.y }, { side, align });
@@ -402,7 +410,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const box = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       h('header', {}, h('h2', {}, title), h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Close', onclick: () => done(undefined) }, icon('x'))),
       body == null ? null : h('div', { class: 'modal-body' }, typeof body === 'function' ? body(done) : body),
-      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', 'aria-label': a.spoken || null, onclick: async (e) => {
+      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', 'data-count': a.count || null, 'aria-label': a.spoken || null, onclick: async (e) => {
         if (!a.run) { done(a.value); return; }
         // The button is kept now: once the click has been handled, the event no longer knows it.
         const btn = e.currentTarget;
@@ -457,8 +465,8 @@ whose.onSwitch(() => {
 });
 
 // `keep`: what the other button says, where "Cancel" could mean two things: "Keep it", "Stay".
-export function confirmBox({ title, text = '', action = 'Continue', keep = 'Cancel', danger = false }) {
-  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: keep }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
+export function confirmBox({ title, text = '', action = 'Continue', keep = 'Cancel', danger = false, count = null }) {
+  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: keep }, { label: action, kind: danger ? 'danger' : 'primary', value: true, count }] });
 }
 
 export function debounce(fn, ms = 300) {

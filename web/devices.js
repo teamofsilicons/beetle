@@ -154,7 +154,7 @@ const canWatch = (x) => isTerminal(x) || x.kind === 'run' || x.kind === 'script.
 function workRow(x, go, { where = false } = {}) {
   if (x.needs && x.state !== 'open' && x.state !== 'running') return null;     // it is up there, among what waits
   const label = isTerminal(x) ? `${x.silicon.name} · ${x.name}` : `${x.silicon.name} · ${x.what}`;
-  const stopIt = h('button', { class: 'btn sm', type: 'button', 'aria-label': `Stop ${label}`, onclick: (e) => { e.stopPropagation(); stop(x); } }, 'Stop');
+  const stopIt = h('button', { 'data-count': 'device.stop', class: 'btn sm', type: 'button', 'aria-label': `Stop ${label}`, onclick: (e) => { e.stopPropagation(); stop(x); } }, 'Stop');
   const sub = [doing(x), where ? x.computer.name : null, isTerminal(x) ? x.cwd : x.folder].filter(Boolean).join(' · ');
   return h('div', { class: 'dev-row work' }, canWatch(x) ? h('button', { class: 'dev-open', type: 'button', 'data-key': x.id, onclick: () => go({ name: 'terminal', id: x.id, back: page.view }) }, face(x.silicon), h('span', { class: 'grow' }, h('b', {}, label), h('small', {}, sub)), icon('caret-right', 'tail'))
     : [face(x.silicon), h('span', { class: 'grow' }, h('b', {}, label), h('small', {}, sub))], stopIt);
@@ -325,7 +325,7 @@ function terminalPage(box, view, go, head) {
   const term = terminalView({ cols: 120, rows: 30 });
   const line = h('small', {}, 'Opening…');
   const lead = h('span', {});
-  const stopIt = h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+  const stopIt = h('button', { 'data-count': 'device.stop', class: 'btn sm danger', type: 'button', onclick: async () => {
     stopIt.disabled = true;
     try { await api(`/api/computers/${what}/${enc(view.id)}/stop`, { method: 'POST', body: {} }); } catch (e) { stopIt.disabled = false; oops(e); }
   } }, 'Stop');

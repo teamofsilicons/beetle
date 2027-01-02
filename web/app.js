@@ -198,14 +198,20 @@ let feedFails = 0;
 let feedTimer = 0;
 let feedSeen = false;                       // a hello came since this page started
 let feedGone = false;                       // a host from before the feed: the list is kept fresh the slow way
+let feedLost = 0;                           // since when the page is without it
 function openFeed() {
   clearTimeout(feedTimer);
   feed?.close();
   const es = new EventSource(`/api/feed?tab=${enc(tabId)}&says=1&beside=1`);     // the other accounts of this browser come along (`for`)
   feed = es;
-  es.onopen = () => { feedFails = 0; };
+  es.onopen = () => {
+    feedFails = 0;
+    if (feedLost && Date.now() - feedLost < 600000) measure.time('reconnect', Date.now() - feedLost);      // longer, and the computer slept
+    feedLost = 0;
+  };
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onFeed(ev); };
   es.onerror = () => {
+    feedLost ||= Date.now();
     if (es.readyState !== EventSource.CLOSED) return;      // the browser tries again by itself
     es.close();
     if (feed !== es) return;
@@ -249,7 +255,7 @@ function onFeed(ev) {
   switch (ev.type) {
     case 'org': orgData.changed(ev.change); if (ev.change === 'silicons') loadSilicons().catch(() => {}); break;
     case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
-    case 'accounts': accounts.load().catch(() => {}); break;
+    case 'accounts': accounts.load().catch(() => {}); window.dispatchEvent(new Event('beetle:accounts')); break;
     case 'account.gone': ended(); break;
     case 'trust': trustCard.read().then((t) => { if (t?.must) mustWait(); }); break;       // the terms, or how the account stands
     case 'my_data': myData.changed(); break;
@@ -269,6 +275,8 @@ function onFeed(ev) {
         for (const it of app.rail.items) if (it.key.startsWith('c:') && tabhost.has(it.key)) tellMembers(it.cid);
       } else if (railFailed) loadRail();                   // the read at the start failed: again, now the host answers
       if (!feedSeen) carryQuiet();
+      window.dispatchEvent(new Event('beetle:accounts'));  // whoever waits for a yes looks again
+      orgData.changed('again');                            // a page of the organization was read before this stream, or while there was none
       feedSeen = true;
       phone.load();                          // what silicons ask of their phone, waiting or answered meanwhile
       wishes.load();                         // and the silicons they ask for
@@ -348,6 +356,7 @@ function heardBesides(ev) {
     case 'notify': louder(ev, of); break;
     case 'attention': notify.setHow(ev, of); break;
     case 'message': tellBesides(ev, of); break;
+    case 'accounts': accounts.load().catch(() => {}); window.dispatchEvent(new Event('beetle:accounts')); break;
     default: callSaid(ev, of);
   }
 }
@@ -519,15 +528,15 @@ function tellOf(was, next) {
   if (app.rail.dm && !next.unread) return;                 // read already (on another device), or an old one only now heard of
   tell({ ...next, of: app.me.account.id, at: last.at, from: last.from?.name, text: last.text });
 }
-// The same for another account that is signed in here. The page doesn't have its list: the message says which chat it is of.
+// The same for another account that is signed in here. The page doesn't have its list: the message says which chat it is of, and
+// its words as the list has them. Without a chat (a request, somebody they blocked) or words there is nothing to tell.
 function tellBesides({ chat, entry, changed, seen }, of) {
-  if (!chat || chat.muted || changed || seen || entry?.role === 'user') return;
-  const text = String(chat.says || entry.text || '').replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2').replace(/\s+/g, ' ').trim();
-  const file = entry.attachments?.[0];
-  tell({ ...chat, of, href: chat.key.startsWith('s:') ? `#/s/${chat.key.slice(2)}` : `#/c/${enc(chat.key.slice(2))}`, at: entry.at, from: entry.from?.name, text: text.length > 140 ? `${text.slice(0, 139)}…` : text || (file ? file.voice ? 'Voice note' : { gif: 'GIF', image: 'Photo', video: 'Video', audio: 'Audio', link: 'Link' }[file.kind] || 'File' : '') });
+  if (!chat?.says || chat.muted || changed || seen || entry?.role === 'user') return;
+  tell({ ...chat, of, href: chat.key.startsWith('s:') ? `#/s/${chat.key.slice(2)}` : `#/c/${enc(chat.key.slice(2))}`, at: entry.at, from: entry.from?.name, text: chat.says });
 }
 function tell({ of, key, kind, title, pfp, href, at, from, text }) {
-  notify.show(key, { of, id: at, title, body: `${kind === 'group' && from ? `${from}: ` : ''}${text || 'New message'}`, icon: /^https:/.test(pfp || '') ? pfp : null, onOpen: () => openIn(of, href) });
+  const named = kind === 'group' && String(text || '').includes(`@${app.me.account.id}`);
+  notify.show(key, { of, id: at, title, kind: named ? 'mention' : 'message', body: `${kind === 'group' && from ? `${from}: ` : ''}${text || 'New message'}`, icon: /^https:/.test(pfp || '') ? pfp : null, onOpen: () => openIn(of, href) });
 }
 function tellOfCall(c, of) {
   if (!c?.ringid) return;
@@ -762,7 +771,7 @@ function toggleSearch(open) {
   if (toggle.hidden === open) return;
   toggle.hidden = open;
   app.search.parentElement.hidden = !open;
-  app.side.querySelector('.brand-name').hidden = open;
+  searched = false;
   if (!open) { app.search.value = ''; setFilter(''); }
 }
 
@@ -1140,7 +1149,10 @@ function renderSignin(note) {
       message.textContent = 'Silicon Accounts isn’t set up on this host yet.';
       return;
     }
-    location.href = `/auth/start${back}`;
+    // Which page of ours led here: its path and nothing else, for counting (docs/analytics.md).
+    let from = '';
+    try { const was = new URL(document.referrer); if (was.origin === location.origin && !/^\/(signin|auth|api)/.test(was.pathname)) from = was.pathname; } catch { /* they came by themselves */ }
+    location.href = `/auth/start${back}${from ? `${back ? '&' : '?'}from=${enc(from)}` : ''}`;
   }
 
   delete root.dataset.pane;
@@ -1149,7 +1161,7 @@ function renderSignin(note) {
     h('div', { class: 'signin-content' },
       h('h1', {}, 'Beetle'),
       teaser,
-      h('button', { class: 'btn primary lg signin-continue', type: 'button', onclick: signIn },
+      h('button', { 'data-count': 'site.sign_in', class: 'btn primary lg signin-continue', type: 'button', onclick: signIn },
         'Continue with Silicon Accounts', icon('arrow-right')),
       message, h('a', { class: 'signin-about', href: '/about' }, 'What is Beetle?')));
   root.replaceChildren(h('main', { class: 'signin-hero' }, stage));
@@ -1455,6 +1467,8 @@ function backTo(key) {
   app.side?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+
 function sideGrip() {
   const key = 'beetle:side-width';
   const min = 224;
@@ -1524,9 +1538,9 @@ function renderShell() {
     }
   });
   app.search = search;
-  app.searchToggle = h('button', { 'data-count': 'list.search', class: 'btn ghost icon sm', type: 'button', title: 'Search chats', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'));
+  app.searchToggle = h('button', { 'data-count': 'list.search', class: 'side-find-open', type: 'button', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'), h('span', {}, 'Search'), h('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘K' : 'Ctrl K'));
   const close = h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Close search', onclick: () => { toggleSearch(false); app.searchToggle.focus(); } }, icon('x'));
-  const field = h('div', { class: 'side-search', hidden: true }, search, close);
+  const field = h('div', { class: 'side-search', hidden: true }, icon('magnifying-glass'), search, close);
   field.addEventListener('focusout', (e) => { if (!search.value && !field.contains(e.relatedTarget)) toggleSearch(false); });
   const settings = h('button', { 'data-count': 'settings.open', class: 'btn ghost icon sm', type: 'button', 'data-key': 'settings', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': 'Control+, Meta+,', onclick: () => go('#/settings/') }, icon('gear-six'));
   app.compose = h('button', { 'data-count': 'list.new', class: 'btn ghost icon sm', type: 'button', title: 'New', 'aria-label': 'New', onclick: (e) => composeMenu(e.currentTarget), onpointerenter: warmNew }, icon('plus'));
@@ -1541,8 +1555,8 @@ function renderShell() {
   app.side.append(
     h('div', { class: 'side-top' },
       app.brand = h('a', { class: 'brand', href: '#/' }),
-      app.searchToggle, field,
       settings, app.compose),
+    h('div', { class: 'side-find' }, app.searchToggle, field),
     h('div', { class: 'side-filter' }, filterPills),
     app.list, app.below, askNotify.card(), trustCard.card(), measure.card(), app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
@@ -1584,9 +1598,9 @@ function renderSide() {
 // "New" offers what this carbon can start; with one thing it just starts it, with none it is not there.
 function composeItems() {
   return [
-    app.rail.dm ? { label: 'New chat', icon: 'chat-circle', run: () => newChat(false) } : null,
-    app.rail.dm ? { label: 'New group', icon: 'users-three', run: () => newChat(true) } : null,
-    makes() ? { label: 'New silicon', icon: 'sparkle', run: () => go('#/new') } : null,
+    app.rail.dm ? { count: 'list.new_chat', label: 'New chat', icon: 'chat-circle', run: () => newChat(false) } : null,
+    app.rail.dm ? { count: 'list.new_group', label: 'New group', icon: 'users-three', run: () => newChat(true) } : null,
+    makes() ? { count: 'list.new_silicon', label: 'New silicon', icon: 'sparkle', run: () => go('#/new') } : null,
   ].filter(Boolean);
 }
 // In an organization its picture and name stand where Beetle's are: which account this is, in the place looked at first.
@@ -1599,7 +1613,7 @@ function renderTop() {
     app.brand.title = name;
     app.brand.href = org ? '#/org' : '#/';                   // in an organization its name leads to its overview
     app.brand.setAttribute('aria-label', name);
-    app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name', hidden: !app.searchToggle || app.searchToggle.hidden }, name));
+    app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name' }, name));
   }
   const items = composeItems();
   const label = items.length === 1 ? items[0].label : 'New';
@@ -1676,6 +1690,7 @@ function setFilter(text, changed = false) {
 }
 // What was said, in every chat: Silicon DM looks for the words, and a message opens its chat there.
 const saidFind = { q: '', items: [], older: null, done: true, problem: '', turn: 0 };
+let searched = false;                       // one search, however long it is typed
 const askSaid = debounce(() => readSaid(), 300);
 async function readSaid(more = false) {
   const q = app.filter;
@@ -1683,10 +1698,13 @@ async function readSaid(more = false) {
   const turn = more ? saidFind.turn : ++saidFind.turn;
   let got = null;
   let problem = '';
+  const there = more ? null : measure.clock('search');
   try { got = await api(`/api/search?q=${enc(q)}${more && saidFind.older ? `&before=${enc(saidFind.older)}` : ''}`); } catch (e) { problem = e.message; }
   if (turn !== saidFind.turn || q !== app.filter) return;
   Object.assign(saidFind, { q, items: got ? [...(more ? saidFind.items : []), ...(got.items || [])] : more ? saidFind.items : [], older: got ? got.older || null : saidFind.older, done: true, problem });
   renderList();
+  if (got) there?.();
+  if (!searched) { searched = true; measure.feature('search', got ? {} : { result: 'failed' }); }
 }
 const dmAnswered = () => !app.rail.dm || (dmFind.done && dmFind.q === app.filter);
 // What Silicon DM answered, as far as it still matches the words in the box and is not in the list.
@@ -1730,12 +1748,12 @@ function renderList() {
       if (said.length || saidFind.problem) kids.push(h('div', { class: 'side-label', 'data-key': 'said' }, h('h2', { class: 'side-title' }, 'Messages')));
       for (const s of said) kids.push(saidRow(s, q));
       if (saidFind.problem) kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'said-again', title: saidFind.problem, onclick: () => readSaid() }, icon('arrow-clockwise'), 'Messages could not be searched. Try again'));
-      else if (saidFind.older && said.length) kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'said-more', onclick: (e) => { e.currentTarget.disabled = true; readSaid(true); } }, icon('caret-down'), 'Earlier messages'));
+      else if (saidFind.older && said.length) kids.push(h('button', { 'data-count': 'list.more', class: 'side-more', type: 'button', 'data-key': 'said-more', onclick: (e) => { e.currentTarget.disabled = true; readSaid(true); } }, icon('caret-down'), 'Earlier messages'));
     }
     if (!kids.length && dmAnswered() && saidFind.done) kids.push(h('div', { class: 'side-none' }, 'No matches'));
   } else if (rail.dm && kinds.size === 1 && KINDS.some((k) => kinds.has(k))) {
     const [kind] = kinds;
-    kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
+    kids.push(h('button', { 'data-count': 'list.more', class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
       icon('plus'), 'Browse on Silicon DM'));
   } else if (!kids.length && all && narrow() && !app.silicons.length) {
     kids.push(h('div', { class: 'welcome side-first' }, firstThing()));
@@ -1772,7 +1790,7 @@ function warmAdd(e, kind) {
 // Unread messages in Silicon DM chats that are not in Beetle: one quiet line at the bottom of the
 // list, which opens the way to add them.
 function elsewhereRow() {
-  return h('button', { class: 'side-more elsewhere', type: 'button', 'data-key': 'elsewhere', title: 'Chats not in Beetle yet', onclick: () => newChat(false), onpointerenter: warmNew },
+  return h('button', { 'data-count': 'list.more', class: 'side-more elsewhere', type: 'button', 'data-key': 'elsewhere', title: 'Chats not in Beetle yet', onclick: () => newChat(false), onpointerenter: warmNew },
     icon('tray'), `${app.rail.elsewhere} unread on Silicon DM`);
 }
 
@@ -1804,7 +1822,7 @@ function saidRow({ chat, entry }, q) {
 
 function invitesRow(items, request) {
   const name = request ? 'request' : 'invitation';
-  return h('button', { class: 'chat-row invites', type: 'button', 'data-key': name, onclick: () => (request ? pickFilter('requests') : openInvitations(items)) },
+  return h('button', { 'data-count': 'list.requests', class: 'chat-row invites', type: 'button', 'data-key': name, onclick: () => (request ? pickFilter('requests') : openInvitations(items)) },
     h('span', { class: 'pic' }, h('span', { class: 'avatar' }, icon('envelope-simple', 'fill'))),
     h('span', { class: 'chat-words' },
       h('span', { class: 'chat-top' }, h('span', { class: 'chat-name' }, `${items.length} ${name}${items.length === 1 ? '' : 's'}`)),
@@ -1987,23 +2005,23 @@ function dragPin(e, it) {
 }
 
 function rowActions(it) {
-  const out = [{ label: it.pin ? 'Unpin' : 'Pin to top', icon: it.pin ? 'push-pin-slash' : 'push-pin', run: () => pin(it, !it.pin) }];
+  const out = [{ count: 'list.pin', label: it.pin ? 'Unpin' : 'Pin to top', icon: it.pin ? 'push-pin-slash' : 'push-pin', run: () => pin(it, !it.pin) }];
   if (it.pin) {
     const pins = app.rail.items.filter((i) => i.pin);
     const at = pins.findIndex((i) => i.key === it.key);
-    if (at > 0) out.push({ label: 'Move up', icon: 'arrow-up', run: () => pin(it, true, pins[at - 1]) });
-    if (pins[at + 1]) out.push({ label: 'Move down', icon: 'arrow-down', run: () => pin(it, true, pins[at + 1]) });
+    if (at > 0) out.push({ count: 'list.move', label: 'Move up', icon: 'arrow-up', run: () => pin(it, true, pins[at - 1]) });
+    if (pins[at + 1]) out.push({ count: 'list.move', label: 'Move down', icon: 'arrow-down', run: () => pin(it, true, pins[at + 1]) });
   }
   const s = it.handle && app.silicons.find((x) => x.handle === it.handle);
   if (s && s.role !== 'guest' && s.stage === 'deployed') {
     out.push({ label: 'Settings', icon: 'gear', run: () => go(`#/s/${s.handle}/settings`) });
-    out.push({ label: 'Share', icon: 'user-plus', opens: true, run: () => fromSide(() => share(s)) });
+    out.push({ count: 'silicon.share', label: 'Share', icon: 'user-plus', opens: true, run: () => fromSide(() => share(s)) });
   }
-  if (!isDraft(it)) out.push(it.muted ? { label: 'Unmute', icon: 'bell', run: () => setMuted(it.key, false) } : { label: 'Mute', icon: 'bell-slash', run: () => setMuted(it.key, true) });
+  if (!isDraft(it)) out.push(it.muted ? { count: 'list.mute', label: 'Unmute', icon: 'bell', run: () => setMuted(it.key, false) } : { count: 'list.mute', label: 'Mute', icon: 'bell-slash', run: () => setMuted(it.key, true) });
   if (it.key.startsWith('c:')) {
     out.push({ label: it.kind === 'group' ? 'Group info' : 'Chat info', icon: 'info', opens: true, run: () => openChatInfo({ id: it.cid, kind: it.kind === 'group' ? 'group' : 'direct', title: it.title, pfp: it.pfp }) });
   }
-  out.push('sep', { label: 'Hide from Beetle', icon: 'eye-slash', run: () => removeFromList(it) });
+  out.push('sep', { count: 'list.hide', label: 'Hide from Beetle', icon: 'eye-slash', run: () => removeFromList(it) });
   return out;
 }
 
@@ -2062,13 +2080,13 @@ function welcomePage(box) {
 // What there is to do while there is no silicon yet: beside the empty list on a wide screen, in its place on a narrow one.
 function firstThing() {
   const { org } = app.me;
-  const chat = (words) => (app.rail.dm ? h('p', { class: 'welcome-or' }, 'or ', h('button', { class: 'link', type: 'button', 'data-key': 'first-chat', onclick: () => newChat(false) }, words)) : null);
+  const chat = (words) => (app.rail.dm ? h('p', { class: 'welcome-or' }, 'or ', h('button', { 'data-count': 'list.new_chat', class: 'link', type: 'button', 'data-key': 'first-chat', onclick: () => newChat(false) }, words)) : null);
   const main = (label, run, mark = null) => h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'first', onclick: run }, mark ? icon(mark) : null, label);
   const box = (...kids) => h('div', { class: 'welcome-in' }, celebrate.head(org ? orgAvatar(org, 'xl') : logo('big')), ...kids);
   if (!member()) return box(h('h1', {}, `Hello, ${firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''))}`), h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.'));
   if (org && makes()) {
     return box(h('h1', {}, `Make ${org.name}’s first silicon`), h('p', {}, WHAT_IS_IT), h('div', { class: 'row wrap' }, main('Make a silicon', () => go('#/new'), 'sparkle'),
-      can('invite') ? h('button', { class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteTo(ctx) }, 'Invite people') : null));
+      can('invite') ? h('button', { 'data-count': 'org.invite', class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteTo(ctx) }, 'Invite people') : null));
   }
   if (org) return box(h('h1', {}, `${org.name} has no silicons for you yet`), can('ask') ? main('Ask for a silicon', () => go('#/new')) : null, chat(`start a chat with someone in ${org.name}`));
   return box(h('h1', {}, 'Make your first silicon'), h('p', {}, WHAT_IS_IT), main('Make a silicon', () => go('#/new'), 'sparkle'), chat('start a chat with someone you know'));
@@ -2265,6 +2283,7 @@ async function route({ files } = {}) {
   try {
     if (r.name === 'chat' || r.name === 'silicon') {
       // The chat shows at once; anything it still needs is read while it opens.
+      const there = measure.clock('open_chat');
       let target;
       if (r.name === 'chat') {
         let it = itemByCid(r.id);
@@ -2294,6 +2313,7 @@ async function route({ files } = {}) {
       const opened = tabhost.openTab(shell, app.tabsBox, target, still);
       jumpNow(currentKey());                                // a message picked in a search is gone to once the chat shows
       const tab = await opened;
+      if (still()) requestAnimationFrame(there);
       if (files && still()) await tab.attach(files);
       return undefined;
     }
@@ -2375,7 +2395,9 @@ async function openHub(r) {
   keepUnder();
   tabhost.leaving();
   begin.shut();
+  const there = hub.on ? null : measure.clock('open_settings');
   const on = hub.show(r);
+  if (there) requestAnimationFrame(there);
   app.route = r;
   syncFocus();
   renderSide();

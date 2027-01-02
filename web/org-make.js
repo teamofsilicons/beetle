@@ -67,7 +67,7 @@ export function makePage(box, t) {
   function look() {
     t.title(`Make ${form.name}?`);
     t.back(() => details());
-    const go = h('button', { class: 'btn primary lg', type: 'button', onclick: () => make(false) }, `Make ${form.name}`);
+    const go = h('button', { 'data-count': 'org.make', class: 'btn primary lg', type: 'button', onclick: () => make(false) }, `Make ${form.name}`);
     const fact = (mark, text) => h('li', {}, icon(mark), h('span', {}, text));
     box.replaceChildren(shown(), h('ul', { class: 'org-facts' },
       fact('user', ['You’ll be ', h('b', {}, `${form.handle}.${form.org_id}`), ', its owner.']),

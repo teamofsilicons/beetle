@@ -26,6 +26,7 @@ const at = (iso, how) => new Date(`${iso}T12:00:00`).toLocaleDateString([], how)
 
 // One column for each day, or for each week when there are many. What one of them stands for is said in the line above it:
 // under the pointer or a finger, and with the arrow keys. The same line says the whole when none is pointed at.
+let stood = '';                                            // where the arrow keys were: a page that draws itself again goes on from there
 export function dayChart(byDay) {
   const week = byDay.length > 45;
   const parts = [];
@@ -38,7 +39,7 @@ export function dayChart(byDay) {
   const says = (c) => [plural(c.sent, 'message'), calls(c)].filter(Boolean).join(', ');
   const big = h('b', {});
   const about = h('span', {});
-  const bars = h('div', { class: 'day-bars', role: 'slider', tabindex: '0', 'aria-label': week ? 'Messages by week' : 'Messages by day', 'aria-valuemin': '1', 'aria-valuemax': String(cols.length) }, cols.map((c) => h('i', {}, c.sent ? h('i', { style: `height:${Math.max(2, (c.sent / top) * 100)}%` }) : null)));
+  const bars = h('div', { class: 'day-bars', role: 'slider', tabindex: '0', 'data-key': 'days', 'aria-label': week ? 'Messages by week' : 'Messages by day', 'aria-valuemin': '1', 'aria-valuemax': String(cols.length) }, cols.map((c) => h('i', {}, c.sent ? h('i', { style: `height:${Math.max(2, (c.sent / top) * 100)}%` }) : null)));
   let lit = -1;
   const light = (i) => {
     bars.children[lit]?.classList.remove('lit');
@@ -60,8 +61,9 @@ export function dayChart(byDay) {
     if (to === undefined) return;
     e.preventDefault();
     light(Math.max(0, Math.min(cols.length - 1, to)));
+    stood = cols[lit].from;
   });
-  bars.addEventListener('focus', () => { if (lit < 0) light(cols.length - 1); });
+  bars.addEventListener('focus', () => { if (lit < 0) { const i = cols.findIndex((c) => c.from === stood); light(i < 0 ? cols.length - 1 : i); } });
   bars.addEventListener('blur', () => light(-1));
   light(-1);
   const mid = cols[Math.floor((cols.length - 1) / 2)];
@@ -81,13 +83,20 @@ function logPart(ctx, page, first, path) {
   const show = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
-    try { const got = await api(`${path}${path.includes('?') ? '&' : '?'}before=${encodeURIComponent(before)}`); older.set(path, { items: [...(kept?.items || []), ...got.items], before: got.before }); page.show(); } catch (err) { oops(err); b.disabled = false; }
+    try {
+      // Lines that are in two lists come once, so a page can be empty with more behind it: it goes on until there is something to show.
+      let at = before;
+      const more = [];
+      for (let i = 0; i < 10 && at && !more.length; i += 1) { const got = await api(`${path}${path.includes('?') ? '&' : '?'}before=${encodeURIComponent(at)}`); more.push(...got.items); at = got.before; }
+      older.set(path, { items: [...(kept?.items || []), ...more], before: at });
+      page.show();
+    } catch (err) { oops(err); b.disabled = false; }
   };
   const csv = as(path.replace('/api/org/log', '/api/org/log.csv').replace(/([?&])limit=\d+&?/, '$1').replace(/[?&]$/, ''));
   return [
     head('What changed', items.length ? h('a', { class: 'btn sm ghost', href: csv, download: '', 'data-key': 'csv' }, icon('download-simple'), 'Download') : null),
     first.missing ? h('div', { class: 'note', role: 'status' }, 'What was changed at Silicon Organizations is missing here right now: it isn’t answering.') : null,
-    items.length ? h('div', { class: 'hub-card org-log' }, days.map((g) => [h('h4', {}, title(g.at)), g.items.map((e) => h('div', { class: 'org-event' }, h('span', { dir: 'auto' }, e.text), h('time', { datetime: e.at }, new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))))])) : note('Nothing yet.'),
+    items.length ? h('div', { class: 'hub-card org-log' }, days.map((g) => [h('h4', {}, title(g.at)), g.items.map((e) => h('div', { class: 'org-event' }, h('span', { dir: 'auto' }, e.text), h('time', { datetime: e.at }, new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))))])) : before ? null : note('Nothing yet.'),
     before ? h('div', { class: 'org-after' }, h('button', { class: 'btn sm', type: 'button', 'data-key': 'older', onclick: show }, 'Show more')) : null,
   ];
 }
@@ -134,11 +143,20 @@ export function activityPage(ctx, box, t) {
   } });
 }
 
-// Settings → Privacy, for somebody in an organization: what its admins see about them.
+// Settings → Privacy, for somebody in an organization: what its admins see about them, all of it. Where the list of changes
+// isn't given to them, the page says that the admins have one.
 export function ownActivity(ctx, box, t) {
   const { org, account } = ctx.me;
   const inner = h('div', { class: 'org-page' });
-  box.append(head(`What ${org.name}’s admins see about you`), h('p', { class: 'hub-note first' }, 'The same page they see, with only you on it. We keep it for 90 days.'), h('div', { class: 'org-tools' }, chooseDays(() => { page.show(); page.again(); })), inner);
-  const page = livePage(ctx, inner, { still: t.still, from: () => ({ activity: `/api/org/activity?from=${since(look.days)}&person=${encodeURIComponent(account.uuid)}` }), draw: (d) => [person(ctx, d.activity, d.activity.people[0]),
-    note(`They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.`)] });
+  const first = h('p', { class: 'hub-note first' }, 'We keep it for 90 days.');
+  const me = encodeURIComponent(account.uuid);
+  const logAt = `/api/org/log?limit=30&person=${me}`;
+  box.append(head(`What ${org.name}’s admins see about you`), first, h('div', { class: 'org-tools' }, chooseDays(() => { page.show(); page.again(); })), inner);
+  const page = livePage(ctx, inner, { still: t.still, from: () => ({ activity: `/api/org/activity?from=${since(look.days)}&person=${me}`, log: { path: logAt, or: null } }), draw: (d, page_) => {
+    first.textContent = `${d.log ? 'The same page they see, with only you on it.' : 'The same numbers they see, only yours.'} We keep it for 90 days.`;
+    const mine = d.activity.people[0];
+    return [mine?.last_seen ? note(`Last here ${when(mine.last_seen)}`) : null, person(ctx, d.activity, mine),
+      d.log ? logPart(ctx, page_, d.log, logAt) : note(`They also have a list of what was changed in ${org.name}, by you or about you.`),
+      note('They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.')];
+  } });
 }

@@ -12,7 +12,7 @@ const puff = (c, r, seed) => g({}, [[0, 0, 1], [-0.72, 0.16, 0.62], [0.74, 0.1, 
 const heap = (x, y, w, c, top) => at(x, y, path(`M${-w / 2} 0C${-w * 0.36} ${-w * 0.1} ${-w * 0.16} ${-w * 0.52} 0 ${-w * 0.54}C${w * 0.16} ${-w * 0.52} ${w * 0.36} ${-w * 0.1} ${w / 2} 0Z`, c), path(`M${-w * 0.14} ${-w * 0.44}C${-w * 0.06} ${-w * 0.56} ${w * 0.06} ${-w * 0.56} ${w * 0.14} ${-w * 0.44}C${w * 0.06} ${-w * 0.38} ${-w * 0.06} ${-w * 0.38} ${-w * 0.14} ${-w * 0.44}Z`, top));
 const pom = (c) => () => g({}, line('M0 0V3.4', '#b9b1a6', 0.9), dot(0, 7.4, 4, c), around(9, () => dot(0, -4, 1.3, c)).map((x) => at(0, 7.4, x)));
 const holi = {
-  id: 'holi', alt: 'A plate with heaps of coloured powder, and clouds of colour above it', wash: { light: '#fdf7f9', dark: '#211a1f' }, opening: { moves: 'burst', shapes: ['dot', 'glow'], colours: POWDER },
+  id: 'holi', alt: 'A plate with heaps of coloured powder, and clouds of colour above it', opening: { moves: 'burst', shapes: ['dot', 'glow'], colours: POWDER },
   pieces: {
     garland: garland({ seed: 'holi', things: POWDER.map(pom), gap: 15, drop: [4, 6] }),
     charm: charm([[31, 9, 3.6, 0], [35.4, 13.6, 1.7, 1], [26.6, 6.2, 1.6, 2], [7.6, 30.6, 3, 3], [5, 25.6, 1.4, 4], [12.4, 34.6, 1.5, 5]].map(([x, y, r, i]) => dot(x, y, r, POWDER[i]))),
@@ -28,7 +28,7 @@ const holi = {
 const kite = (w, a, b, tail = C.coral) => { const h = w * 0.62; return g({}, line(`M0 ${h}C${w * 0.16} ${h + w * 0.3} ${-w * 0.16} ${h + w * 0.5} 0 ${h + w * 0.84}`, '#a79f94', Math.max(0.6, w * 0.03)), poly([[0, -h], [w * 0.5, 0], [0, h], [-w * 0.5, 0]], a), poly([[0, -h], [w * 0.5, 0], [0, h]], b), line(`M0 ${-h}V${h}M${-w * 0.5} 0Q0 ${-w * 0.36} ${w * 0.5} 0`, '#8a5536', Math.max(0.5, w * 0.022)), poly([[0, h * 0.86], [w * 0.15, h * 1.2], [-w * 0.15, h * 1.2]], tail)); };
 const cane = (x, y, deg, h) => put(x, y, 1, deg, Array.from({ length: 6 }, (_, i) => box(-3.6, -h + (h / 6) * i, 7.2, h / 6 - 1.3, 2, i % 2 ? '#8a5a86' : '#9d6c98')), [-46, -18, 14, 44, 70].map((d, i) => put(0, -h + 3, 1, d, path(`M0 0C${5 - i} -16 ${3 + i} -34 ${i % 2 ? 12 : -10} -44C2 -34 -5 -14 0 0Z`, i % 2 ? C.green : C.leaf))));
 const sankranti = {
-  id: 'sankranti', alt: 'A pot of Pongal that boils over between two stalks of sugar cane, and paper kites', wash: { light: '#fbfaf1', dark: '#1e1d16' }, opening: { moves: 'rise', shapes: ['paper', 'dot'], colours: [C.coral, C.gold, C.teal, C.purple, C.green] },
+  id: 'sankranti', alt: 'A pot of Pongal that boils over between two stalks of sugar cane, and paper kites', opening: { moves: 'rise', shapes: ['paper', 'dot'], colours: [C.coral, C.gold, C.teal, C.purple, C.green] },
   pieces: {
     garland: garland({ seed: 'sankranti', gap: 18, drop: [3, 5], sway: 9, things: [[C.coral, C.gold], [C.teal, C.sky], [C.purple, C.pink], [C.green, C.yellow]].map(([a, b]) => () => at(0, 5.6, poly([[0, -5.8], [4.7, 0], [0, 5.8], [-4.7, 0]], a), poly([[0, -5.8], [4.7, 0], [0, 5.8]], b), poly([[0, 5], [1.5, 8], [-1.5, 8]], a))) }),
     charm: charm(line('M25 21C30 20 31 15 32 11', '#a79f94', 0.8), put(32, 8.4, 0.86, 18, kite(13, C.coral, C.gold, C.teal))),
@@ -52,7 +52,7 @@ const rakhi = (r) => g({}, around(16, () => oval(0, -r * 0.84, r * 0.15, r * 0.2
 const cord = (d, w) => [line(d, C.red, w), line(d, C.gold, w * 0.36, { 'stroke-dasharray': `${w * 0.9} ${w * 1.1}` })];
 const tassel = (c, s = 1) => g(`scale(${s})`, dot(0, 0, 3.4, C.gold), path('M-3 3H3L5 19H-5Z', c), line('M-2.4 8L-3.2 18M0 8V18.6M2.4 8L3.2 18', '#ffffff', 0.7, { opacity: 0.5 }));
 const raksha = {
-  id: 'raksha-bandhan', alt: 'A rakhi: a round ornament on a twisted thread of red and gold', wash: { light: '#fdf8f3', dark: '#211b17' }, opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: [C.red, C.gold, C.pink, C.teal] },
+  id: 'raksha-bandhan', alt: 'A rakhi: a round ornament on a twisted thread of red and gold', opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: [C.red, C.gold, C.pink, C.teal] },
   pieces: {
     garland: garland({ seed: 'raksha', string: C.red, width: 1.8, gap: 30, drop: [5, 7], things: [() => rakhi(5.6), () => at(0, 0.6, tassel(C.red, 0.6)), () => rakhi(4.4), () => at(0, 0.6, tassel(C.teal, 0.6))] }),
     charm: charm(cord('M19.500 30.500Q24 35 30 32T38 33', 1.7), at(29.6, 30.4, rakhi(6.2))),
@@ -67,7 +67,7 @@ const modak = (w) => g({}, path(`M${-w / 2} 0C${-w * 0.56} ${-w * 0.4} ${-w * 0.
 const hibiscus = (r) => g({}, around(5, () => path(`M0 0C${-r * 0.62} ${-r * 0.3} ${-r * 0.6} ${-r} ${-r * 0.1} ${-r}C${r * 0.1} ${-r * 0.9} ${r * 0.66} ${-r * 0.96} ${r * 0.44} ${-r * 0.42}C${r * 0.3} ${-r * 0.16} ${r * 0.1} 0 0 0Z`, C.red)), dot(0, 0, r * 0.26, '#a92c3a'), line(`M0 0C${r * 0.2} ${-r * 0.2} ${r * 0.34} ${-r * 0.5} ${r * 0.36} ${-r * 0.78}`, C.gold, r * 0.1), dot(r * 0.36, -r * 0.8, r * 0.1, C.yellow), dot(r * 0.24, -r * 0.68, r * 0.07, C.yellow));
 const grass = (deg) => g(`rotate(${deg})`, path('M0 0C-3 -16 -12 -26 -22 -32C-10 -30 -2 -22 0 -8C1 -24 0 -36 -3 -46C5 -36 6 -22 4 -8C8 -20 16 -28 25 -31C15 -24 7 -12 5 0Z', C.green));
 const ganesh = {
-  id: 'ganesh-chaturthi', alt: 'Modak, sweet dumplings, on a banana leaf with red hibiscus flowers', wash: { light: '#fdf8f2', dark: '#211b16' }, opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: [C.red, C.orange, C.gold, C.green] },
+  id: 'ganesh-chaturthi', alt: 'Modak, sweet dumplings, on a banana leaf with red hibiscus flowers', opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: [C.red, C.orange, C.gold, C.green] },
   pieces: {
     garland: garland({ seed: 'ganesh', string: C.leaf, over: (i) => mari(i, 3.2), gap: 8, drop: [3.6, 5], sway: 3, things: [(i) => mari(0), () => mari(1), () => mari(0), () => g({}, leaf(11, C.leaf, C.deep), at(0, 1, hibiscus(5)))] }),
     charm: charm(at(29.6, 35.4, modak(14.5))),
@@ -85,7 +85,7 @@ const apta = (s, c = GOLD) => g(`scale(${s})`, path('M0 0C-5 -3 -10 -8 -9.500 -1
 const banana = (flip) => g(flip ? 'scale(-1 1)' : {}, path('M-5 0C-4 -40 -4 -70 -3 -96H4C4 -70 5 -40 6 0Z', '#9ccc8f'), line('M-1 -4V-90M3 -4V-90', '#7db573', 1.3), [[-58, 58, C.leaf], [-24, 62, C.green], [12, 58, C.leaf], [48, 52, C.green], [84, 44, C.leaf]].map(([d, l, c]) => put(0.5, -94, 1, d, path(`M0 0C${-l * 0.22} ${-l * 0.25} ${-l * 0.2} ${-l * 0.75} ${l * 0.06} ${-l}C${l * 0.24} ${-l * 0.72} ${l * 0.2} ${-l * 0.25} 0 0Z`, c), line(`M0 0C${l * 0.01} ${-l * 0.4} ${l * 0.02} ${-l * 0.7} ${l * 0.05} ${-l * 0.94}`, '#bfe3b4', 1.4))));
 const row = (from, to, sag, count, r) => Array.from({ length: count }, (_, i) => { const t = i / (count - 1); return at(from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t + 4 * sag * t * (1 - t), mari(Math.floor(i / 2), r)); });
 const dussehra = {
-  id: 'dussehra', alt: 'Two banana plants with strings of marigolds between them, and golden leaves', wash: { light: '#fdf9ef', dark: '#211c13' }, opening: { moves: 'fall', shapes: ['leaf', 'petal'], colours: [GOLD, C.orange, C.gold, C.green] },
+  id: 'dussehra', alt: 'Two banana plants with strings of marigolds between them, and golden leaves', opening: { moves: 'fall', shapes: ['leaf', 'petal'], colours: [GOLD, C.orange, C.gold, C.green] },
   pieces: {
     garland: garland({ seed: 'dussehra', string: C.leaf, over: (i) => mari(i, 3.2), gap: 7.6, drop: [3.4, 4.6], sway: 3, things: [() => mari(0), () => mari(1), () => g({}, line('M0 0V8', C.leaf, 0.8), at(0, 3.4, mari(0, 2.7)), at(0, 8, mari(1, 2.7)), at(0, 12.8, mari(0, 2.4))), () => mari(1), () => mari(0), () => put(0, 1, 0.5, 180, apta(1.05))] }),
     charm: charm(at(30.4, 30.6, marigold(6.6)), put(23.6, 36.2, 0.42, -60, apta(1)), put(36.4, 23.8, 0.42, 40, apta(1))),
@@ -98,7 +98,7 @@ const dussehra = {
 // ---------- Guru Nanak Jayanti: candles and lights ----------
 
 const guru = {
-  id: 'guru-nanak', alt: 'Burning candles among marigolds', wash: { light: '#fdf9f0', dark: '#201c14' }, opening: { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gold, C.orange, C.yellow, C.sky] },
+  id: 'guru-nanak', alt: 'Burning candles among marigolds', opening: { moves: 'rise', shapes: ['glow', 'dot'], colours: [C.gold, C.orange, C.yellow, C.sky] },
   pieces: {
     garland: garland({ seed: 'guru', things: [C.gold, C.orange, C.gold, C.sky].map((c, i) => () => (i === 1 ? at(0, 1, mari(0, 3.6)) : g({}, line('M0 0V3', '#b9b1a6', 0.9), dot(0, 5.2, 2.7, c), dot(-0.8, 4.3, 0.7, '#fff', { opacity: 0.7 })))), gap: 14, drop: [5, 7] }),
     charm: charm(at(31.6, 36, candle(5.4, 11, C.cream, C.orange))),

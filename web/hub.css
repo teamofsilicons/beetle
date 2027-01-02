@@ -2,18 +2,18 @@
    on the right, its settings as rows on cards. It lies inside #app, so a dialog opened from it makes it wait
    like everything else; what is under it stays drawn, dimmed. */
 .hub { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: clamp(12px, 3.2vmin, 40px); background: var(--scrim); animation: fade var(--duration-standard) var(--ease-standard); }
-.hub-box { display: grid; grid-template-columns: 248px minmax(0, 1fr); width: 100%; max-width: 1240px; height: 100%; max-height: 980px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-considered) var(--ease-enter); outline: none; }
+.hub-box { display: grid; grid-template-columns: 248px minmax(0, 1fr); width: 100%; max-width: 1240px; height: 100%; max-height: 980px; overflow: hidden; padding: var(--gap) var(--gap) var(--gap) 0; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--canvas); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-considered) var(--ease-enter); outline: none; }
 
 /* ---------- the sections ---------- */
-.hub-nav { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 8px; border-right: 1px solid var(--border); background: var(--canvas); }
+.hub-nav { display: flex; flex-direction: column; min-height: 0; padding: 0 8px; }
 .hub-nav-top { display: none; }
 .hub-search { position: relative; display: flex; align-items: center; flex: none; margin: 0 0 10px; }
 .hub-search > .ic { position: absolute; left: 10px; color: var(--text-muted); font-size: 16px; pointer-events: none; }
-.hub-search input { width: 100%; height: var(--control-md); padding: 0 34px 0 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); font-size: 14px; }
-.hub-search input:focus { border-color: var(--foreground); }
+.hub-search input { width: 100%; height: var(--control-sm); padding: 0 34px 0 32px; border: 1px solid transparent; border-radius: var(--radius-control); background: var(--surface-muted); font-size: 14px; }
+.hub-search input:focus { border-color: var(--foreground); background: var(--surface); }
 .hub-search input::placeholder { color: var(--text-muted); }
 .hub-search input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .5; }
-.hub kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font: 500 11.5px/1 var(--font); white-space: nowrap; }
+.hub kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-muted); font: 500 11.5px/1 var(--font); white-space: nowrap; }
 .hub-search kbd { position: absolute; right: 8px; pointer-events: none; }
 .hub-search input:focus ~ kbd, .hub-search input:not(:placeholder-shown) ~ kbd { display: none; }
 .hub-list { position: relative; display: flex; flex: 1; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; }
@@ -26,7 +26,7 @@
 .hub-list.glide { --glide-bg: var(--canvas-hover); --glide-active-bg: var(--canvas-pressed); }
 .hub-list[data-glide-active] .nav-item[aria-current="page"] { background: none; }
 .hub-count { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); font-size: 11.5px; font-weight: 500; }
-.hub-who { flex: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.hub-who { flex: none; margin-top: 8px; }
 .hub-who .nav-item { height: 40px; color: var(--foreground); }
 /* What the search found: the setting, and the section it stands in. */
 .hub-found { height: auto !important; min-height: 44px; padding-block: 5px !important; }
@@ -37,7 +37,7 @@
 .hub-none { padding: 14px 10px; color: var(--text-muted); font-size: 13.5px; }
 
 /* ---------- the open section ---------- */
-.hub-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hub-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--page-line); border-radius: var(--radius-container); background: var(--surface); }
 .hub-head { display: flex; align-items: center; gap: 8px; flex: none; height: 52px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--border); }
 .hub-crumbs { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; overflow: hidden; font-size: 14px; white-space: nowrap; }
 .hub-crumbs h1 { overflow: hidden; font-size: 14px; font-weight: 500; letter-spacing: var(--tracking-body); text-overflow: ellipsis; }
@@ -96,10 +96,11 @@ button.hub-row:focus-visible, a.hub-row:focus-visible { outline-offset: -2px; }
 
 /* ---------- narrow: the sections, then one of them ---------- */
 html.narrow .hub { padding: 0; }
-html.narrow .hub-box { display: block; max-width: none; max-height: none; border: 0; border-radius: 0; animation: none; }
+html.narrow .hub-box { display: block; padding: 0; max-width: none; max-height: none; border: 0; border-radius: 0; animation: none; }
 html.narrow .hub-nav, html.narrow .hub-main { height: 100%; }
+html.narrow .hub-main { border: 0; border-radius: 0; }
 html.narrow .hub[data-pane="list"] .hub-main, html.narrow .hub[data-pane="body"] .hub-nav { display: none; }
-html.narrow .hub-nav { padding: 0 10px max(10px, env(safe-area-inset-bottom)); border-right: 0; }
+html.narrow .hub-nav { padding: 0 10px max(10px, env(safe-area-inset-bottom)); }
 html.narrow .hub-nav-top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; font-size: 20px; }
 html.narrow .hub-nav .nav-item { height: 44px; color: var(--foreground); font-size: 15px; }
 html.narrow .hub-nav .nav-item .tail { color: var(--text-faint); font-size: 14px; }

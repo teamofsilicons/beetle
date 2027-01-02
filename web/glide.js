@@ -7,7 +7,7 @@ import './tab/glide.js';
 export const glide = globalThis.beetleGlide;
 
 glide.auto([
-  // The chats, and the selected one's blue box, which glides to the chat opened next.
+  // The chats, and the selected one's box, which glides to the chat opened next.
   { list: '.side-scroll', items: '.chat-row', active: '.chat-row[aria-current="true"]', skip: '.side-label', reach: 28 },
   { list: '.side-foot', items: '.foot-row', axis: 'xy' },   // what waits for an update, and the two buttons side by side under it
   // What menu() opens (web/ui.js).

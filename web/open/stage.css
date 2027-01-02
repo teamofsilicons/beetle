@@ -3,8 +3,8 @@
 /* The fonts (Allo, and Phosphor for the icons) are put in by stage.js. */
 :root {
   color-scheme: light dark;
-  --st-bg: #fff; --st-canvas: #fafafa; --st-muted: #f3f3f3; --st-pressed: #e8e8e8;
-  --st-fg: #1b1b1b; --st-soft: #555; --st-faint: #737373; --st-border: #ebebeb; --st-strong: #cdcdcd;
+  --st-bg: #fff; --st-canvas: #f8f8f8; --st-muted: #f1f1f1; --st-pressed: #e3e3e3;
+  --st-fg: #1b1b1b; --st-soft: #505050; --st-faint: #6b6b6b; --st-border: #e9e9e9; --st-strong: #cdcdcd;
   --st-accent: #3460f0; --st-accent-tint: #eef2fe; --st-danger: #c4321f; --st-green: #087c54; --st-violet: #5528ce; --st-amber: #9c6300;
   --st-shadow: 0 6px 18px #00000014, 0 1px 3px #0000000d;
   --st-ui: "Allo", system-ui, -apple-system, "Segoe UI", sans-serif;

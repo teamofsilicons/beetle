@@ -69,7 +69,7 @@ test('giving up says so, and trying again goes on from there', async () => {
   const b = slowBeetle({ older: true, gone: [10, 200] });
   const words = [];
   const m = b.page((w) => words.push(w));
-  await assert.rejects(m.account('scout', {}), (e) => e.unfinished && e.hint.endsWith('It goes on from where it stopped.'));
+  await assert.rejects(m.account('scout', {}), (e) => e.unfinished && /it goes on from where it stopped\.$/i.test(e.hint));
   assert.ok(b.clock < 90);
   assert.equal(words.at(-1), '');
   b.clock = 300;

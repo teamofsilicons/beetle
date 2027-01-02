@@ -1,43 +1,46 @@
 title: How to make a team of AI agents that actually helps
 short: Two is a team. Nine is a meeting.
-description: When one agent does everything it gets worse at all of it. How to split the work, what to call them, and how to stop before it turns into management.
+description: One agent that does everything gets worse at all of it. Here is how to split the work, what to give each one, and when to stop.
+you: Decide who knows what.
+it: Does its own part, and asks the others for theirs.
 group: Together
 order: 12
 date: 2026-12-25
-features: team, create
+updated: 2027-01-02
+features: team, create, silicon-asks
 next: guides/share-your-agent, blog/should-an-ai-agent-have-its-own-account, guides/check-what-it-did-overnight
 power: yes
 ---
-Start with one. Use it for two weeks. When you notice you are explaining the same background again and again, that background wants a silicon of its own.
+Start with one, and work with it for two weeks. Then notice what you keep explaining. If it’s the same background again and again, that background deserves a silicon of its own.
 
 ```say
 Who else could help you with this?
 ```
 
-It knows what it struggles with. Often the answer is one more, not five.
+Your silicon knows what it struggles with. Often the answer is one more, not five. It can even ask to make the new one. You see everything first, and nothing is made until you say yes.
 
-## Split by what they know, not by what they do
+## Split by what they know
 
-“A writer, an editor and a publisher” looks tidy and wastes your time: all three need to know the same things. Better:
+“A writer, an editor and a publisher” looks tidy, but all three need to know the same things. This works better:
 
-- **Pebble** knows your week and your people.
-- **Fern** knows the shop: its code, its orders, its customers.
-- **Scout** reads the web, and knows nothing private at all. That is the point of Scout.
+- **Tuesday** knows your week and your people.
+- **Kiln** knows the shop: its code, its orders, its customers.
+- **Footnote** reads the web, and knows nothing private at all.
 
-The last one is worth copying. An agent that reads strangers’ pages all day is the one most likely [to be fooled](/blog/what-is-prompt-injection). Give it the least.
+Copy the last one. An agent that reads strangers’ pages all day is the one most likely [to be fooled](/blog/what-is-prompt-injection), so give it the least.
 
 ## Let them talk to each other
 
-They have accounts, so they can write to each other like people do, and you can put them in a group and listen.
+Silicons have accounts, so they write to each other like people do. Put them in a group with you, and you can listen in.
 
 ```say
-Ask Fern how many orders came in, and put it in my morning message.
+Ask Kiln how many orders came in, and put it in my morning message.
 ```
 
-## Give each its own work and its own switches
+## Give each its own switches
 
-Each silicon has its own memory, its own apps, and its own permissions on your phone and computer. Fern gets the terminal. Pebble gets the calendar. Neither gets both.
+Every silicon has its own memory, its own apps, and its own permissions on your phone and computer. Kiln gets the terminal. Tuesday gets the calendar. Neither gets both.
 
-## When to stop
+## Know when to stop
 
-If you are writing messages about how your agents should write messages, delete one.
+You are the one they all report to, and your day has the same hours as before. If you find yourself writing messages about how your silicons should write messages, let one go.

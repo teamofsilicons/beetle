@@ -170,6 +170,7 @@ export function whatTheySee(name) {
 }
 // One text for a link that ended, was used up, was switched off, or whose maker is gone.
 export const OVER = 'This link doesn’t work any more';
+export const NOT_IN = 'If you think that’s a mistake, talk to whoever sent you the link.';
 export const OVER_TEXT = 'Ask whoever sent it for a new one.';
 export const whatTheySeeOfGuest = (name, silicon) => `${name} sees when you talk to ${silicon} and how much, not what. But ${silicon} keeps a log of its work, and what you write to it can be in there. Whoever looks after ${silicon} can open that log.`;
 

@@ -14,7 +14,7 @@ after(async () => { await world?.close(); });
 
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button, a, input[type="radio"]')].filter((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled).find((n) => n.dataset.key === t || n.textContent.trim() === t || n.getAttribute('aria-label') === t); b?.click(); return !!b; }, what);
-const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => n.textContent.includes(t)); b?.click(); return !!b; }, name);
+const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => !n.closest('[inert]') && n.textContent.includes(t)); b?.click(); return !!b; }, name);
 const type = (win, sel, text) => win.until((s, v) => { const n = document.querySelector(s); if (!n) return false; n.focus(); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); return true; }, sel, text);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const go = (win, hash) => win.run((to) => { location.hash = to; }, hash);
@@ -80,6 +80,21 @@ test('who may only ask, asks; an owner says yes, and it is there for who asked',
     await theo.until(() => document.querySelector('.side [data-key="s:sorter.acme"]'));
     assert.equal((await world.ok('c:theo.acme', 'GET', '/api/silicons/sorter.acme')).org.org_id, 'acme');
   } finally { await Promise.all([theo.close(), win.close()]); }
+});
+
+test('who asked reads the wait and a no as said to them, with the reason', T, async () => {
+  const theo = await open('c:theo.acme', '/#/new');
+  try {
+    await type(theo, '.main input.input', 'Heron');
+    await type(theo, '.main textarea', 'Watches the water.');
+    await press(theo, 'Ask');
+    await press(theo, 'See what you asked for');
+    await shows(theo, '.hub-row', 'You asked for Heron It waits for one of Acme’s owners and admins.');
+    const r = (await world.ok('c:dev.acme', 'GET', '/api/silicon-requests')).items.find((x) => x.wish.name === 'Heron');
+    await world.ok('c:dev.acme', 'POST', `/api/silicon-requests/${r.id}/decline`, { reason: 'We have one already.' });
+    await shows(theo, '.toast', 'declined Heron. They told you: “We have one already.”');
+    await shows(theo, '.hub-row', 'declined Heron They told you: “We have one already.”');
+  } finally { await theo.close(); }
 });
 
 test('one made for a team says so from the start, and its maker always keeps it', T, async () => {

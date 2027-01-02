@@ -23,7 +23,7 @@ function get(where, { session = null, method = 'GET', headers = {} } = {}) {
 test('"/" is the front page for whoever is not signed in, and the app for the rest', () => {
   const out = get('/');
   assert.equal(out.status, 200);
-  assert.match(out.text, /Go to bed\./);
+  assert.match(out.text, /Agents that scale<br>the best in you/);
   assert.match(out.text, /href="\/signin"/);
   assert.equal(out.headers.Vary, 'Cookie');
   assert.equal(get('/', { session: SESSION }).ours, false);
@@ -47,7 +47,7 @@ test('the app, its API and its files are left alone', () => {
 
 test('every page is whole: nothing unfilled, one h1, a title and a description of its own', () => {
   const titles = new Set(); const abouts = new Set();
-  for (const at of ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL]) {
+  for (const at of ['/', '/power-users', '/enterprise', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL]) {
     const { status, text } = get(at);
     assert.equal(status, 200, at);
     assert.ok(!/\{\{|undefined|\[object/.test(text), at);
@@ -62,7 +62,7 @@ test('every page is whole: nothing unfilled, one h1, a title and a description o
 
 test('every link and picture on the site leads somewhere', () => {
   const app = new Set(['/', '/signin', '/get', '/all-features', '/all-features.md']);
-  const pages = ['/', '/power-users', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL];
+  const pages = ['/', '/about', '/power-users', '/enterprise', '/guides', '/blog', ...site.guides().map((g) => g.path), ...site.posts().map((p) => p.path), ...LEGAL];
   const ids = new Map(pages.map((at) => [at, new Set([...get(at).text.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]))]));
   for (const at of pages) {
     for (const [, to] of get(at).text.matchAll(/(?:href|src)="([/#][^"]*)"/g)) {
@@ -75,11 +75,23 @@ test('every link and picture on the site leads somewhere', () => {
   }
 });
 
+test('the top has three ways on, and the foot has the rest', () => {
+  for (const at of ['/', '/enterprise', '/guides/one-morning-message']) {
+    const { text } = get(at);
+    const links = (html) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(links(/<nav class="top-links"[\s\S]*?<\/nav>/.exec(text)[0]), ['/power-users', '/enterprise', '/guides'], at);
+    for (const to of ['/blog', '/all-features', '/get', '/llms.txt']) assert.ok(links(/<footer[\s\S]*<\/footer>/.exec(text)[0]).includes(to), `${at}: ${to}`);
+  }
+  assert.match(get('/enterprise').text, /href="mailto:/);
+});
+
 test('guides and field notes say what they must, and point at things that exist', () => {
   const known = new Set([...site.guides(), ...site.posts()].map((x) => `${x.kind}/${x.slug}`));
   for (const x of [...site.guides(), ...site.posts()]) {
     for (const k of ['title', 'short', 'description', 'date', 'order', 'next']) assert.ok(x[k], `${x.path}: ${k}`);
     assert.match(x.date, /^\d{4}-\d\d-\d\d$/, x.path);
+    if (x.kind === 'guides') assert.ok(x.you && x.it, `${x.path}: who does what`);
+    else assert.ok(fs.existsSync(path.join(root, 'web/site/plates', `${x.slug}.jpg`)), `${x.path}: its picture`);
     for (const k of x.next.split(/,\s*/)) assert.ok(known.has(k), `${x.path} → ${k}`);
   }
   for (const id of Object.keys(site.guideFor())) assert.ok(features.ids().includes(id), id);
@@ -92,6 +104,7 @@ test('the same words as plain text, a sitemap, and what agents are told', () => 
   assert.ok(!md.text.includes('](/'), 'links are whole addresses');
   const map = get('/sitemap.xml').text;
   for (const x of [...site.guides(), ...site.posts()]) { assert.ok(map.includes(`https://beetle.example${x.path}<`)); assert.ok(get('/llms.txt').text.includes(`${x.path}.md`)); }
+  assert.ok(map.includes('https://beetle.example/enterprise<'));
   assert.match(get('/robots.txt').text, /Sitemap: https:\/\/beetle\.example\/sitemap\.xml/);
 });
 
