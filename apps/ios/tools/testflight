@@ -21,7 +21,8 @@ if [ "$what" != upload ]; then
 if [ -n "$WITHOUT_SCREEN" ]; then
   trap 'rm -f project.without.yml; xcodegen >/dev/null' EXIT
   grep -v -e '- target: BeetleScreen$' -e 'RTCScreenSharingExtension:' -e 'RTCAppGroupIdentifier:' project.yml > project.without.yml
-  [ $(($(wc -l < project.yml) - $(wc -l < project.without.yml))) -eq 3 ] || { echo "project.yml names BeetleScreen differently now" >&2; exit 1; }
+  # the app group is named twice: for the app, and for the part itself, which is then not built
+  [ $(($(wc -l < project.yml) - $(wc -l < project.without.yml))) -eq 4 ] || { echo "project.yml names BeetleScreen differently now" >&2; exit 1; }
   xcodegen --spec project.without.yml >/dev/null
 else xcodegen >/dev/null; fi
 rm -rf build/Beetle.xcarchive
