@@ -21,6 +21,7 @@ before(async () => {
   cid = t.dm.direct('c:bo');
   t.dm.say(cid, 'c:bo', 'Lunch at noon?');
   t.dm.say(cid, 'c:ana', 'Yes, at mine');
+  await t.call('ana', 'PUT', `/api/chats/${encodeURIComponent(cid)}/chat/draft?account=c%3Aana`, { change: 'change-0001', version: '', draft: { text: 'And bring the' } });
   t.silicon('pebble', { owner: 'c:ana', guests: ['c:bo'] });
   t.silicon('nova', { owner: 'c:bo', guests: ['c:ana', 'c:cy'] });
   t.ring.calls = [{ ringid: 'call-1', state: 'ended', created_at: '2027-01-01T10:00:00Z', participants: [{ id: 'c:ana' }, { id: 'c:bo' }] }];
@@ -55,6 +56,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   for (const f of files.filter((x) => x.endsWith('.json'))) JSON.parse(read(f));
   const chat = files.find((f) => /^chats\/\d+-bo/.test(f));
   assert.deepEqual(JSON.parse(read(chat)).messages.map((m) => m.text), ['Yes, at mine', 'Lunch at noon?']);
+  assert.equal(JSON.parse(read(chat)).not_sent_yet.text, 'And bring the');
   assert.match(read(files.find((f) => f.startsWith('calls/said/'))), /Can you hear me/);
   assert.equal(JSON.parse(read('blocked.json'))[0].id, 'c:cy');
   assert.equal(JSON.parse(read('how-you-use-beetle.json')).account, t.uuids.ana);

@@ -91,10 +91,12 @@ async function chatsInto(z, session, say) {
   for (const [n, c] of list.entries()) {
     const chat = social.chatOf(c, session);
     const file = `chats/${String(n + 1).padStart(3, '0')}-${nameOf(chat.title)}.json`;
+    const d = c.draft_version ? await dm.draft(session, chat.id).catch(() => null) : null;
+    const begun = d?.message_content || d?.attachments?.length ? d : null;       // written, and not sent yet. One that was sent is there and empty
     let count = 0;
     let cut = false;
     await z.add(file, async (out) => {
-      await write(out, `{\n"chat": ${JSON.stringify({ id: chat.id, title: chat.title, kind: chat.kind, people: (chat.members || []).map((m) => ({ id: m.id, name: m.name })) })},\n"messages": [`);
+      await write(out, `{\n"chat": ${JSON.stringify({ id: chat.id, title: chat.title, kind: chat.kind, people: (chat.members || []).map((m) => ({ id: m.id, name: m.name })) })},\n${begun ? `"not_sent_yet": ${JSON.stringify({ text: begun.message_content || '', files: (begun.attachments || []).map((a) => a.name).filter(Boolean), at: begun.updated_at || null })},\n` : ''}"messages": [`);
       for (let cursor = '', i = 0; ; i += 1) {
         if (i >= PAGES || left <= 0) { cut = true; break; }
         const page = await chats.historyPage(session, chat.id, { silicon: chat.kind === 'silicon' }, { peek: true, before: cursor });
