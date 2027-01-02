@@ -64,12 +64,11 @@ function wear() {
   side.querySelector('.worn')?.remove();
   side.toggleAttribute('data-festive', !!look);
   if (look) {
-    side.style.setProperty('--canvas', look.wash.light);
     const title = look.title || '';
     side.querySelector('.side-top').prepend(h('div', { class: 'worn' },
       look.pictures.garland ? h('i', { class: 'worn-garland', style: `background-image:url("${look.pictures.garland.svg}")` }) : null,
       look.pictures.charm ? h('a', { class: 'worn-charm', href: '#/today', title, 'aria-label': title, onclick: toPicture }, pictureOf(look.pictures.charm, { alt: '' })) : null));
-  } else side.style.removeProperty('--canvas');
+  }
   for (const head of heads) head.fill();
   if (row && row.sig !== thing()?.id) row.node.classList.add('over');           // gone at once, its room when they look away
   if (!showing()) rest();

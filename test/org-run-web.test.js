@@ -190,6 +190,14 @@ test('what people did is there for who may see it, by person and by days; everyb
     await win.press('ArrowLeft');
     assert.notEqual(await win.run(() => document.querySelector('[role="slider"]').getAttribute('aria-valuetext')), was);
     await shows(theo, '.hub-body', 'What Acme’s admins see about you');
+    await shows(theo, '.hub-body', 'By silicon');
+    // The list of changes is there where the server gives it to them. Where it doesn't, the page says that there is one.
+    const list = (await world.as('c:theo.acme', 'GET', `/api/org/log?limit=30&person=${(await world.ok('c:theo.acme', 'GET', '/api/me')).account.uuid}`)).status === 200;
+    await shows(theo, '.hub-body', list ? 'The same page they see, with only you on it.' : 'They also have a list of what was changed in Acme, by you or about you.');
+    assert.equal(await theo.run(() => [...document.querySelectorAll('.hub-body h3')].some((n) => n.innerText.startsWith('What changed'))), list);
+    await go(win, '#/settings/privacy');
+    await shows(win, '.hub-body', 'The same page they see, with only you on it.');
+    await go(win, '#/org/activity');
     await go(theo, '#/org/activity');
     await shows(theo, '.hub-body', 'Only owners and admins can see this');
     assert.deepEqual([...win.said, ...theo.said.filter((x) => !/403/.test(x))], []);
