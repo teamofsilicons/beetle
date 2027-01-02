@@ -1,12 +1,9 @@
 // On a person's page: the reports about them, and how their account stands with us. Pausing it here is for whoever breaks the
 // rules: they read why, and can answer. Their Home has a pause of its own, for trouble with the machine.
 import { changes, mayChange } from './change.js';
-import { badge, card, dateOf, el, ic, many, until, when } from './ui.js';
+import { badge, card, dateOf, el, ic, many, standsBadge, until, when } from './ui.js';
 import { hold } from './reports.js';
 import { decision, reportRow } from './trust.js';
-
-export const STANDS = { paused: ['Account paused', 'bad'], closed: ['Account closed', 'bad'], leaving: ['Leaving', 'warn'] };
-export const standsBadge = (state) => state && badge(...STANDS[state]);
 
 // `t`: what the server says of it (server/admin-trust.js, `of`).
 export function reportsAbout({ trust: t }) {
@@ -17,6 +14,7 @@ export function reportsAbout({ trust: t }) {
 
 export function accountCard(a, done) {
   const { person: p, trust: t } = a;
+  if (t.kept) return '';                   // who may not read it finds "This account is stopped" above, and no more
   const org = p.kind === 'organization';
   const home = p.id;
   const says = { paused: t.until ? ['Paused until ', when(t.until, dateOf), '. Then it goes on by itself.'] : 'Paused until we have settled it with them.', closed: t.gone ? ['Closed. What they had here was deleted on ', when(t.until, dateOf), '.'] : t.waits ? 'Closed. They don’t agree, and nothing of theirs is deleted before we have answered them.' : ['Closed. What they have here is deleted on ', when(t.until, dateOf), '.'], leaving: t.state === 'leaving' && [`${t.leaving.words}. What they have here is deleted `, when(t.leaving.on, until), ', on ', dateOf(t.leaving.on), '.'] }[t.state];

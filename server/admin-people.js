@@ -22,6 +22,7 @@ import * as trusted from './admin-trust.js';
 import * as watch from './admin-watch.js';
 import * as whose from './admin-whose.js';
 import { KINDS, iso, line, notFound, refOf } from './admin-safe.js';
+import { reads } from './admin-settings.js';
 import { readJson } from './util.js';
 
 const MIN = 60e3;
@@ -75,7 +76,7 @@ export function deviceOf(p, signIn) {
 const STUCK = 10 * MIN;
 const STARTING = 3 * MIN;
 const WAITS = 5 * MIN;
-function silicon(s, p, rests, ours) {
+function silicon(s, p, rests, ours, reader) {
   const st = sup.status(s.handle);
   const seen = watch.silicon(s.handle);
   const fails = watch.within(seen.fails, DAY);
@@ -90,7 +91,7 @@ function silicon(s, p, rests, ours) {
   const waits = wanted && !busy && age(oldest) > WAITS && age(oldest) < Infinity;
   return {
     handle: s.handle, id: s.id, uuid: s.uuid || null, seed: s.pfpSeed || null, name: line(s.displayName || s.handle, 80),
-    state: !deployed ? 'setup' : st.state, wanted, ruled: ruled === 'silicon_closed' ? 'closed' : ruled ? 'paused' : rests ? 'rests' : null, since: iso(st.since), restarts: st.restarts, busy, quiet,
+    state: !deployed ? 'setup' : st.state, wanted, ruled: ruled ? (!reader ? 'stopped' : ruled === 'silicon_closed' ? 'closed' : 'paused') : rests ? 'rests' : null, since: iso(st.since), restarts: st.restarts, busy, quiet,
     stuck: wanted && st.state === 'running' && busy > 0 && quiet * 1000 > STUCK,
     slow: wanted && st.state === 'starting' && age(st.since) > STARTING,
     waiting: waiting.length, waitingSince: iso(oldest), waits,
@@ -128,7 +129,9 @@ export function findings({ person, home, accounts, silicons, devices: on, works 
   const out = [];
   const say = (level, text, more = {}) => out.push({ level, text, ...more });
   if (home.state === 'paused') say('bad', `Beetle’s team paused this Home ${long(age(home.held.at) / 1000)} ago, so none of its silicons can run.${home.held.why ? ` Why: ${home.held.why}` : ''}`, { act: { action: 'home.lift', label: 'Lift the pause' } });
-  if (stands) say('note', `${person.kind === 'organization' && stands.state === 'paused' ? 'We paused this organization, so none of its silicons runs.' : RESTS[stands.state]}${stands.until ? ` ${stands.state === 'paused' ? 'Until' : stands.gone ? 'What was theirs was deleted on' : 'What is theirs goes on'} ${new Date(stands.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.` : ''}`, { tell: stands.state === 'leaving' ? undefined : 'Open Beetle: it says why, and there you can tell us that we are wrong.' });
+  const ask = 'An owner or admin can tell you more.';
+  if (stands?.state === 'stopped') say('note', `This account is stopped. ${ask}`);
+  else if (stands) say('note', `${person.kind === 'organization' && stands.state === 'paused' ? 'We paused this organization, so none of its silicons runs.' : RESTS[stands.state]}${stands.until ? ` ${stands.state === 'paused' ? 'Until' : stands.gone ? 'What was theirs was deleted on' : 'What is theirs goes on'} ${new Date(stands.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.` : ''}`, { tell: stands.state === 'leaving' ? undefined : 'Open Beetle: it says why, and there you can tell us that we are wrong.' });
   const should = silicons.filter((s) => s.wanted);
   const inHome = (what) => `Open Home in Beetle and ${what}.${person.kind === 'organization' ? ' An owner or admin of theirs can.' : ''}`;
   // Somebody of an organization: what is wrong for them is wrong in its Home.
@@ -157,6 +160,7 @@ export function findings({ person, home, accounts, silicons, devices: on, works 
   for (const s of silicons) {
     const again = { act: { action: 'silicon.restart', target: s.handle, label: `Restart ${s.name}` } };
     if (s.state === 'setup') { if (age(s.madeAt) < 7 * DAY) say('note', `${s.name} was made ${long(age(s.madeAt) / 1000)} ago and not deployed yet.`, { tell: 'Open its settings in Beetle and press Deploy.' }); continue; }
+    if (s.ruled === 'stopped') { say('note', `${s.name} is stopped. ${ask}`); continue; }
     if (s.ruled && s.ruled !== 'rests') { say('note', `We ${s.ruled === 'closed' ? 'closed' : 'paused'} ${s.name}. Nobody can start it until that is lifted.`, { tell: 'Settings, Your data and rules says why, and there you can tell us that we are wrong.' }); continue; }
     if (!s.wanted) { if (home.state !== 'paused' && !stands) say('note', `${s.name} is paused. They paused it themselves, or it never ran.`, { tell: 'Press Resume in Beetle.' }); continue; }
     const why = s.last && age(s.last.at) < HOUR ? ` Last time: ${s.last.words}.` : '';
@@ -203,12 +207,12 @@ const who = (p) => ({ id: p.id, uuid: p.uuid, name: p.name, kind: p.kind });
 // An organization is here when one of its people is.
 const isHere = (p) => feed.isThere(p.id) || p.people.some((x) => feed.isThere(x.id));
 const last = (p) => [p.here, ...p.people.map((x) => x.here)].filter(Boolean).sort().at(-1) || null;
-function look(p, { accounts, out, works } = {}) {
+function look(p, { accounts, out, works, me } = {}) {
   const on = devices(p, out);
   const home = homeOf(p);
-  const stands = trusted.stands(p);
+  const stands = trusted.standsFor(p, me);
   const ours = trusted.stopped(p);
-  const silicons = p.silicons.map((s) => silicon(s, p, !!stands, ours)).sort((a, b) => a.name.localeCompare(b.name));
+  const silicons = p.silicons.map((s) => silicon(s, p, !!stands, ours, reads(me))).sort((a, b) => a.name.localeCompare(b.name));
   const person = who(p);
   return { person, home, silicons, devices: on, accounts, stands, findings: findings({ person, home, accounts, silicons, devices: on, works, stands }) };
 }
@@ -219,8 +223,8 @@ export async function person(id, me, { force = false } = {}) {
   const p = all.get(String(id)) || trusted.heardOf(String(id), me);
   if (!p) throw notFound('Nobody here has that id.');
   const accounts = p.home ? await watch.accounts(p.id, { fresh: true, force }) : null;
-  const works = p.works ? rowOf(all.get(p.works)).row : null;
-  const x = look(p, { accounts, works });
+  const works = p.works ? rowOf(all.get(p.works), { me }).row : null;
+  const x = look(p, { accounts, works, me });
   const told = readJson(path.join(config.dataDir, 'updates.json'), {})?.silicons || {};
   return {
     ...x, stranger: !!p.stranger, trust: trusted.of(p, me),
@@ -247,18 +251,18 @@ function chatsOf(p) {
 // ---------- all of them ----------
 
 const worst = (list) => (list.some((f) => f.level === 'bad') ? 'bad' : list.some((f) => f.level === 'warn') ? 'warn' : 'well');
-function rowOf(p, works = null, out = newest()) {
-  const x = look(p, { accounts: watch.lastAccounts(p.id), out });
+function rowOf(p, { me, works = null, out = newest() }) {
+  const x = look(p, { accounts: watch.lastAccounts(p.id), out, me });
   return { p, x, row: {
     ...x.person, here: isHere(p), lastHere: iso(last(p)) || iso(heard(p, x.devices)), works: works && { id: works.id, name: works.name }, stands: x.stands?.state || null, people: p.people.length, home: x.home.state, silicons: x.silicons.length, running: x.silicons.filter((s) => s.state === 'running').length, busy: x.silicons.filter((s) => s.busy).length,
     devices: [...new Set(x.devices.filter((d) => !d.out).map((d) => d.kind))], health: worst(x.findings), why: x.findings.find((f) => f.level !== 'note')?.text || '',
   } };
 }
-// What is wrong in an organization's Home stands at the organization, not at each of its people.
-export function everyone() {
+// As `me` may see them. What is wrong in an organization's Home stands at the organization, not at each of its people.
+export function everyone(me) {
   const out = newest();
   const all = whose.everyone();
-  return [...all.values()].map((p) => rowOf(p, all.get(p.works), out));
+  return [...all.values()].map((p) => rowOf(p, { me, works: all.get(p.works), out }));
 }
 
 const ORDER = { bad: 0, warn: 1, well: 2 };
@@ -267,17 +271,17 @@ const SORTS = {
   last: (a, b) => (b.here - a.here) || (b.lastHere || '').localeCompare(a.lastHere || ''),
   name: (a, b) => a.name.localeCompare(b.name),
 };
-const IS = { here: (r) => r.here, need: (r) => r.health !== 'well', paused: (r) => r.home === 'paused' || ['paused', 'closed'].includes(r.stands), organizations: (r) => r.kind === 'organization' };
+const IS = { here: (r) => r.here, need: (r) => r.health !== 'well', paused: (r) => r.home === 'paused' || ['paused', 'closed', 'stopped'].includes(r.stands), organizations: (r) => r.kind === 'organization' };
 const counted = (rows) => ({ all: rows.length, ...Object.fromEntries(Object.entries(IS).map(([k, fn]) => [k, rows.filter(fn).length])) });
 export const counts = (all) => ({ ...counted(all.map((e) => e.row)), silicons: all.reduce((n, e) => n + e.row.silicons, 0), running: all.reduce((n, e) => n + e.row.running, 0), busy: all.reduce((n, e) => n + e.row.busy, 0) });
-export function list({ q = '', show = '', sort = 'last', limit = 100, from = 0 } = {}) {
-  const all = everyone().map(({ p, row }) => ({ row, hit: whose.found(p, q) })).filter((e) => e.hit);
+export function list(me, { q = '', show = '', sort = 'last', limit = 100, from = 0 } = {}) {
+  const all = everyone(me).map(({ p, row }) => ({ row, hit: whose.found(p, q) })).filter((e) => e.hit);
   const rows = all.filter(({ row }) => !Object.hasOwn(IS, show) || IS[show](row)).sort((a, b) => b.hit - a.hit || (SORTS[sort] || SORTS.last)(a.row, b.row)).map((e) => e.row);
   return { items: rows.slice(from, from + limit), total: rows.length, counts: counted(all.map((e) => e.row)) };
 }
 
 // Who needs somebody now, worst first: what the first page shows.
-export function needs(all = everyone()) {
+export function needs(all) {
   return all.flatMap(({ row, x }) => {
     const found = x.findings.filter((f) => f.level !== 'note');
     return found.length ? [{ person: x.person, here: row.here, lastHere: row.lastHere, health: row.health, findings: found.slice(0, 3), more: Math.max(0, found.length - 3) }] : [];

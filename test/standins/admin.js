@@ -187,7 +187,7 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
     if (!p.works) put(path.join(data, 'records/homes', `${safe}.json`), {
       carbon: id, created_at: ago(60 * 24 * (20 + i)), labels: Object.fromEntries(p.ai.map((_, k) => [`${p.h}-${k}`, `label ${secret}`])),
       fake: p.ai.map(([plugin, connected, limit], k) => ({ id: `${p.h}-${k}`, plugin, connected, created_at: ago(60 * 24 * 10), ...(limit ? { limitUntil: new Date(Date.now() + limit * 60e3).toISOString() } : {}) })),
-      ...(p.held ? { held: { at: ago(180), by: 'Olu Bello', why: 'It sent mail to strangers' } } : {}),
+      ...(p.held ? { held: { at: ago(180), by: 'Olu Bello', why: 'It filled the disk' } } : {}),
     });
     const devices = {};
     p.on.forEach(([platform, app, code, min], k) => {

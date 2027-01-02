@@ -44,6 +44,8 @@ The log is appended to, and no address changes or removes a line of it. Members'
 So is who opened which report.
 A month of it goes after a year, as the privacy page says (`server/trust-clean.js`).
 
+Reports, decisions and objections are read by owners, admins and whoever has the right `safety`, and by nobody else (see "Who reads them").
+
 Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
 `BEETLE_ADMIN_SAFETY` and comes with no role, an owner's included. It opens what is about a child's safety (see "Reports, and acting on accounts").
 
@@ -136,6 +138,12 @@ looking at it, then the one for settling it. What is late says by how much. One 
 reporter sent, whom it is about, other reports about them, what was decided before, and what was done so far. A link in a report
 is shown as words and can't be pressed.
 
+**Who reads them.** They hold what people wrote to each other, so as few as possible read them: owners, admins, and whoever has the right
+`safety`. Every other member sees how many wait, how many are late and since when the oldest waits, and nothing of whom they are about. The same goes
+for decisions, objections and who leaves. Of an account that is paused, closed or being deleted they read one line, the same for each: "This account is
+stopped. An owner or admin can tell you more." The log they read leaves out what was done about reports and accounts, and who opened a report.
+`reads` in `server/admin-settings.js` decides it, and the server leaves it out of every answer; `test/admin-members.test.js` reads them all.
+
 **A child's safety.** Only who has the right `safety` (`BEETLE_ADMIN_SAFETY`) sees such a report. Everybody else sees how many
 there are, and nothing more.
 
@@ -143,7 +151,7 @@ there are, and nothing more.
 - That it is opened is in the log first. If that can't be written, it doesn't open.
 - On the page nothing can be marked, copied, dragged or printed, and it closes itself after 10 minutes without use. That is
   against accidents: nothing can stop somebody with a camera.
-- The same goes for a decision that came from such a report or has the rule about children. Who hasn't the right doesn't see it among
+- The same goes for a decision that came from such a report or has the rule about children. An admin without the right doesn't see it among
   the decisions. On the person's page they see that an account or a silicon was stopped, by whom and when, as they would else
   look for a fault, and that the reason isn't shown.
 - The right lets somebody read. To do something they have to be an owner or admin as well.
@@ -175,7 +183,7 @@ account, at any time of day:
 
 It says how urgent it is and until when, in the time of where they are. Not what was reported, not its kind, not about whom, and no number.
 One about a child's safety goes to those of them with the right `safety`; if none of them has it, to all, so that it isn't missed.
-The page Reports says who is told, and warns when nothing would reach them. A phone that is set to silent stays silent, so name two people at least.
+The page Reports says who is told, and Now warns when nothing would reach anybody. A phone that is set to silent stays silent, so name two people at least.
 
 ## On your own machine
 

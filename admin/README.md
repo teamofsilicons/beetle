@@ -23,7 +23,7 @@ stands after the `#` in the address (`#/people/c:ana`), so a page can be kept as
 | `people.js`, `rows.js` | Everyone, to be searched; how a person, a silicon's state and a finding look in a list |
 | `person.js` | One person or organization: what is wrong, what to do, their silicons, AI accounts, devices, Home |
 | `account.js` | On a person's page: the reports about them, and how their account stands with us |
-| `reports.js`, `report.js` | What was reported, decided, and who leaves; one report with the steps to take |
+| `reports.js`, `report.js` | What was reported, decided, and who leaves (only numbers for who may not read them); one report with the steps to take |
 | `trust.js` | A report and a decision as they look in a list, the clocks, and what keeps a page from being copied |
 | `machine.js` | The whole machine on one page |
 | `numbers.js`, `draw.js` | The analytics, and the chart |

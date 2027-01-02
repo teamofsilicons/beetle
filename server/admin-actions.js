@@ -36,8 +36,8 @@ function siliconOf(p, target) {
 }
 // Nothing starts while the account, or this silicon, was stopped for breaking the rules (admin-decide.js), or is leaving.
 const notStopped = (p, s) => {
-  const at = trusted.stands(p)?.state;
-  if (at) throw new Said(409, 'account_stopped', at === 'leaving' ? 'This account is being deleted.' : `This account is ${at}.`, at === 'leaving' ? undefined : 'Look at “The account” on their page.');
+  // In words that don't say how: they are in the log, which members read too.
+  if (trusted.stands(p)) throw new Said(409, 'account_stopped', 'This account is stopped.', 'Look at “The account” on their page.');
   if (s && trusted.stopped(p).has(s.id)) throw new Said(409, 'silicon_stopped', `We stopped ${nameOf(s)}.`, 'Look at “The account” on their page.');
 };
 const notHeld = (p, s) => { notStopped(p, s); if (p.home?.held) throw new Said(409, 'home_paused', 'This Home is paused.', 'Lift the pause first.'); };

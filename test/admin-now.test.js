@@ -56,6 +56,12 @@ test('what matters, the most urgent first, for who may see what', async () => {
     assert.deepEqual(keys(ada), ['reports', 'again', 'notice', 'objections', 'stuck', 'safety']);
     assert.deepEqual([of('safety', ada).level, of('safety', ada).to, of('safety', ada).text], ['note', undefined, 'It waits for somebody with the right for it.']);
 
+    // A member reads the same numbers, and every way leads to the page that has only those.
+    const mia = await p.now('mia');
+    assert.deepEqual(keys(mia), keys(ada));
+    assert.deepEqual([...new Set(mia.news.map((n) => n.to).filter((to) => to?.startsWith('#/reports')))], ['#/reports']);
+    assert.match(of('reports', mia).text, /^The oldest came 20 hours ago\. The first has to be looked at within 5\d minutes\.$/);
+
     // Nothing of what anybody wrote, and nobody a report is about.
     for (const w of ['olu', 'ada', 'mia']) { const text = JSON.stringify((await p.now(w)).news); for (const s of [WORDS, HIDDEN, 'R-TEST', 'Gus', 'Farid', 'c:ivo', 'June']) assert.ok(!text.includes(s), `${w} reads ${s}`); }
 

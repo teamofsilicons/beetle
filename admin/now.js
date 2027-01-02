@@ -50,7 +50,7 @@ export function open(root, { called }) {
     had = new Map(a.news.map((n) => [n.key, n]));
     return [
       a.news.length ? el('ul', { class: 'news', 'aria-label': 'What matters now' }, a.news.map((n) => piece(n, list_.includes(n))))
-        : el('p', { class: 'calm' }, ic('check-circle', { solid: true }), a.needs.length ? 'Nothing waits, and everything of Beetle’s works.' : 'Nothing waits, everything works, and nobody needs help.'),
+        : el('p', { class: 'all-well' }, ic('check-circle', { solid: true }), a.needs.length ? 'Nothing waits, and everything of Beetle’s works.' : 'Nothing waits, everything works, and nobody needs help.'),
       el('p', { class: 'sum' }, [[count(c.all), c.all === 1 ? 'person' : 'people', '#/people'], [count(c.here), 'here now', '#/people?show=here'], [`${count(c.running)} of ${count(c.silicons)}`, 'silicons running', '#/machine'], [count(c.busy), 'at work', '#/machine']].map(([n, words, to]) => el('a', { href: to }, el('b', {}, n), ` ${words}`))),
       (a.needs.length > 0 || a.news.length > 0) && el('h2', { class: 'part-title' }, a.needs.length ? 'Who needs help' : 'Nobody needs help'),
       a.needs.length > 0 && el('ul', { class: 'needs' }, a.needs.map((n) => el('li', { class: `need ${n.health}` },

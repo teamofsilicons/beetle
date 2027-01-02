@@ -184,8 +184,8 @@ p.pad { padding-block: 12px; }
 .piece-go .ic { display: none; }
 .piece.came { animation: came 2.4s ease-out; }
 @keyframes came { from { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
-.calm { display: flex; align-items: center; gap: 9px; margin-top: 18px; color: var(--text-secondary); }
-.calm .ic { color: var(--success); font-size: 18px; }
+.all-well { display: flex; align-items: center; gap: 9px; margin-top: 18px; color: var(--text-secondary); }
+.all-well .ic { color: var(--success); font-size: 18px; }
 .sum { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 16px 0; font-size: 14px; }
 .sum a { color: var(--text-muted); }
 .sum b { color: var(--foreground); font-variant-numeric: tabular-nums; }

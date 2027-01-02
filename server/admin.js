@@ -19,7 +19,7 @@ import * as people from './admin-people.js';
 import * as trusted from './admin-trust.js';
 import * as watch from './admin-watch.js';
 import { Said, bad, kindOf, notFound, sealed } from './admin-safe.js';
-import { address, isHost, org } from './admin-settings.js';
+import { address, isHost, org, reads } from './admin-settings.js';
 import { limiter, whence } from './admin-limits.js';
 
 const dir = path.join(config.root, 'admin');
@@ -47,9 +47,9 @@ const HEADERS = {
 const text = (v, n = 200) => String(v ?? '').slice(0, n);
 const whole = (v, least, most, or) => { const n = Number(v); return Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : or; };
 const LOOKS = {
-  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, org, until: me.until }),
-  now: async (q, me) => { const rows = people.everyone(); const all = people.needs(rows); return { at: new Date().toISOString(), news: await news(me, rows), needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
-  people: (q) => people.list({ q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
+  me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, reads: reads(me), org, until: me.until }),
+  now: async (q, me) => { const rows = people.everyone(me); const all = people.needs(rows); return { at: new Date().toISOString(), news: await news(me, rows), needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
+  people: (q, me) => people.list(me, { q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
   person: (q, me) => people.person(text(q.id, 90), me),
   waiting: (q, me) => trusted.counts(me),
   reports: (q, me) => trusted.queue(q, me),
@@ -57,9 +57,9 @@ const LOOKS = {
   decisions: (q, me) => trusted.decisions(q, me),
   decision: (q, me) => trusted.opened({ id: text(q.id, 40) }, me),
   leaving: (q, me) => trusted.leavings(q, me),
-  machine: () => machine.page(people.everyone()),
+  machine: (q, me) => machine.page(people.everyone(me)),
   numbers: (q) => numbers.part(text(q.part, 20) || 'regulars_now'),
-  log: (q) => log.read({ q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
+  log: (q, me) => log.read({ all: reads(me), q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
 };
 const CHANGES = { check: (body, me) => actions.check(body, me), do: (body, me) => actions.act(me, body) };
 

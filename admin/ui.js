@@ -87,6 +87,9 @@ export const dot = (tone) => el('i', { class: `dot ${tone}`, 'aria-hidden': 'tru
 
 export const HOME = { running: ['Running', 'good'], stopped: ['Stopped', ''], paused: ['Paused by us', 'bad'], none: ['No Home yet', ''] };
 export const homeBadge = (state) => badge(HOME[state]?.[0] || state, HOME[state]?.[1]);
+// How an account stands with us. Who may not read decisions hears "Stopped", whatever it is.
+const STANDS = { paused: ['Account paused', 'bad'], closed: ['Account closed', 'bad'], leaving: ['Leaving', 'warn'], stopped: ['Stopped', ''] };
+export const standsBadge = (state) => state && badge(...STANDS[state]);
 
 const TONES = ['blue', 'violet', 'green', 'amber', 'orange', 'coral', 'rose'];
 // Somebody's letters in a colour that is always theirs. No picture is fetched from anywhere.

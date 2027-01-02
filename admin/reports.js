@@ -1,5 +1,5 @@
 // What people reported, the most urgent first; what was decided, and who doesn't agree; and who leaves Beetle. What each
-// report says is on a page of its own (report.js).
+// report says is on a page of its own (report.js). Who may not read them (docs/admin.md) finds how many wait, and since when.
 import { ask as decide, changes, mayChange } from './change.js';
 import { ask, badge, button, chips, dateOf, el, empty, face, facts, ic, live, many, swap, until, walk, when } from './ui.js';
 import { linkTo } from './rows.js';
@@ -8,7 +8,8 @@ import { decision, reportRow } from './trust.js';
 const TABS = { '': 'Waiting', done: 'Settled', decisions: 'Decisions', leaving: 'Leaving' };
 const STEP = 50;
 
-export function open(root, { at }) {
+export function open(root, { at, me }) {
+  if (!me.reads) return numbers(root);
   const tab = Object.hasOwn(TABS, at.rest) ? at.rest : '';
   const want = { limit: STEP };
   const filters = el('div', {});
@@ -20,6 +21,23 @@ export function open(root, { at }) {
   const [name, query] = { '': ['reports', {}], done: ['reports', { state: 'done' }], decisions: ['decisions', {}], leaving: ['leaving', {}] }[tab];
   const list = live(body, { every: 30, rows: 5, get: ({ quiet, signal }) => ask(name, { ...query, limit: want.limit }, { quiet, signal }), draw: (a) => { tabs(a.counts); return [draw(a, () => list.again(), tab), a.more && want.limit < 200 && button('Show more', { kind: 'sm wide', key: 'more', on: { click: () => { want.limit = 200; list.again(); } } })]; } });
   return list;
+}
+
+// For who may not read them. The server sends this page nothing else either.
+function numbers(root) {
+  const body = el('div', {});
+  root.append(el('h1', {}, 'Reports'), body);
+  const line = (n, icon, text, more) => n > 0 && el('li', { class: 'thing' }, el('span', { class: 'thing-icon' }, ic(icon)), el('div', { class: 'thing-words' }, el('b', {}, text), facts(...more)));
+  return live(body, { every: 30, rows: 3, get: ({ quiet, signal }) => ask('reports', {}, { quiet, signal }), draw: ({ counts: c, told: list }) => {
+    const lines = [
+      line(c.safety.open, 'shield-warning', `${many(c.safety.open, 'report')} about a child’s safety`, ['For those with the right for it']),
+      line(c.open, 'flag', `${many(c.open, 'report waits', 'reports wait')}`, [c.oldest && ['The oldest came ', when(c.oldest)], c.late > 0 && el('strong', {}, `${c.late} late`)]),
+      line(c.objections, 'chat-circle-text', many(c.objections, 'person doesn’t agree with a decision', 'people don’t agree with a decision'), [c.objected && ['The first wrote ', when(c.objected)]]),
+      line(c.stuck, 'trash', many(c.stuck, 'account could not be deleted', 'accounts could not be deleted'), ['Beetle tries again each hour']),
+    ].filter(Boolean);
+    return [lines.length ? el('section', { class: 'panel' }, el('ul', { class: 'things first' }, lines)) : empty('check-circle', 'Nothing waits'),
+      el('p', { class: 'kept-back wide' }, ic('lock-simple'), 'Owners and admins read what is in them, and decide.'), told(list)];
+  } });
 }
 
 // Who hears of a new one, at any time of day.
