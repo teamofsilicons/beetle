@@ -1,14 +1,24 @@
 package com.teamofsilicons.beetle.data
 
+import android.app.Application
+import com.teamofsilicons.beetle.accounts.Fresh
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** A silicon asks for a new silicon: what the list, the card and the create form make of it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
 class SiliconAsksTest {
+    @Before fun start() { Fresh.start() }
+
     private fun ask(id: String, state: String = "waiting", card: Boolean = true, more: String = "") =
         """{"id":"$id","at":"2027-01-02T03:00:00.000Z","state":"$state","title":"Scout asks to make Pebble","says":"You asked me.","card":$card,"made":null,"later":{"a":1},
             "silicon":{"id":"si:scout","name":"Scout","handle":"scout","uuid":"u-1","pfp":null},"wish":{"id":"si:pebble","name":"Pebble","about":"Plans the week","why":"You asked me.","seed":"s-1","pfp":null}$more}"""

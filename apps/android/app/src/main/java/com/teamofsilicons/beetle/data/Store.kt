@@ -30,81 +30,105 @@ val BeetleJson = Json {
 /** The sign-in: Beetle's session id for this phone, bound to the Beetle it came from. */
 @Serializable
 data class SignIn(val base: String, val sid: String, val accountId: String = "") {
-    // Activity ViewModels outlive a logout. Give each sign-in its own keys without exposing the session id.
-    @kotlinx.serialization.Transient private val viewScope = UUID.randomUUID()
+    // Activity ViewModels outlive a logout. Give each sign-in its own keys without exposing the session id. An id that changes is still the same sign-in.
+    @kotlinx.serialization.Transient val viewScope: String = UUID.nameUUIDFromBytes("$base $sid".toByteArray()).toString()
     fun chatKey(key: String) = "$viewScope|$key"
 }
 
+/** A sign-in on this phone: where its account keeps its things ([slot], accounts/Seat.kt), and what Beetle seals the words of its pushes with. */
+@Serializable
+data class SignedIn(val slot: String, val signIn: SignIn, val words: String? = null, /** Ids it had before: a handle in an organization can change. */ val was: List<String> = emptyList())
+
+/** An account that ended somewhere else: it stays in the list, to sign in with again, until they put it away. */
+@Serializable
+data class Ended(val who: Who, val place: String? = null, val why: String = "ended")
+
+/** The accounts on this phone in the order they came, and their slots as they were [used], the last one first: that one is shown. */
+@Serializable
+data class SignIns(val list: List<SignedIn> = emptyList(), val used: List<String> = emptyList(), val ended: List<Ended> = emptyList()) {
+    /** The one shown, or the one to show when it is gone. */
+    val at: SignedIn? get() = used.firstNotNullOfOrNull { slot -> list.firstOrNull { it.slot == slot } } ?: list.firstOrNull()
+}
+
 /**
- * Keeps the session id sealed with a non-exportable AES-GCM key in the Android Keystore. The
- * ciphertext lives in private preferences, and nothing is ever backed up (see the manifest).
+ * The sign-ins on this phone, sealed with a non-exportable AES-GCM key in the Android Keystore. The
+ * ciphertext lives in private preferences, and nothing is ever backed up (see the manifest). Up to 1.15
+ * there was one: it is the first of the list, with everything it had.
  */
-class SessionStore(context: Context) {
+class Sessions(context: Context, private val seal: Seal = KeystoreSeal()) {
+    /** Seals a text and opens it again: the Keystore's, and a plain one in tests. */
+    interface Seal {
+        /** What it makes of [text]: the start value, and the sealed text. */
+        fun close(text: String): Pair<String, String>
+        fun open(iv: String, sealed: String): String
+    }
+
     private val prefs = context.getSharedPreferences("beetle-session", Context.MODE_PRIVATE)
-    private val _signIn = MutableStateFlow(load())
-    val signIn: StateFlow<SignIn?> = _signIn.asStateFlow()
-    val current: SignIn? get() = _signIn.value
+    private val _all = MutableStateFlow(load())
+    val all: StateFlow<SignIns> = _all.asStateFlow()
+    val now: SignIns get() = _all.value
 
-    fun save(value: SignIn) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val sealed = cipher.doFinal(BeetleJson.encodeToString(SignIn.serializer(), value).toByteArray())
-        prefs.edit(commit = true) {
-            putString("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            putString("session", Base64.encodeToString(sealed, Base64.NO_WRAP))
-        }
-        _signIn.value = value
-    }
-
+    /** False when it could not be kept: nothing changed then. */
     @Synchronized
-    fun clear() {
-        prefs.edit(commit = true) { clear() }
-        wordsKey = null
-        _signIn.value = null
+    fun change(with: (SignIns) -> SignIns): Boolean {
+        val next = with(_all.value)
+        if (next == _all.value) return true
+        if (next.list.isEmpty() && next.ended.isEmpty()) prefs.edit(commit = true) { clear() }
+        else {
+            val (iv, sealed) = try { seal.close(BeetleJson.encodeToString(SignIns.serializer(), next)) } catch (e: Exception) { Log.w(TAG, "The sign-ins could not be kept", e); return false }
+            prefs.edit(commit = true) {
+                OLD.forEach { remove(it) }
+                putString("list_iv", iv)
+                putString("list", sealed)
+            }
+        }
+        _all.value = next
+        return true
     }
 
-    /**
-     * What Beetle seals the words of this carbon's pushes with (notify/Sealed.kt), kept as the sign-in is. Made when
-     * there is none for them yet; it goes with the sign-in.
-     */
-    @Synchronized
-    fun wordsKey(): String? {
-        val owner = current?.accountId?.takeIf { it.isNotBlank() } ?: return null
-        wordsKey?.let { (whose, key) -> if (whose == owner) return key }
-        val kept = if (prefs.getString("words_for", null) == owner) runCatching { opened("words_iv", "words") }.getOrNull() else null
-        val made = kept ?: Sealed.key().also { new ->
-            runCatching {
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.ENCRYPT_MODE, key())
-                val sealed = cipher.doFinal(new.toByteArray())
-                prefs.edit(commit = true) {
-                    putString("words_for", owner)
-                    putString("words_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                    putString("words", Base64.encodeToString(sealed, Base64.NO_WRAP))
-                }
-            }.onFailure { Log.w("BeetleSession", "The key for pushes could not be kept", it); return null }
-        }
-        wordsKey = owner to made
-        return made
-    }
-    private var wordsKey: Pair<String, String>? = null
+    fun of(slot: String): SignedIn? = now.list.firstOrNull { it.slot == slot }
+
+    fun change(slot: String, with: (SignedIn) -> SignedIn?): Boolean = change { all -> all.copy(list = all.list.mapNotNull { if (it.slot == slot) with(it) else it }) }
 
     private fun opened(iv: String, name: String): String? {
-        val sealed = prefs.getString(name, null) ?: return null
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(prefs.getString(iv, null) ?: return null, Base64.NO_WRAP)))
-        return String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP)))
+        return seal.open(prefs.getString(iv, null) ?: return null, prefs.getString(name, null) ?: return null)
     }
 
-    private fun load(): SignIn? {
-        return try {
-            BeetleJson.decodeFromString(SignIn.serializer(), opened("iv", "session") ?: return null)
-        } catch (e: Exception) {
-            // A lost Keystore key (after a restore, say) leaves a blob nobody can read: start over.
-            Log.w("BeetleSession", "The stored sign-in could not be opened", e)
-            prefs.edit(commit = true) { clear() }
-            null
-        }
+    private fun load(): SignIns = try {
+        opened("list_iv", "list")?.let { BeetleJson.decodeFromString(SignIns.serializer(), it) } ?: old()
+    } catch (e: Exception) {
+        // A lost Keystore key (after a restore, say) leaves a blob nobody can read: start over.
+        Log.w(TAG, "The stored sign-ins could not be opened", e)
+        prefs.edit(commit = true) { clear() }
+        SignIns()
+    }
+
+    /** The one sign-in from before there were several. It stays as it is on the phone until something changes. */
+    private fun old(): SignIns {
+        val one = BeetleJson.decodeFromString(SignIn.serializer(), opened("iv", "session") ?: return SignIns())
+        val words = if (one.accountId.isNotBlank() && prefs.getString("words_for", null) == one.accountId) runCatching { opened("words_iv", "words") }.getOrNull() else null
+        return SignIns(list = listOf(SignedIn(slot = "", signIn = one, words = words)))
+    }
+
+    private companion object {
+        const val TAG = "BeetleSession"
+        val OLD = listOf("iv", "session", "words_for", "words_iv", "words")
+    }
+}
+
+/** What the Android Keystore seals: the key never leaves it. */
+class KeystoreSeal : Sessions.Seal {
+    override fun close(text: String): Pair<String, String> {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.doFinal(text.toByteArray())
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) to Base64.encodeToString(sealed, Base64.NO_WRAP)
+    }
+
+    override fun open(iv: String, sealed: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP)))
     }
 
     private fun key(): SecretKey {
@@ -127,6 +151,40 @@ class SessionStore(context: Context) {
     }
 }
 
+/** The sign-in of one of the accounts on this phone; none once it was signed out. */
+class SessionStore(private val all: Sessions, private val slot: String) {
+    private val _signIn = MutableStateFlow(all.of(slot)?.signIn)
+    val signIn: StateFlow<SignIn?> = _signIn.asStateFlow()
+    val current: SignIn? get() = _signIn.value
+
+    /** The others on this phone, for what is about the phone and not one account: a push token, the feed, the list of accounts. */
+    val beside: List<String> get() = all.now.list.filter { it.slot != slot }.map { it.signIn.sid }.take(9)
+
+    /** The same account signed in once more, or under another id. */
+    fun save(value: SignIn) {
+        val before = current
+        all.change(slot) { it.copy(signIn = value, was = if (before != null && before.accountId != value.accountId) (listOf(before.accountId) + it.was).distinct().take(5) else it.was) }
+        _signIn.value = value
+    }
+
+    fun clear() {
+        all.change(slot) { null }
+        _signIn.value = null
+    }
+
+    /**
+     * What Beetle seals the words of this carbon's pushes with (notify/Sealed.kt), kept as the sign-in is. Made when
+     * there is none for them yet; it goes with the sign-in.
+     */
+    @Synchronized
+    fun wordsKey(): String? {
+        if (current?.accountId.isNullOrBlank()) return null
+        all.of(slot)?.words?.let { return it }
+        val made = Sealed.key()
+        return made.takeIf { all.change(slot) { it.copy(words = made) } }
+    }
+}
+
 /** What was agreed to on this phone before a call (call/CallNotice.kt). */
 interface Agreements {
     /** The notice from before silicons saw video. Its yes stays as it is, and nothing gives it any more. */
@@ -136,9 +194,13 @@ interface Agreements {
     fun agreed(account: String, notice: Int)
 }
 
-/** Small things the app remembers on this phone. Nothing here is secret. */
-class Prefs(context: Context) : Agreements {
+/**
+ * Small things the app remembers on this phone. Nothing here is secret. [p] is the phone's, one for all accounts;
+ * [own] is the account's that has [slot] (the first one's are beside the phone's, where they always were).
+ */
+class Prefs(context: Context, slot: String = "") : Agreements {
     private val p = context.getSharedPreferences("beetle", Context.MODE_PRIVATE)
+    private val own = if (slot.isEmpty()) p else context.getSharedPreferences("beetle-$slot", Context.MODE_PRIVATE)
 
     /** This install's own id, sent with the phone's registration: one per install, never reused. */
     val deviceId: String
@@ -148,6 +210,11 @@ class Prefs(context: Context) : Agreements {
         get() = p.getBoolean("notify_asked", false)
         set(v) = p.edit { putBoolean("notify_asked", v) }
 
+    /** Beetle's own word about the birth date step, for this phone and every account on it. */
+    var ageKept: String?
+        get() = p.getString("age_kept", null)
+        set(v) = p.edit { putString("age_kept", v) }
+
     /** The build of Beetle whose banner was put away. */
     var updateAway: Long
         get() = p.getLong("update_away", 0)
@@ -155,8 +222,8 @@ class Prefs(context: Context) : Agreements {
 
     /** The carbon talked to a silicon and it answered: the moment to offer notifications. */
     var talkedToSilicon: Boolean
-        get() = p.getBoolean("talked_to_silicon", false)
-        set(v) = p.edit { putBoolean("talked_to_silicon", v) }
+        get() = own.getBoolean("talked_to_silicon", false)
+        set(v) = own.edit { putBoolean("talked_to_silicon", v) }
 
     override val recordingConsent: Boolean get() = p.getBoolean("recording_consent", false)
 
@@ -164,9 +231,15 @@ class Prefs(context: Context) : Agreements {
     override fun callNotice(account: String): Int = p.getInt("call_notice:$account", 0)
     override fun agreed(account: String, notice: Int) = p.edit(commit = true) { putInt("call_notice:$account", notice) }
 
-    var homeSetupLater: Long
-        get() = p.getLong("home_setup_later", 0)
-        set(v) = p.edit { putLong("home_setup_later", v) }
+    /** An organization they are making with this account (org/MakeOrg.kt), until it is open: never made twice. */
+    var orgMaking: String?
+        get() = own.getString("org_making", null)
+        set(v) = own.edit(commit = true) { putString("org_making", v) }
+
+    /** In an organization: "You're in Acme" was said on this phone. */
+    var orgGreeted: Boolean
+        get() = own.getBoolean("org_greeted", false)
+        set(v) = own.edit { putBoolean("org_greeted", v) }
 
     /** Alarms to the minute were offered while setting up what a silicon was allowed: once is enough. */
     var exactOffered: Boolean
@@ -178,17 +251,17 @@ class Prefs(context: Context) : Agreements {
         set(v) = p.edit { putString("push_token", v) }
 
     var phoneState: String?
-        get() = p.getString("phone_state", null)
-        set(v) = p.edit { putString("phone_state", v) }
+        get() = own.getString("phone_state", null)
+        set(v) = own.edit { putString("phone_state", v) }
 
     /** What this phone is asked to turn on (phone/Access.kt PhoneOwed), until the carbon answers. */
     var phoneOwed: String?
-        get() = p.getString("phone_owed", null)
-        set(v) = p.edit { putString("phone_owed", v) }
+        get() = own.getString("phone_owed", null)
+        set(v) = own.edit { putString("phone_owed", v) }
 
     var inboxSeq: Long
-        get() = p.getLong("inbox_seq", 0)
-        set(v) = p.edit { putLong("inbox_seq", v) }
+        get() = own.getLong("inbox_seq", 0)
+        set(v) = own.edit { putLong("inbox_seq", v) }
 
     /** This Beetle's name to the carbon's other ones, for a call that moves between them (server/oncall.js). */
     val callClient: String get() = "android-$deviceId"
@@ -200,46 +273,66 @@ class Prefs(context: Context) : Agreements {
 
     /** Unread counts per chat at the last background check, to tell what is new (no push). */
     var lastUnread: String?
-        get() = p.getString("last_unread", null)
-        set(v) = p.edit { putString("last_unread", v) }
+        get() = own.getString("last_unread", null)
+        set(v) = own.edit { putString("last_unread", v) }
 
     /** The silicon that answers "Ask" (the assistant, selected text, the tile): its chat key and name. */
     var askKey: String?
-        get() = p.getString("ask_key", null)
-        set(v) = p.edit { putString("ask_key", v) }
+        get() = own.getString("ask_key", null)
+        set(v) = own.edit { putString("ask_key", v) }
 
     var askName: String?
-        get() = p.getString("ask_name", null)
-        set(v) = p.edit { putString("ask_name", v) }
+        get() = own.getString("ask_name", null)
+        set(v) = own.edit { putString("ask_name", v) }
 
     // Only chat keys, newest first. Frequent recipients change as the last 50 sends roll over.
-    val recentChats = MutableStateFlow(p.getString("recent_chats", null)?.lines().orEmpty())
+    val recentChats = MutableStateFlow(own.getString("recent_chats", null)?.lines().orEmpty())
 
     fun wroteTo(key: String) {
         val keys = listOf(key) + recentChats.value.take(49)
         recentChats.value = keys
-        p.edit { putString("recent_chats", keys.joinToString("\n")) }
+        own.edit { putString("recent_chats", keys.joinToString("\n")) }
     }
 
     /** What the widgets show, as Beetle last read it (they draw from this, not the network). */
     var widgetUsage: String?
-        get() = p.getString("widget_usage", null)
-        set(v) = p.edit { putString("widget_usage", v) }
+        get() = own.getString("widget_usage", null)
+        set(v) = own.edit { putString("widget_usage", v) }
 
     var widgetChats: String?
-        get() = p.getString("widget_chats", null)
-        set(v) = p.edit { putString("widget_chats", v) }
+        get() = own.getString("widget_chats", null)
+        set(v) = own.edit { putString("widget_chats", v) }
+
+    /** What was unread in this account when it was last heard of: for the list of accounts. */
+    var unreadChats: Int
+        get() = own.getInt("unread_chats", 0)
+        set(v) = own.edit { putInt("unread_chats", v) }
+
+    var unreadCalls: Int
+        get() = own.getInt("unread_calls", 0)
+        set(v) = own.edit { putInt("unread_calls", v) }
+
+    /** Mute and quiet hours of this account, as Beetle last said them (accounts/Loudness.kt). */
+    var loud: String?
+        get() = own.getString("loud", null)
+        set(v) = own.edit { putString("loud", v) }
+
+    /** The app its organization hasn't allowed, while it lets Beetle in no more ("": Beetle didn't say which). Null when all is well. */
+    var shut: String?
+        get() = own.getString("shut", null)
+        set(v) = own.edit { putString("shut", v) }
 
     /** The app version whose widget previews were last given to Android 15's picker. */
     var widgetPreviews: Int
         get() = p.getInt("widget_previews", 0)
         set(v) = p.edit { putInt("widget_previews", v) }
 
-    fun clearForSignOut() = p.edit {
+    fun clearForSignOut() = own.edit {
         recentChats.value = emptyList()
         remove("recent_chats")
-        remove("phone_state"); remove("inbox_seq"); remove("talked_to_silicon"); remove("home_setup_later"); remove("last_unread")
+        remove("phone_state"); remove("phone_owed"); remove("inbox_seq"); remove("talked_to_silicon"); remove("home_setup_later"); remove("org_making"); remove("org_greeted"); remove("last_unread")
         remove("ask_key"); remove("ask_name"); remove("widget_usage"); remove("widget_chats"); remove("ring_said")
+        remove("unread_chats"); remove("unread_calls")
     }
 }
 
@@ -341,6 +434,13 @@ class Drafts(context: Context, private val store: SessionStore) {
     }
 
     fun clearAll() = p.edit(commit = true) { p.all.keys.filter { it.startsWith(prefix) }.forEach { remove(it) } }
+
+    /** Their id changed (a handle in an organization can): what is written and waiting stays theirs. Before the sign-in says so. */
+    fun renamed(from: SignIn, to: SignIn) = p.edit(commit = true) {
+        val was = "${from.base}|${from.accountId}|"
+        val now = "${to.base}|${to.accountId}|"
+        for ((key, value) in p.all) if (key.startsWith(was) && value is String) { putString(now + key.removePrefix(was), value); remove(key) }
+    }
 }
 
 @Serializable

@@ -1,7 +1,9 @@
 package com.teamofsilicons.beetle.settings
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.Me
 import com.teamofsilicons.beetle.home.accounts
+import com.teamofsilicons.beetle.org.Orgs
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.Screen
 
@@ -13,12 +15,29 @@ enum class SettingsPart(val id: String, val label: String, val icon: String) {
     Notifications("notifications", "Notifications", Ph.Bell),
     Calls("calls", "Calls", Ph.Phone),
     Storage("storage", "Storage", Ph.HardDrive),
+    // The organization of this account (org/): which of them there are goes by what this person may do in it.
+    Org("org", "Overview", Ph.Buildings),
+    OrgProfile("org-profile", "Profile", Ph.IdentificationCard),
+    OrgMembers("org-members", "Members", Ph.Users),
+    OrgTeams("org-teams", "Teams", Ph.UsersThree),
+    OrgInvites("org-invites", "Invitations and links", Ph.EnvelopeSimple),
+    OrgSilicons("org-silicons", "Silicons", Ph.Sparkle),
+    OrgHome("org-home", "Home and usage", Ph.HouseSimple),
+    OrgGuests("org-guests", "Guests", Ph.UserPlus),
+    OrgActivity("org-activity", "Activity", Ph.ChartBar),
+    OrgSecurity("org-security", "Security", Ph.ShieldCheck),
+    OrgOwners("org-owners", "Ownership", Ph.Crown),
+    OrgLeave("org-leave", "Leave", Ph.SignOut),
     Home("home", "Home", Ph.HouseSimple),
     Silicons("silicons", "Your silicons", Ph.Robot),
     Widgets("widgets", "Widgets", Ph.SquaresFour),
     Computer("computer", "What silicons may do", Ph.DeviceMobile),
     Account("account", "Account", Ph.UserCircle),
     Devices("devices", "Devices", Ph.Devices),
+    Privacy("privacy", "Privacy", Ph.LockSimple),
+    Data("data", "Your data", Ph.Folder),
+    Blocked("blocked", "Blocked", Ph.Prohibit),
+    Rules("rules", "Rules and reports", Ph.Flag),
     Updates("updates", "Updates and apps", Ph.DownloadSimple),
     Help("help", "Help", Ph.Question);
 
@@ -26,13 +45,32 @@ enum class SettingsPart(val id: String, val label: String, val icon: String) {
     val screen: Screen get() = when (this) { Computer -> Screen.PhoneTools; Devices -> Screen.Devices; else -> Screen.Section(this) }
 
     companion object {
-        /** How the list is grouped, each group under its heading. */
+        /** How the list is grouped, each group under its heading. The organization's has its name. */
         val GROUPS = listOf(
             null to listOf(General, Notifications, Calls, Storage),
+            "Organization" to listOf(Org, OrgProfile, OrgMembers, OrgTeams, OrgInvites, OrgSilicons, OrgHome, OrgGuests, OrgActivity, OrgSecurity, OrgOwners, OrgLeave),
             "Silicons" to listOf(Home, Silicons, Widgets),
             "This phone" to listOf(Computer),
-            "Account" to listOf(Account, Devices, Updates, Help),
+            "Account" to listOf(Account, Devices, Privacy, Data, Blocked, Rules, Updates, Help),
         )
+
+        /** Those of them [me] has. [offered]: somebody offers them ownership of the organization. */
+        fun groups(me: Me?, offered: Boolean = false): List<Pair<String?, List<SettingsPart>>> {
+            val org = me?.org
+            fun has(p: SettingsPart): Boolean = when (p) {
+                Org, OrgProfile, OrgMembers, OrgTeams, OrgSilicons, OrgLeave -> org != null
+                OrgInvites -> org != null && me.can.invite
+                OrgHome, OrgGuests -> org != null && me.can.settings
+                OrgActivity -> org != null && (me.can.activity == "all" || me.can.activity == "teams")
+                OrgSecurity -> org != null && me.can.security
+                OrgOwners -> org != null && (me.can.owners || offered)
+                // An organization's silicons are in its own part, and its Home is there for who may see it.
+                Silicons -> org == null
+                Home -> org == null || me.can.home
+                else -> true
+            }
+            return GROUPS.mapNotNull { (title, parts) -> parts.filter(::has).takeIf { it.isNotEmpty() }?.let { (if (Org in parts) org!!.title else title) to it } }
+        }
 
         /** By its name in an address: `beetle://settings/home`, `…/settings?tab=home`, and the ones from before (`beetle://usage`). */
         fun named(id: String?): SettingsPart? = when (val n = id?.trim('/')?.lowercase()) { "usage" -> Home; else -> entries.firstOrNull { it.id == n } }
@@ -60,6 +98,8 @@ object SettingsSearch {
         add(SettingsFind("Who answers when you ask", SettingsPart.General, "ask assistant default silicon voice"))
         add(SettingsFind("Hold the power button to ask", SettingsPart.General, "assistant digital default shortcut"))
         add(SettingsFind("Ask from Quick Settings", SettingsPart.General, "tile shortcut"))
+        add(SettingsFind("Celebrations", SettingsPart.General, "festivals holidays new year national days party decorations off"))
+        add(SettingsFind("Celebrate my birthday", SettingsPart.General, "born birth day month cake festive"))
         add(SettingsFind("Hidden chats", SettingsPart.General, "restore bring back archive"))
         add(SettingsFind("Notifications", SettingsPart.Notifications, "messages alerts sounds previews badge"))
         add(SettingsFind("Quiet while I’m at a computer", SettingsPart.Notifications, "mute silent do not disturb focus"))
@@ -92,17 +132,49 @@ object SettingsSearch {
         add(SettingsFind("Sign out", SettingsPart.Account, "log out leave"))
         add(SettingsFind("Your devices", SettingsPart.Devices, "phone computer mac pc tablet"))
         add(SettingsFind("What silicons do on your computers", SettingsPart.Devices, "terminal command running stop allow history log"))
+        add(SettingsFind("How Beetle is used", SettingsPart.Privacy, "privacy counting analytics count statistics switch off"))
+        add(SettingsFind("Get a copy of your data", SettingsPart.Data, "download export everything gdpr"))
+        add(SettingsFind("Delete my account", SettingsPart.Data, "close remove leave erase"))
+        add(SettingsFind("Blocked", SettingsPart.Blocked, "unblock people silicons block list"))
+        add(SettingsFind("What you reported", SettingsPart.Rules, "report abuse spam scam decision object appeal"))
+        add(SettingsFind("Terms, rules and privacy", SettingsPart.Rules, "legal policy conditions contact"))
         add(SettingsFind("Version", SettingsPart.Updates, "update new about build"))
         add(SettingsFind("Beetle for other devices", SettingsPart.Updates, "download mac windows android iphone ipad app get"))
         add(SettingsFind("Everything Beetle can do", SettingsPart.Help, "features how to guide new"))
+    }
+
+    /** What there is about the organization, in words somebody would look for it with. */
+    fun ofOrg(me: Me): List<SettingsFind> = buildList {
+        add(SettingsFind("Overview", SettingsPart.Org, "organization dashboard ${me.org?.title}"))
+        add(SettingsFind("Profile", SettingsPart.OrgProfile, "organization name photo picture logo id"))
+        add(SettingsFind("Members", SettingsPart.OrgMembers, "people person role admin owner handle remove"))
+        add(SettingsFind("Teams", SettingsPart.OrgTeams, "group groups department"))
+        add(SettingsFind("Invitations and links", SettingsPart.OrgInvites, "invite add people join link qr code email"))
+        add(SettingsFind("Silicons", SettingsPart.OrgSilicons, "agents ais who can use make ask bring"))
+        if (me.makes || me.asks) add(SettingsFind(if (me.makes) "New silicon" else "Ask for a silicon", SettingsPart.OrgSilicons, "create make add", Screen.NewSilicon()))
+        add(SettingsFind("Who can see the Home and usage", SettingsPart.OrgHome, "rights limits model accounts make silicons"))
+        add(SettingsFind("Guests", SettingsPart.OrgGuests, "outside visitor outsiders"))
+        add(SettingsFind("Activity", SettingsPart.OrgActivity, "usage log history who when messages calls download csv"))
+        add(SettingsFind("Security", SettingsPart.OrgSecurity, "sign out signed in devices sessions"))
+        add(SettingsFind("Ownership", SettingsPart.OrgOwners, "owner vote step down hand over"))
+        add(SettingsFind("Leave", SettingsPart.OrgLeave, "quit go exit organization"))
+        add(SettingsFind("What admins see about you", SettingsPart.Privacy, "privacy activity"))
     }
 
     /** The same with each silicon and each account of theirs, found by its name. */
     fun all(): List<SettingsFind> {
         val repo = Beetle.repo
         val member = repo.me.value?.member == true
-        if (!member) return fixed(false)
-        return fixed(true) + repo.silicons.value.filter { it.role != "guest" && it.stage == "deployed" }
+        val me = repo.me.value
+        val shown = SettingsPart.groups(me, Orgs.offered).flatMap { it.second }.toSet()
+        val loud = if (me?.org == null && !Beetle.accounts.several) emptyList() else listOf(
+            SettingsFind("Mute an account", SettingsPart.Notifications, "silence unmute hour tomorrow"),
+            SettingsFind("Quiet hours", SettingsPart.Notifications, "night sleep silent days do not disturb"),
+        )
+        if (!member) return (fixed(false) + loud).filter { it.part in shown }
+        if (me?.org != null) return (fixed(true) + loud).filter { it.part in shown } + ofOrg(me).filter { it.part in shown } +
+            repo.home.value?.accounts.orEmpty().filter { me.can.home }.map { SettingsFind(it.name, SettingsPart.Home, "account ${it.plan.orEmpty()}") }
+        return fixed(true) + loud + repo.silicons.value.filter { it.role != "guest" && it.stage == "deployed" }
             .map { SettingsFind(it.name, SettingsPart.Silicons, "${it.id} name photo models apps prompts dna logs pause restart share remove", Screen.Info("s:${it.handle}")) } +
             repo.home.value?.accounts.orEmpty().map { SettingsFind(it.name, SettingsPart.Home, "account ${it.plan.orEmpty()}") }
     }

@@ -55,7 +55,7 @@ class Making(
                 open += what
                 val t = now()
                 if (e.code == "busy") { silent = null; said("") } else { silent = silent ?: t; said(TRYING) }
-                if (silent != null && t - silent >= ALONE) { said(""); throw ApiError(0, "lost", "Can’t reach Beetle right now.", "Check your connection, then try again. It goes on from where it stopped.") }
+                if (silent != null && t - silent >= ALONE) { said(""); throw ApiError(0, "lost", "We can’t reach Beetle.", "Is your internet on? Try again then: it goes on from where it stopped.") }
                 if (t - began >= MOST) throw ApiError(0, "slow", "This is taking longer than usual.", "Try again in a while. It goes on from where it stopped.")
             }
             wait(EVERY)

@@ -1,5 +1,7 @@
 package com.teamofsilicons.beetle.home
 
+import androidx.compose.runtime.collectAsState
+import com.teamofsilicons.beetle.Beetle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +126,7 @@ private fun Ways(s: ConnectSteps) {
 }
 
 @Composable
-private fun Safe(s: ConnectSteps) = Text("You sign in on ${s.site}’s own page. Beetle never sees your password.", style = Type.small, modifier = Modifier.padding(bottom = 10.dp))
+private fun Safe(s: ConnectSteps) = Text("You sign in on ${s.site}’s own page. Beetle never sees your password. Your silicons then think with this account, and use up its limits. You can take it out any time.", style = Type.small, modifier = Modifier.padding(bottom = 10.dp))
 
 /** For a browser of their own choosing, or one that has the address to copy in plain sight. */
 @Composable
@@ -195,7 +197,8 @@ private fun Keys(s: ConnectSteps) {
             }
         }
         if (s.way?.method == "local") Text("Your Home has to reach it: an address only this phone or your own network knows won’t work.", style = Type.small)
-        Text("Kept in your Home, used only by your silicons.", style = Type.small)
+        val org = Beetle.repo.me.collectAsState().value?.org?.title
+        Text(if (org != null) "Kept in $org’s Home, used only by its silicons. ${s.site} may bill $org for what they use." else "Kept in your Home, used only by your silicons. ${s.site} may bill you for what they use.", style = Type.small)
         Refused(s)
         Button("Connect", s::submit, Modifier.fillMaxWidth(), look = Look.Accent, busy = s.busy, big = true, enabled = s.ready)
     }
@@ -208,7 +211,7 @@ private fun Refused(s: ConnectSteps) { s.refused?.let { Text(it, style = Type.sm
 @Composable
 fun Typed(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, secret: Boolean = false, name: String = placeholder, onGo: () -> Unit = {}) {
     Box(modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (value.isEmpty()) Text(placeholder, style = Type.body.copy(color = Ui.textMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(
             value, onChange, singleLine = true, textStyle = Type.mono, cursorBrush = SolidColor(Ui.accent),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,

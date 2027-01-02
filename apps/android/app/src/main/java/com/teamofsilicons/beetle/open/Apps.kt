@@ -1,13 +1,13 @@
 package com.teamofsilicons.beetle.open
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.Told
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import java.net.URI
 
@@ -29,8 +29,8 @@ object Apps {
     /** The apps whose things open in Beetle's own viewer. */
     val VIEWED = setOf("briefcase", "write", "calc")
 
-    private val _all by lazy { MutableStateFlow(kept()) }
-    val all: StateFlow<AppStates> by lazy { _all.asStateFlow() }
+    private val _all by own { MutableStateFlow(kept()) }
+    val all: StateFlow<AppStates> get() = _all
 
     private fun kept() = if (Beetle.repo.signedIn) Beetle.kept.read("access", AppStates.serializer()) ?: AppStates() else AppStates()
 

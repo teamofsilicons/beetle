@@ -36,16 +36,19 @@ import com.teamofsilicons.beetle.R
  */
 object Ui {
     val background = Color(0xFFFFFFFF)
-    val canvas = Color(0xFFFAFAFA)
-    val muted = Color(0xFFF3F3F3)
-    val pressed = Color(0xFFE8E8E8)
+    /** The base: the chats, and what stands around a sheet of paper. */
+    val canvas = Color(0xFFF8F8F8)
+    val muted = Color(0xFFF1F1F1)
+    val pressed = Color(0xFFE3E3E3)
     val ink = Color(0xFF1B1B1B)
     val soft = Color(0xFF353535)
-    val secondary = Color(0xFF555555)
-    val textMuted = Color(0xFF737373)
+    val secondary = Color(0xFF505050)
+    val textMuted = Color(0xFF6B6B6B)
     val faint = Color(0xFFA4A4A4)
-    val border = Color(0xFFEBEBEB)
-    val borderSubtle = Color(0xFFF3F3F3)
+    val border = Color(0xFFE9E9E9)
+    val borderSubtle = Color(0xFFF1F1F1)
+    /** Around a sheet of paper, and a card on the base. */
+    val edge = Color(0xFFE5E7EB)
     val borderStrong = Color(0xFFCDCDCD)
     val accent = Color(0xFF3460F0)
     val accentStrong = Color(0xFF2449C9)

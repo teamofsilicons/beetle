@@ -38,7 +38,7 @@ object Widgets {
     fun publishPreviews(context: Context) {
         val mark = BuildConfig.VERSION_CODE * 100 + PREVIEWS
         if (Build.VERSION.SDK_INT < 35 || Beetle.prefs.widgetPreviews == mark) return
-        Beetle.scope.launch {
+        Beetle.always.launch {
             val m = GlanceAppWidgetManager(context)
             val results = runCatching {
                 listOf(m.setWidgetPreviews(SiliconWidgetReceiver::class))

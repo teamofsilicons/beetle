@@ -188,7 +188,7 @@ fun BoxField(words: BoxWords, hint: String, modifier: Modifier = Modifier, focus
         modifier.heightIn(min = boxHeight()).clip(Shapes.box).border(1.dp, Ui.border, Shapes.box).padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (words.state.text.isEmpty()) Text(hint, Modifier.wholeLines(), style = Type.field.copy(color = Ui.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (words.state.text.isEmpty()) Text(hint, Modifier.wholeLines(), style = Type.field.copy(color = Ui.textMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicTextField(
             state = words.state, inputTransformation = words.writing,
             textStyle = Type.field, cursorBrush = SolidColor(Ui.accent), lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),

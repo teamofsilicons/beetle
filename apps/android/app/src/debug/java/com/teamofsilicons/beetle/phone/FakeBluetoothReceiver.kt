@@ -15,7 +15,6 @@ class FakeBluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val name = intent.getStringExtra("name")?.takeIf { it.isNotBlank() } ?: return
         val connected = intent.getBooleanExtra("connected", true)
-        if (!Beetle.repo.signedIn || !Beetle.phone.watchesBluetooth || !Beetle.phone.bluetooth()) return
-        later { Beetle.phone.onBluetooth(name, connected) }
+        for (s in Beetle.accounts.all.value.filter { s -> s.signedIn && s.inside { s.phone.watchesBluetooth && s.phone.bluetooth() } }) later(s) { s.phone.onBluetooth(name, connected) }
     }
 }

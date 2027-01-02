@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.foundation.layout.padding
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Who
 import kotlin.math.PI
@@ -320,11 +323,36 @@ fun Avatar(who: Who, size: Dp = 40.dp, group: Boolean = false, modifier: Modifie
             else -> {
                 val tone = toneOf(who.uuid ?: who.id.ifBlank { who.name })
                 Box(Modifier.fillMaxSize().background(tone.tint), contentAlignment = Alignment.Center) {
-                    Text(initials(who.name.ifBlank { who.id }), style = Type.label.copy(color = tone.ink, fontWeight = FontWeight(500), fontSize = (size.value * 0.36f).sp))
+                    Text(initials(who.name.ifBlank { who.id }), style = Type.label.copy(color = tone.ink, fontWeight = FontWeight(500), fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.36f).toSp() }))
                 }
             }
         }
     }
+}
+
+/** An organization's picture: square, where a person is round, so the two are told apart before anything is read. Without one, its first letter on its tone. */
+@Composable
+fun OrgFace(org: Who, size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    var failed by remember(org.photo) { mutableStateOf(false) }
+    val photo = org.photo?.takeIf { !failed }?.let { Beetle.api.url(it) }
+    val shape = remember(size) { SquircleShape(size * 0.28f) }
+    Box(modifier.size(size).clip(shape).border(1.dp, Ui.ink.copy(alpha = 0.09f), shape), contentAlignment = Alignment.Center) {
+        if (photo != null) AsyncImage(model = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), onError = { failed = true })
+        else {
+            val tone = toneOf(org.id.removePrefix("org:").ifBlank { org.name })
+            val first = org.name.ifBlank { org.id.removePrefix("org:") }.trim()
+            Box(Modifier.fillMaxSize().background(tone.tint), contentAlignment = Alignment.Center) {
+                Text(if (first.isEmpty()) "?" else String(Character.toChars(first.codePointAt(0))).uppercase(), style = Type.label.copy(color = tone.ink, fontWeight = FontWeight(600), fontSize = (size.value * 0.48f).sp, lineHeight = (size.value * 0.6f).sp))
+            }
+        }
+    }
+}
+
+/** One of their accounts: the person, and their organization's mark at the corner, as two accounts of one person look alike otherwise. */
+@Composable
+fun AccountFace(who: Who, org: Who?, size: Dp = 40.dp, modifier: Modifier = Modifier) = Box(modifier) {
+    Avatar(who, size = size)
+    if (org != null) Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).clip(SquircleShape(5.dp)).background(Ui.background).padding(1.5.dp)) { OrgFace(org, size = (size * 0.42f).coerceAtLeast(13.dp)) }
 }
 
 /** For checks: the colour distance a test uses (unused at run time). */

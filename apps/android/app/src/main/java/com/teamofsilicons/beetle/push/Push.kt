@@ -9,6 +9,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.CallOffer
 import com.teamofsilicons.beetle.data.Ringing
@@ -19,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.teamofsilicons.beetle.org.OrgNews
 
 /**
  * Push through Firebase Cloud Messaging, when this build has its (public) client settings
@@ -58,11 +60,11 @@ object Push {
         }.onFailure { Log.w(TAG, "No push token", it) }
     }
 
-    /** A push token for this install: Beetle hears of it when it is new. */
+    /** A push token for this install, one for all its accounts: Beetle hears of it, for each of them, when it is new. */
     fun took(token: String?) {
         if (token.isNullOrBlank() || token == Beetle.prefs.pushToken) return
         Beetle.prefs.pushToken = token
-        Beetle.phone.checkIn(force = true)
+        Beetle.accounts.each { it.phone.checkIn(force = true) }
     }
 
     const val TAG = "BeetlePush"
@@ -74,7 +76,9 @@ object Push {
  * for chats; `call` and `call.gone` for calls ringing; `call.offer` and `call.offer.gone` for a call
  * they are on, sent to this phone from another of their devices;
  * `phone` when a silicon changed what it asked of this phone, or sent it something (`item`).
- * `quiet` on a `message` or a `phone`: they are somewhere else, so it goes up without a sound.
+ * `org` for what an organization wants of them or has answered, its `words` locked the same way; `account.gone` when an account
+ * ended, or its organization lets Beetle in no more.
+ * `quiet` on a `message`, a `phone` or an `org`: they are somewhere else, or have quiet hours, so it goes up without a sound.
  */
 class PushService : FirebaseMessagingService() {
     override fun onRegistered(token: String) = Push.took(token)
@@ -84,14 +88,16 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
-        if (!Beetle.repo.signedIn) return
-        // Each push names the carbon it is for: one sent before this phone changed accounts is dropped.
-        val forWhom = d["for"]
-        if (forWhom != null && forWhom != Beetle.store.signIn.value?.accountId) return
+        // Each push names the account it is for. One this phone doesn't know by that id is asked about first (this is Firebase's
+        // own thread, which may wait); one that is really not here any more is dropped.
+        val seat: Seat = (if (d["for"] == null) Beetle.accounts.now.value else runBlocking { Beetle.accounts.whose(d["for"]) })?.takeIf { it.signedIn } ?: return
+        if (d["type"] == "account.gone") return runBlocking(Dispatchers.Main) { Beetle.accounts.ended(seat, d["why"] ?: "ended") }
+        // Its organization let Beetle in no more, as far as this phone knew. Beetle says how it is now.
+        if (!seat.open) { runBlocking(seat.bound) { withTimeoutOrNull(8_000) { seat.repo.readMe() } }; if (!seat.open) return }
         // They are using another device: this phone shows it, without a sound (server/attention.js).
         val hush = d["quiet"] == "true"
         // Runs on Firebase's own thread, with up to twenty seconds to do its work: the next push waits for it.
-        runBlocking {
+        runBlocking(seat.bound) {
             withTimeoutOrNull(if (d["type"] == "message") 14_000 else 9_000) {
                 when (d["type"]) {
                     "message" -> {
@@ -101,6 +107,12 @@ class PushService : FirebaseMessagingService() {
                         // Locked with a key this phone has no more (its storage was cleared, say): Beetle is told the one it has.
                         if (words != null && said == null) Beetle.phone.checkIn(force = true)
                         Arrivals.arrived(key, d["at"]?.toLongOrNull(), hush, said)
+                    }
+                    "org" -> {
+                        val what = d["what"].orEmpty()
+                        val said = Sealed.news(d["words"], Beetle.store.wordsKey(), Beetle.store.current?.accountId.orEmpty(), what, d["at"])
+                        if (d["words"] != null && said == null) Beetle.phone.checkIn(force = true)
+                        Beetle.notifier.org(what, said ?: OrgNews.of(what, seat.place), d["open"], d["at"]?.toLongOrNull() ?: System.currentTimeMillis(), hush)
                     }
                     "read" -> Beetle.notifier.clearChat(d["key"])
                     "call" -> d["ringing"]?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }?.let { r ->

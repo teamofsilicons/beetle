@@ -83,6 +83,7 @@ import com.teamofsilicons.beetle.data.type
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.open.saveToDownloads
+import com.teamofsilicons.beetle.org.Confirm
 import com.teamofsilicons.beetle.ui.chat.Links
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -140,6 +141,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
     var applying by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var logs by remember { mutableStateOf(false) }
     var issues by remember { mutableStateOf<List<String>?>(null) }
 
     fun act(action: String) {
@@ -202,7 +204,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
         ListRow("Prompts and DNA", detail = "What each mind is told", icon = Ph.FileText, chevron = true) { nav.go(Screen.Prompts(handle)) }
         ListRow("Apps", detail = (spec.coreApps + spec.apps).distinct().size.takeIf { it > 0 }?.let { "$it on" }, icon = Ph.SquaresFour, chevron = true) { nav.go(Screen.SiliconApps(handle)) }
         ListRow("Info and files", detail = "What it is made of", icon = Ph.Info, chevron = true) { nav.go(Screen.Facts(handle)) }
-        ListRow("Logs", detail = "What its runner wrote down", icon = Ph.TerminalWindow, chevron = true, divider = false) { nav.go(Screen.Logs(handle)) }
+        ListRow("Logs", detail = "What its runner wrote down", icon = Ph.TerminalWindow, chevron = true, divider = false) { if (spec.org != null) logs = true else nav.go(Screen.Logs(handle)) }
     }
 
     Spacer(Modifier.height(22.dp))
@@ -219,11 +221,13 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
             } catch (e: ApiError) { took(was); say(context, e) }
         }
     }
+    // What colleagues wrote to it can be in there, so opening it is noted, and said before.
+    if (logs) Confirm("Open ${spec.name}’s log?", "What people wrote to ${spec.name} can be in here. That you opened it is noted in ${spec.org?.title}’s activity.", "Open the log", { logs = false }, no = "Go back") { logs = false; nav.go(Screen.Logs(handle)) }
     if (removing) RemoveSheet(spec, { removing = false }) {
         removing = false
         while (nav.back()) { /* to the list: the chat is gone with it */ }
         scope.launch { runCatching { Beetle.repo.loadRail() }; runCatching { Beetle.repo.loadSilicons() } }
-        Toast.makeText(context, "${spec.name} was removed.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "${spec.name} is gone.", Toast.LENGTH_SHORT).show()
     }
     issues?.let { list ->
         Sheet({ issues = null }, title = "It wasn’t restarted") {
@@ -239,7 +243,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
 private fun TextBox(value: String, onChange: (String) -> Unit, placeholder: String, lines: Int = 1, mono: Boolean = false) {
     val style = if (mono) Type.body.copy(fontFamily = FontFamily.Monospace) else Type.body
     Box(Modifier.fillMaxWidth().clip(Shapes.control).background(Ui.muted).heightIn(min = if (lines > 1) (22 * lines + 22).dp else 44.dp).padding(horizontal = 12.dp, vertical = 11.dp)) {
-        if (value.isEmpty()) Text(placeholder, style = style.copy(color = Ui.faint), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        if (value.isEmpty()) Text(placeholder, style = style.copy(color = Ui.textMuted), maxLines = lines, overflow = TextOverflow.Ellipsis)
         BasicTextField(value, onChange, singleLine = lines == 1, maxLines = if (lines == 1) 1 else 8, textStyle = style, cursorBrush = SolidColor(Ui.accent), modifier = Modifier.fillMaxWidth())
     }
 }
@@ -270,17 +274,17 @@ private fun RemoveSheet(spec: SiliconSpec, onDismiss: () -> Unit, onGone: () -> 
     var busy by remember { mutableStateOf(false) }
     Sheet(onDismiss, title = "Remove ${spec.name}?") {
         Column(Modifier.padding(horizontal = 20.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("It’s stopped and taken out of your Home. Its conversations in Beetle go with it.", style = Type.body.copy(color = Ui.secondary))
+            Text(if (spec.org != null) "It stops, and its memory, its files and your chat with it go too, for everyone who uses it. Nobody can get them back." else "It stops, and its memory, its files and your chat with it go too. You can’t get them back.", style = Type.body.copy(color = Ui.secondary))
             if (me?.host?.dev != true) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Also delete the account ${spec.id}", style = Type.label)
-                    Text("Gone for good. Leave this off to bring it back later.", style = Type.small)
+                    Text("Give up its id, ${spec.id}, too", style = Type.label)
+                    Text("Leave this off if you may want to make a silicon with this id again. It would start with an empty memory.", style = Type.small)
                 }
                 Toggle(also, { also = it })
             }
             Text("Type ${spec.id} to confirm", style = Type.small)
             TextBox(typed, { typed = it }, spec.id, mono = true)
-            Button("Remove", {
+            Button("Remove ${spec.name}", {
                 busy = true
                 scope.launch {
                     try {
@@ -290,6 +294,7 @@ private fun RemoveSheet(spec: SiliconSpec, onDismiss: () -> Unit, onGone: () -> 
                     busy = false
                 }
             }, Modifier.fillMaxWidth(), look = Look.Danger, enabled = typed.trim() == spec.id, busy = busy)
+            Button("Keep it", onDismiss, Modifier.fillMaxWidth(), look = Look.Ghost, enabled = !busy)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -391,7 +396,7 @@ fun MindsScreen(handle: String, nav: Nav) {
         else save(isi, model, options)
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Models", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             val s = spec
@@ -514,7 +519,7 @@ fun SiliconAppsScreen(handle: String, nav: Nav) {
         )
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Apps", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             Spacer(Modifier.height(14.dp))
@@ -584,7 +589,7 @@ fun FactsScreen(handle: String, nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Info", onBack = { nav.back() }, subtitle = spec?.name)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             val s = spec
@@ -670,6 +675,23 @@ private fun rowsOf(lines: List<LogLine>): List<LogRow> {
  */
 @Composable
 fun LogsScreen(handle: String, nav: Nav) {
+    // In an organization others write to it too, and every opening is noted there: that is said before its log opens.
+    val org = Beetle.repo.me.collectAsState().value?.org
+    var open by androidx.compose.runtime.saveable.rememberSaveable(handle) { mutableStateOf(org == null) }
+    if (open) { LogLines(handle, nav); return }
+    val name = Beetle.repo.item("s:$handle")?.title?.ifBlank { null } ?: handle
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
+        TopBar("Logs", onBack = { nav.back() })
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("What people wrote to $name can be in here. That you opened it is noted in ${org?.title ?: "the organization"}’s activity.", style = Type.body)
+            Button("Go back", { nav.back() }, Modifier.fillMaxWidth(), look = Look.Secondary)
+            Button("Open the log", { open = true }, Modifier.fillMaxWidth(), look = Look.Secondary)
+        }
+    }
+}
+
+@Composable
+private fun LogLines(handle: String, nav: Nav) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val base = "${path(handle)}/logs"
@@ -799,7 +821,7 @@ fun LogsScreen(handle: String, nav: Nav) {
                         when (r) {
                             is LogRow.Day -> DisableSelection { Text(r.words, style = Type.tiny.copy(color = Ui.textMuted, fontWeight = FontWeight(600)), modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 12.dp, bottom = 4.dp)) }
                             is LogRow.Line -> Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp)) {
-                                DisableSelection { Text(LogBook.timeWords(r.x.at), style = LOG.copy(color = Ui.faint), modifier = Modifier.width(60.dp)) }
+                                DisableSelection { Text(LogBook.timeWords(r.x.at), style = LOG.copy(color = Ui.textMuted), modifier = Modifier.width(60.dp)) }
                                 Text(
                                     r.x.line,
                                     style = LOG.copy(color = when (LogBook.tone(r.x.level)) { "error" -> Ui.danger; "warning" -> Ui.warning; "quiet" -> Ui.textMuted; else -> Ui.ink }),

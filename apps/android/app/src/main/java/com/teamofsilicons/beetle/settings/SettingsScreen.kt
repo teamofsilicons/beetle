@@ -1,5 +1,9 @@
 package com.teamofsilicons.beetle.settings
 
+import com.teamofsilicons.beetle.ui.Shapes
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -53,10 +57,13 @@ import com.teamofsilicons.beetle.home.accounts
 import com.teamofsilicons.beetle.home.tightest
 import com.teamofsilicons.beetle.home.usageWords
 import com.teamofsilicons.beetle.open.Apps
+import com.teamofsilicons.beetle.org.ChooseScreen
+import com.teamofsilicons.beetle.org.Orgs
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Card
 import com.teamofsilicons.beetle.ui.Empty
 import com.teamofsilicons.beetle.ui.Field
+import com.teamofsilicons.beetle.ui.HomeFirstScreen
 import com.teamofsilicons.beetle.ui.ListRow
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Ph
@@ -72,11 +79,10 @@ import kotlinx.coroutines.launch
 @Composable
 fun wide(): Boolean = LocalConfiguration.current.screenWidthDp >= 640
 
-/** The bar of a page of Settings: no way back where the sections are beside it. */
+/** The bar of a page of Settings. */
 @Composable
 fun SettingsBar(title: String, nav: Nav, actions: @Composable RowScope.() -> Unit = {}) {
-    val beside = wide() && nav.stack.getOrNull(1) == Screen.Settings && nav.stack.size <= 3
-    TopBar(title, onBack = if (beside) null else ({ nav.back() }), actions = actions)
+    TopBar(title, onBack = { nav.back() }, actions = actions)
 }
 
 /**
@@ -88,16 +94,18 @@ fun SettingsScreen(nav: Nav, beside: Boolean = false) {
     val me by Beetle.repo.me.collectAsState()
     var q by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        if (me?.member == true) launch { Beetle.repo.loadHome() }
+        if (me?.seesHome == true) launch { Beetle.repo.loadHome() }
         launch { Beetle.repo.loadSilicons() }
+        // Whoever is offered ownership finds the page for it here.
+        if (me?.org != null) launch { Orgs.book.owners.read() }
         launch { Beetle.computers.load() }
         launch { Apps.read() }
     }
     fun open(p: SettingsPart) { Feel.tap(); nav.settings(p) }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Settings", onBack = { nav.leave(Screen.Settings) })
-        Box(Modifier.fillMaxWidth().background(Ui.background).padding(horizontal = 14.dp, vertical = 8.dp)) { Field(q, { q = it }, "Find a setting", icon = Ph.MagnifyingGlass) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (beside) 8.dp else 14.dp, vertical = 4.dp)) { Field(q, { q = it }, "Find a setting", icon = Ph.MagnifyingGlass) }
         PageBody(Modifier.weight(1f)) {
             if (q.isNotBlank()) {
                 val hits = SettingsSearch.find(q, remember(q.isBlank()) { SettingsSearch.all() })
@@ -144,17 +152,21 @@ private fun Sections(nav: Nav, beside: Boolean, open: (SettingsPart) -> Unit) {
     Spacer(Modifier.height(14.dp))
     me?.account?.let { a -> Card { ListRow(a.name, detail = a.id, leading = { Avatar(a.asWho(), size = 44.dp) }, chevron = true, divider = false) { open(SettingsPart.Account) } } }
     SignInAgain(Modifier.padding(top = 10.dp))
-    if (me?.member == true) WhatIsLeft { open(SettingsPart.Home) }
-    SettingsPart.GROUPS.forEach { (title, parts) ->
-        if (title != null) SectionLabel(title) else Spacer(Modifier.height(20.dp))
-        Card {
+    if (me?.seesHome == true && me?.can?.usage == true) WhatIsLeft { open(SettingsPart.Home) }
+    SettingsPart.groups(me, Orgs.offered).forEach { (title, parts) ->
+        if (title == null) Spacer(Modifier.height(20.dp)) else SectionLabel(title)
+        // Beside what is open they lie on the base, as the chats do.
+        Group(beside) {
             parts.forEach { p ->
                 val on = p == now
-                ListRow(p.label, Modifier.background(if (on) Ui.accentSubtle else Ui.background).semantics { if (beside) selected = on }, detail = detail(p), icon = p.icon, iconTint = if (on) Ui.accent else Ui.secondary, chevron = !beside, divider = p != parts.last()) { open(p) }
+                ListRow(p.label, Modifier.then(if (beside) Modifier.clip(Shapes.control) else Modifier).background(if (on) Ui.pressed else Color.Transparent).semantics { if (beside) selected = on }, detail = detail(p), icon = p.icon, iconTint = if (on) Ui.ink else Ui.secondary, chevron = !beside, divider = p != parts.last()) { open(p) }
             }
         }
     }
 }
+
+@Composable
+private fun Group(plain: Boolean, content: @Composable () -> Unit) = if (plain) Column(Modifier.fillMaxWidth()) { content() } else Card { content() }
 
 /** What is left of each AI account, as rings in a row: the first thing in Settings. */
 @Composable
@@ -188,9 +200,23 @@ private fun WhatIsLeft(onOpen: () -> Unit) {
 /** One section, on a page of its own. */
 @Composable
 fun SectionScreen(part: SettingsPart, nav: Nav) {
-    if (part == SettingsPart.Home) { HomeScreen(nav); return }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    if (part == SettingsPart.Home) { HomeOrFirst(nav); return }
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         SettingsBar(part.label, nav)
         PageBody { SectionBody(part, nav) }
+    }
+}
+
+/** The Home; while nothing of theirs can think yet, the same first step a first silicon begins with. */
+@Composable
+private fun HomeOrFirst(nav: Nav) {
+    val me by Beetle.repo.me.collectAsState()
+    val home by Beetle.repo.home.collectAsState()
+    val silicons by Beetle.repo.silicons.collectAsState()
+    val none = remember(me, home, silicons) { Beetle.repo.noHome() }
+    when {
+        me?.start != null -> ChooseScreen(nav) { nav.back() }
+        none && me?.makes == true -> HomeFirstScreen(nav, "Home")
+        else -> HomeScreen(nav)
     }
 }

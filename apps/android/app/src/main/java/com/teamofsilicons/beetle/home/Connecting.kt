@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
+import com.teamofsilicons.beetle.accounts.ownState
 import com.teamofsilicons.beetle.data.HomeView
 import com.teamofsilicons.beetle.data.Provider
 import com.teamofsilicons.beetle.ui.chat.Links
@@ -21,13 +23,13 @@ import com.teamofsilicons.beetle.ui.chat.Links
  * of Beetle, leaves it as it is, and when it went through meanwhile Beetle comes back to the front by itself.
  */
 object Connecting {
-    var now by mutableStateOf<ConnectSteps?>(null)
+    var now by ownState<ConnectSteps?> { null }
         private set
     /** Its page was opened: from then on a finger that slips does not put it away. */
-    var opened by mutableStateOf(false)
+    var opened by ownState { false }
         private set
     /** When, to tell what was copied there from what was copied before. */
-    private var openedAt = 0L
+    private var openedAt by ownState { 0L }
 
     fun start(p: Provider, account: String? = null) { take(ConnectSteps(p, account)).begin() }
 
@@ -58,7 +60,7 @@ object Connecting {
 
     /** Beetle's window again, over the page that is done: that one goes. */
     private fun front() {
-        runCatching { Beetle.app.startActivity(Intent(Beetle.app, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        runCatching { Beetle.app.startActivity(Intent(Beetle.app, MainActivity::class.java).setAction(Intent.ACTION_MAIN).forSeat().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
 
     // ---------- the clipboard ----------

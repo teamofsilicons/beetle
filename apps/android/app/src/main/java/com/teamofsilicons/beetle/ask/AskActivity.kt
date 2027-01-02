@@ -87,6 +87,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.key
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.data.RailItem
@@ -119,6 +120,7 @@ import kotlin.math.roundToInt
  * ([ChatScreen] and its [ChatModel]), in a sheet: its whole history, live, with the chat's own composer.
  */
 class AskActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
+    override val escLeaves get() = true
     private val model: AskModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,14 +128,16 @@ class AskActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) model.start(intent)
         setContent {
-            BeetleTheme {
+            // Another account can come on screen under it: then it asks that one's silicons.
+            val now by Beetle.accounts.now.collectAsState()
+            BeetleTheme { key(now) {
                 AskScreen(
                     model,
                     onClose = { finish() },
                     onReplace = { text -> setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, text)); finish() },
                     onOpen = { key -> startActivity(MainActivity.chatIntent(this, key)); finish() },
                 )
-            }
+            } }
         }
     }
 

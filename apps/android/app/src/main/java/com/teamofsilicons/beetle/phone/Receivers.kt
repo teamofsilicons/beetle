@@ -11,27 +11,30 @@ import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
+import com.teamofsilicons.beetle.accounts.Seat
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Runs [work] past the receiver's return. The system hears that it is done after a few seconds at most, as
+ * Runs [work] for [seat] past the receiver's return. The system hears that it is done after a few seconds at most, as
  * it wants; the work itself goes on while Beetle lives, so what became of it is still told.
  */
-internal fun BroadcastReceiver.later(work: suspend () -> Unit) {
+internal fun BroadcastReceiver.later(seat: Seat, work: suspend () -> Unit) {
     val done = goAsync()
-    val job = Beetle.scope.launch { work() }
-    Beetle.scope.launch { try { withTimeoutOrNull(9_000) { job.join() } } finally { done.finish() } }
+    val job = seat.scope.launch { work() }
+    Beetle.always.launch { try { withTimeoutOrNull(9_000) { job.join() } } finally { done.finish() } }
 }
 
 /** The phone arrived at one of the carbon's places, or left it. */
 class GeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val seat = Seat.of(intent) ?: return
         // A debug build can be told by hand (adb) that the phone came near a place: an emulator
         // whose Google location accuracy is off has no geofencing to say so.
         if (BuildConfig.DEBUG) intent.getStringExtra("near")?.let { id ->
             val entered = intent.getBooleanExtra("entered", true)
-            later { Beetle.phone.onNear(id, entered, null) }
+            later(seat) { Beetle.phone.onNear(id, entered, null) }
             return
         }
         val event = GeofencingEvent.fromIntent(intent) ?: return
@@ -43,7 +46,7 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
         val names = event.triggeringGeofences?.map { it.requestId }.orEmpty()
         val where = event.triggeringLocation
-        later {
+        later(seat) {
             names.forEach {
                 // A place of a kind a rule waits for ("near a flower shop"), or one of the carbon's own places.
                 if (it.startsWith("near|")) Beetle.phone.onNear(it, entered, where) else Beetle.phone.onPlace(it, entered)
@@ -61,7 +64,7 @@ class GeofenceReceiver : BroadcastReceiver() {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val rule = intent.getStringExtra("rule") ?: return
-        later { Beetle.phone.onAlarm(rule) }
+        later(Seat.of(intent) ?: return) { Beetle.phone.onAlarm(rule) }
     }
 
     companion object { const val ACTION = "com.teamofsilicons.beetle.phone.ALARM" }
@@ -79,11 +82,15 @@ class BluetoothReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> false
             else -> return
         }
-        if (!Beetle.repo.signedIn || !Beetle.phone.watchesBluetooth || !Beetle.phone.bluetooth()) return
+        // Each account whose silicons may know of it, for itself.
+        val told = Beetle.accounts.all.value.filter { s -> s.open && s.inside { s.phone.watchesBluetooth && s.phone.bluetooth() } }
+        if (told.isEmpty()) return
         val device = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)) ?: return
         val name = runCatching { (if (Build.VERSION.SDK_INT >= 30) device.alias else null) ?: device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: return
-        later { Beetle.phone.onBluetooth(name, connected) }
+        val done = goAsync()
+        val jobs = told.map { s -> s.scope.launch { s.phone.onBluetooth(name, connected) } }
+        Beetle.always.launch { try { withTimeoutOrNull(9_000) { jobs.joinAll() } } finally { done.finish() } }
     }
 }
 
@@ -93,8 +100,8 @@ class BluetoothReceiver : BroadcastReceiver() {
  */
 class WifiReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION || !Beetle.repo.signedIn) return
-        later { Beetle.phone.wifiWoke() }
+        if (intent.action != ACTION) return
+        later(Seat.of(intent)?.takeIf { it.open } ?: return) { Beetle.phone.wifiWoke() }
     }
 
     companion object { const val ACTION = "com.teamofsilicons.beetle.phone.WIFI" }
@@ -106,10 +113,11 @@ class WifiReceiver : BroadcastReceiver() {
  */
 class AccessReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val seat = Seat.of(intent) ?: return
         val id = intent.getStringExtra(ID) ?: return
-        Beetle.notifier.cancelAccess(id)
+        seat.notifier.cancelAccess(id)
         val answer = intent.getStringExtra(ANSWER) ?: "later"
-        later { Beetle.phone.answerRequest(id, answer) }
+        later(seat) { Beetle.phone.answerRequest(id, answer) }
     }
 
     companion object {
@@ -124,7 +132,7 @@ class AccessReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> Beetle.phone.restore()
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> Beetle.accounts.each { it.phone.restore() }
         }
     }
 }

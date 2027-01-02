@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.Told
@@ -14,37 +15,35 @@ import kotlinx.serialization.json.jsonObject
  */
 object People {
     private const val FRESH = 60_000L
-    private var whose: String? = null
-    private var at = 0L
-    private var reading: CompletableDeferred<List<Who>>? = null
+    private class Known { var at = 0L; var reading: CompletableDeferred<List<Who>>? = null; @Volatile var everyone: List<Who> = emptyList() }
+    private val known by own { Known() }
     /** Everyone, as last read: a mention is found among them without waiting. */
-    @Volatile var everyone: List<Who> = emptyList()
-        private set
+    val everyone: List<Who> get() = known.everyone
 
     /** Everyone the carbon may mention, read once a minute at most. What was last read when Beetle can't be asked. */
     suspend fun read(): List<Who> {
-        val me = Beetle.repo.me.value?.account?.id
-        if (whose != me) { whose = me; everyone = emptyList(); at = 0; reading = null }
-        reading?.let { return it.await() }
-        if (System.currentTimeMillis() - at < FRESH) return everyone
-        val wait = CompletableDeferred<List<Who>>().also { reading = it }
+        val k = known
+        k.reading?.let { return it.await() }
+        if (System.currentTimeMillis() - k.at < FRESH) return k.everyone
+        val wait = CompletableDeferred<List<Who>>().also { k.reading = it }
         try {
             val got = Beetle.api.get("/api/people/mentions?q=").decode<PeopleFound>().items
-            if (whose == me) { everyone = got; at = System.currentTimeMillis() }
+            k.everyone = got
+            k.at = System.currentTimeMillis()
         } catch (e: ApiError) {
             // From before Beetle could say: who the search by name finds is all there is.
-            if (e.status == 404) at = System.currentTimeMillis()
+            if (e.status == 404) k.at = System.currentTimeMillis()
         } finally {
-            if (reading === wait) reading = null
-            wait.complete(everyone)
+            if (k.reading === wait) k.reading = null
+            wait.complete(k.everyone)
         }
-        return everyone
+        return k.everyone
     }
 
-    fun changed() { at = 0 }
+    fun changed() { known.at = 0 }
 
     /** The sign-in is gone: who its carbon knows goes with it. */
-    fun clear() { whose = null; everyone = emptyList(); at = 0; reading = null }
+    fun clear() = known.run { everyone = emptyList(); at = 0; reading = null }
 
     /** "Add Ana to your contacts?", with one press that does it. */
     fun offer(who: Who?) {

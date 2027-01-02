@@ -50,26 +50,26 @@ object Stuck {
 
     private val time = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
-    /** "Can’t answer: Claude is signed out." and the like. [clock]: a time of day as the phone writes it. */
+    /** "Pebble can’t answer right now: Claude wants you to sign in again." and the like. [clock]: a time of day as the phone writes it. */
     fun words(
-        b: Blocked, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now(), locale: Locale = Locale.getDefault(),
+        b: Blocked, name: String, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now(), locale: Locale = Locale.getDefault(),
         clock: (ZonedDateTime) -> String = { it.format(time) },
     ): String {
-        val who = if (b.providers.isEmpty()) "its provider" else listed(b.providers)
+        val who = if (b.providers.isEmpty()) "its AI account" else listed(b.providers)
         val many = b.providers.size > 1
         if (b.reason != "limit") {
-            val ask = if (!b.canFix && !b.custodian.isNullOrBlank()) " Ask ${b.custodian} to sign it in again." else ""
-            return "Can’t answer: $who ${if (many) "are" else "is"} signed out.$ask"
+            if (!b.canFix) return "$name can’t answer right now: its ${if (b.providers.isEmpty()) "AI" else who} ${if (many) "accounts need" else "account needs"} a new sign-in." + if (b.custodian.isNullOrBlank()) "" else " ${b.custodian} can do that."
+            return "$name can’t answer right now: $who ${if (many) "want" else "wants"} you to sign in again. Once you have, write to $name again."
         }
         val at = b.resets?.let { runCatching { Instant.parse(it) }.getOrNull() }?.atZone(zone)
         val back = when {
             at == null -> ""
-            at.toLocalDate() == now.atZone(zone).toLocalDate() -> " Back at ${clock(at)}."
-            else -> " Back on ${at.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))} at ${clock(at)}."
+            at.toLocalDate() == now.atZone(zone).toLocalDate() -> " ${if (many) "They’re" else "It’s"} back at ${clock(at)}."
+            else -> " ${if (many) "They’re" else "It’s"} back on ${at.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))} at ${clock(at)}."
         }
-        return "Can’t answer: $who ${if (many) "have reached their limits" else "has reached its limit"}.$back"
+        return "$name can’t answer right now: ${if (b.canFix) "your" else "its"} ${if (b.providers.isEmpty()) "AI" else who} ${if (many) "accounts have reached their limits" else "account has reached its limit"}.$back"
     }
 
     /** The one small way out, for someone who can take it: it opens the Home. */
-    fun button(b: Blocked): String? = if (!b.canFix) null else if (b.reason == "limit") "Add an account" else "Sign in"
+    fun button(b: Blocked): String? = if (!b.canFix) null else if (b.reason == "limit") "Use another account" else "Sign in"
 }

@@ -6,6 +6,7 @@ import okhttp3.Callback
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.SessionStore
@@ -57,29 +58,13 @@ class ApiError(val status: Int, val code: String, message: String, val hint: Str
     val saying: String get() = listOfNotNull(message, hint).joinToString(" ")
 }
 
-/**
- * Beetle's API, as this phone's sign-in. Every request carries the session as Beetle's own cookie,
- * and only to Beetle: never to another host (a picture's link, say).
- */
-class Api(private val store: SessionStore) {
-    val base: String = BuildConfig.BASE_URL.trimEnd('/')
-    private val origin = base.toHttpUrl()
-    private fun ours(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
-    private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
-
-    private val _signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
-    val signedOut: SharedFlow<Unit> = _signedOut.asSharedFlow()
-
-    private val _build = MutableStateFlow<String?>(null)
-    /** Which build of Beetle answers: another one may bring a newer app too. */
-    val build: StateFlow<String?> = _build.asStateFlow()
-
-    private val kept = ConnectionPool()
+/** What every account's requests share: the connections, and when Beetle was last heard from. */
+private object Line {
+    val kept = ConnectionPool()
     /** Connections that are let go of the moment nothing is on them. */
-    private fun own() = ConnectionPool(0, 1, TimeUnit.MILLISECONDS)
-    private val heard = Heard(kept) { SystemClock.elapsedRealtime() }
-
+    fun own() = ConnectionPool(0, 1, TimeUnit.MILLISECONDS)
+    val heard = Heard(kept) { SystemClock.elapsedRealtime() }
+    val build = MutableStateFlow<String?>(null)
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(kept)
         .addInterceptor(heard)
@@ -87,13 +72,70 @@ class Api(private val store: SessionStore) {
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .addInterceptor(com.teamofsilicons.beetle.data.FileShut.ear)
+        .build()
+}
+
+/** Marks a request that is about the phone, not one account: the other accounts' sign-ins go with it. */
+private object Beside
+
+/** An account's organization doesn't allow an app that Beetle needs. */
+private const val SHUT = "organization_blocks_app"
+
+/** Beetle waits for a step, or the account is stopped (docs/trust.md). */
+private val STOPS = setOf("agree_first", "too_young", "account_paused", "account_closed", "account_leaving")
+
+/** Beetle answered 401. [code] is its word for why. */
+data class SignInOver(val sid: String, val code: String?)
+
+/**
+ * Beetle's API, as the sign-in of one account on this phone. Every request carries the session as Beetle's own
+ * cookie, and only to Beetle: never to another host (a picture's link, say).
+ */
+class Api(private val store: SessionStore) {
+    val base: String = at.trimEnd('/')
+    private val origin = base.toHttpUrl()
+    private fun ours(url: HttpUrl) = url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port
+    private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
+    private val heard get() = Line.heard
+
+    /** What Beetle gave this phone to keep about the step with the birth date (docs/trust.md): sent back as it came, whoever is signed in. */
+    var ageKept: String?
+        get() = Beetle.prefs.ageKept
+        set(v) { Beetle.prefs.ageKept = v }
+
+    private val _signedOut = MutableSharedFlow<SignInOver>(extraBufferCapacity = 4)
+    /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
+    val signedOut: SharedFlow<SignInOver> = _signedOut.asSharedFlow()
+
+    private val _shut = MutableSharedFlow<String?>(extraBufferCapacity = 4)
+    /** Beetle answered that this account's organization doesn't let it in: the app that isn't allowed, where it says. */
+    val shut: SharedFlow<String?> = _shut.asSharedFlow()
+
+    private val _stops = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Beetle answered that this account may not go on before a step is passed, or at all. */
+    val stops: SharedFlow<Unit> = _stops.asSharedFlow()
+
+    /** Which build of Beetle answers: another one may bring a newer app too. */
+    val build: StateFlow<String?> = Line.build.asStateFlow()
+
+    /** What a page of Beetle's needs to be opened as this account: the same sign-in the requests carry. */
+    fun cookie(): String? = store.current?.let { "beetle_sid=${it.sid}" }
+
+    val http: OkHttpClient = Line.http.newBuilder()
         // Recheck the destination on every redirect before attaching the session.
         .addNetworkInterceptor { chain ->
             val req = chain.request()
             val b = req.newBuilder().header("User-Agent", agent)
             val sid = store.current?.sid
-            if (sid != null && ours(req.url)) b.header("Cookie", "beetle_sid=$sid")
-            chain.proceed(b.build()).also { r -> if (ours(req.url)) { heard.heard(); r.header("x-beetle-build")?.let { _build.value = it } } }
+            if (ours(req.url)) {
+                b.header("Beetle-Knows", KNOWS)
+                ageKept?.let { b.header("Beetle-Age", it) }
+                if (sid != null) {
+                    val beside = if (req.tag(Beside::class.java) != null) store.beside else emptyList()
+                    b.header("Cookie", if (beside.isEmpty()) "beetle_sid=$sid" else "beetle_sid=$sid; beetle_also=${beside.joinToString(".")}")
+                }
+            }
+            chain.proceed(b.build()).also { r -> if (ours(req.url)) { heard.heard(); r.header("x-beetle-build")?.let { Line.build.value = it } } }
         }
         .build()
 
@@ -101,26 +143,27 @@ class Api(private val store: SessionStore) {
      * For streams: Beetle sends a keep-alive every 25 s, so 75 s of silence means the line is gone. On a connection
      * apart from the rest: one that a stream holds is never idle, so it could not be let go of with the others.
      */
-    private val streaming: OkHttpClient = http.newBuilder().connectionPool(own()).readTimeout(75, TimeUnit.SECONDS).build()
+    private val streaming: OkHttpClient = http.newBuilder().connectionPool(Line.own()).readTimeout(75, TimeUnit.SECONDS).build()
 
     /**
      * For the few seconds a push gives: a connection of its own each time, so a try never waits on one that died
      * while the phone slept, and no long wait for one that will not come.
      */
-    private val brief: OkHttpClient = http.newBuilder().connectionPool(own()).connectTimeout(4, TimeUnit.SECONDS).build()
+    private val brief: OkHttpClient = http.newBuilder().connectionPool(Line.own()).connectTimeout(4, TimeUnit.SECONDS).build()
 
     /** For the few answers that take minutes (deploying a silicon installs its apps before it answers). */
     private val patient: OkHttpClient = http.newBuilder().readTimeout(15, TimeUnit.MINUTES).build()
 
     fun url(path: String): String = if (path.startsWith("http")) path else base + path
 
-    suspend fun request(method: String, path: String, body: JsonElement? = null, slow: Boolean = false): JsonElement = withContext(Dispatchers.IO) {
+    /** [beside]: it is about the phone, and the other accounts' sign-ins go with it. */
+    suspend fun request(method: String, path: String, body: JsonElement? = null, slow: Boolean = false, beside: Boolean = false): JsonElement = withContext(Dispatchers.IO) {
         val rb = when {
             body != null -> BeetleJson.encodeToString(JsonElement.serializer(), body).toRequestBody(JSON)
             method == "GET" || method == "DELETE" -> null
             else -> "{}".toRequestBody(JSON)
         }
-        val req = Request.Builder().url(url(path)).method(method, rb).header("Accept", "application/json").build()
+        val req = Request.Builder().url(url(path)).method(method, rb).header("Accept", "application/json").apply { if (beside) tag(Beside::class.java, Beside) }.build()
         execute(req, if (slow) patient else http)
     }
 
@@ -176,7 +219,7 @@ class Api(private val store: SessionStore) {
                 override fun onFailure(call: Call, e: IOException) {
                     if (!cont.isActive) return
                     if (unreadable) cont.resumeWithException(ApiError(400, "unreadable", "$name can’t be read any more.", "Attach it again."))
-                    else cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+                    else cont.resumeWithException(ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?"))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val got = runCatching { response.use { read(it) } }
@@ -195,7 +238,7 @@ class Api(private val store: SessionStore) {
         val target = url(path).toHttpUrlOrNull() ?: throw ApiError(400, "invalid_file", "That file can’t be downloaded.")
         val call = patient.newCall(Request.Builder().url(target).build())
         val res = try { call.execute() } catch (e: IOException) {
-            throw ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.")
+            throw ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?")
         }
         res.use { r ->
             if (!r.isSuccessful) {
@@ -244,23 +287,31 @@ class Api(private val store: SessionStore) {
         if (req.method == "GET") cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (cont.isActive) cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+                if (cont.isActive) cont.resumeWithException(ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?"))
             }
             override fun onResponse(call: Call, response: Response) {
                 val got = runCatching { response.use { read(it) } }
                     // The line dropped part of the way through the answer: that is no answer.
-                    .recoverCatching { e -> throw if (e is IOException && e !is ApiError) ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.") else e }
+                    .recoverCatching { e -> throw if (e is IOException && e !is ApiError) ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?") else e }
                 if (cont.isActive) cont.resumeWith(got)
             }
         })
+    }
+
+    /** 401, for the sign-in the request went out with: an answer to an older one says nothing about the one there is now. */
+    private fun over(res: Response, code: String?) {
+        val sid = (res.networkResponse?.request ?: res.request).header("Cookie")?.let { SID.find(it)?.groupValues?.get(1) } ?: return
+        if (sid == store.current?.sid) _signedOut.tryEmit(SignInOver(sid, code))
     }
 
     private fun read(res: Response): JsonElement {
         val text = res.body?.string().orEmpty()
         val json = runCatching { if (text.isBlank()) JsonNull else BeetleJson.parseToJsonElement(text) }.getOrNull()
         if (res.isSuccessful) return json ?: JsonNull
-        if (res.code == 401) _signedOut.tryEmit(Unit)
         val err = (json as? JsonObject)?.get("error")?.let { runCatching { it.jsonObject }.getOrNull() }
+        if (res.code == 401) over(res, err?.get("code")?.jsonPrimitive?.contentOrNull)
+        if (res.code == 403 && err?.get("code")?.jsonPrimitive?.contentOrNull == SHUT) _shut.tryEmit((err?.get("details") as? JsonObject)?.get("app")?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() })
+        if (res.code == 403 && err?.get("code")?.jsonPrimitive?.contentOrNull in STOPS) _stops.tryEmit(Unit)
         throw ApiError(
             res.code,
             err?.get("code")?.jsonPrimitive?.contentOrNull ?: "http_${res.code}",
@@ -275,19 +326,21 @@ class Api(private val store: SessionStore) {
      * again by itself after a drop, waiting a little longer each time, and says so with a synthetic
      * `{"type":"_open"}` each time it is (re)connected: whoever reads it reads the state again then.
      */
-    fun stream(path: String): Flow<JsonObject> = streamFrom { path }
+    fun stream(path: String, beside: Boolean = false): Flow<JsonObject> = streamFrom(beside) { path }
 
     /** The same, asking for [path] afresh each time it opens: from where it had come to, say. */
-    fun streamFrom(path: () -> String): Flow<JsonObject> = channelFlow {
+    fun streamFrom(beside: Boolean = false, path: () -> String): Flow<JsonObject> = channelFlow {
         var current: Call? = null
         val job = launch(Dispatchers.IO) {
             var attempt = 0
             while (isActive) {
-                val call = streaming.newCall(Request.Builder().url(url(path())).header("Accept", "text/event-stream").build())
+                val call = streaming.newCall(Request.Builder().url(url(path())).header("Accept", "text/event-stream").apply { if (beside) tag(Beside::class.java, Beside) }.build())
                 current = call
                 try {
                     call.execute().use { res ->
-                        if (res.code == 401) { _signedOut.tryEmit(Unit); return@launch }
+                        if (res.code == 401) { over(res, null); return@launch }
+                        // (It is opened again once the organization lets Beetle in: data/Accounts.kt, opened.)
+                        if (res.code == 403 && (runCatching { read(res) }.exceptionOrNull() as? ApiError)?.code.let { it == SHUT || it in STOPS }) return@launch
                         if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
                         heard.open(call)
                         attempt = 0
@@ -323,6 +376,11 @@ class Api(private val store: SessionStore) {
     }
 
     companion object {
+        /** Where Beetle is: always what the app was built for. Only a test sets another. */
+        internal var at: String = BuildConfig.BASE_URL
+        /** What this app understands beyond what the first ones did (docs/organizations.md). */
+        const val KNOWS = "orgs, trust"
+        private val SID = Regex("beetle_sid=([^;]+)")
         private val JSON = "application/json; charset=utf-8".toMediaType()
         val OPEN = JsonObject(mapOf("type" to kotlinx.serialization.json.JsonPrimitive("_open")))
         fun enc(v: String): String = Uri.encode(v)

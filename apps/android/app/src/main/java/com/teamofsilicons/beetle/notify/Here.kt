@@ -12,8 +12,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.json
-import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -104,22 +105,25 @@ internal class Teller(private val scope: CoroutineScope, private val every: Long
 
 /**
  * Where the carbon is, as far as this phone can tell, said to Beetle; and what Beetle makes of it: which of
- * their devices sounds (server/attention.js). This app does as the feed says ([how]).
+ * their devices sounds (server/attention.js). This app does as the feed says ([how]). Said once, as the account on
+ * screen, it counts for all of them.
  */
-class Here(private val app: Application, private val api: Api, private val scope: CoroutineScope) {
+class Here(private val app: Application, private val scope: CoroutineScope) {
     private val presence = Presence { SystemClock.elapsedRealtime() }
     private val teller = Teller(scope, Presence.EVERY, ::post) { if (tab != null) tell(presence.opened()) }
     private var beating: Job? = null
     /** The feed that is open, by its name: null while none is. */
     @Volatile private var tab: String? = null
 
-    /** How this phone notifies them now, in the feed's word: `aloud`, or not. Null while no feed is open. */
-    @Volatile var how: String? = null
-        private set
+    /** What the feed said of one account since it opened. */
+    private class Word { @Volatile var how: String? = null }
+    private val word by own { Word() }
+
+    /** How this phone notifies them now, in the feed's word: `aloud`, or not. Null while no feed is open. For each account, as one can be muted. */
+    val how: String? get() = if (tab == null) null else word.how ?: "aloud"
 
     /** Whether the feed has said [how] since it opened: a Beetle that does marks what is `seen`. */
-    @Volatile var told = false
-        private set
+    val told: Boolean get() = tab != null && word.how != null
 
     @Volatile var looking = false
         private set
@@ -139,7 +143,7 @@ class Here(private val app: Application, private val api: Api, private val scope
             override fun onReceive(context: Context, intent: Intent) {
                 tell(presence.awake(intent.action != Intent.ACTION_SCREEN_OFF && awake()))
                 // They look at the phone: a message that still lacks its words gets them now, not when Android next thinks of it.
-                if (intent.action != Intent.ACTION_SCREEN_OFF) scope.launch(Dispatchers.Default) { Arrivals.again() }
+                if (intent.action != Intent.ACTION_SCREEN_OFF) scope.launch(Dispatchers.Default) { Beetle.accounts.each { Arrivals.again() } }
             }
         }, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -147,14 +151,14 @@ class Here(private val app: Application, private val api: Api, private val scope
     fun touch() { presence.touch()?.let(::tell) }
 
     /** The feed [tab] is open (again): until it says otherwise, this phone sounds. */
-    fun opened(tab: String) { this.tab = tab; how = "aloud"; told = false }
+    fun opened(tab: String) { this.tab = tab; Beetle.accounts.each { word.how = null } }
 
     /** The feed said hello: now it takes word of this app. */
     fun hello() { presence.speaks(Notifier.allowed(app)); tell(presence.opened()) }
 
-    fun attention(how: String?) { this.how = how ?: "aloud"; told = true }
+    fun attention(how: String?) { word.how = how ?: "aloud" }
 
-    fun closed() { tab = null; how = null; told = false }
+    fun closed() { tab = null }
 
     /** Once Beetle has answered what this phone said last, or could not be reached. */
     suspend fun settled() = teller.settled()
@@ -163,7 +167,7 @@ class Here(private val app: Application, private val api: Api, private val scope
     private suspend fun post(s: Said): Boolean {
         val t = tab ?: return true
         return try {
-            api.post("/api/feed/$t/here", json("here" to s.here, "idle" to s.idle, "speaks" to s.speaks, "front" to s.front, "items" to true))
+            Beetle.accounts.now.value.api.post("/api/feed/$t/here", json("here" to s.here, "idle" to s.idle, "speaks" to s.speaks, "front" to s.front, "items" to true, "notices" to if (Notifier.allowed(app)) "on" else "off"))
             true
         } catch (e: CancellationException) {
             throw e

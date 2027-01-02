@@ -90,7 +90,7 @@ fun deviceIcon(d: Device): String = when {
 
 @Composable
 private fun DevicesPage(nav: Nav, title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         com.teamofsilicons.beetle.settings.SettingsBar(title, nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 640.dp)) { content(); Spacer(Modifier.height(32.dp)) }
@@ -152,9 +152,9 @@ private fun WorkList(all: List<Work>, nav: Nav, where: Boolean, computer: Device
         }
     }
     if (sure && computer != null) AskSheet(
-        Ph.StopCircle, "Stop everything on ${computer.name}?", "Every terminal and command silicons have there ends, with what it started.", "Stop all",
+        Ph.StopCircle, "Stop everything on ${computer.name}?", "Everything silicons are doing there ends right away. What isn’t finished may be lost.", "Stop all",
         onYes = { sure = false; Beetle.scope.launch { Beetle.computers.stopAll(computer.id)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } },
-        onNo = { sure = false },
+        onNo = { sure = false }, no = "Let them work",
     )
 }
 
@@ -415,7 +415,7 @@ fun DeviceLogScreen(id: String?, nav: Nav) {
     // Read again as something changes there: what is shown stays meanwhile.
     LaunchedEffect(work) { try { entries = Beetle.computers.log(); problem = null } catch (e: ApiError) { if (entries == null) problem = e.saying } }
     val lines = remember(entries, id) { eachOnce(entries.orEmpty(), id) }
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(state.devices.firstOrNull { it.id == id }?.name?.let { "History of $it" } ?: "History", onBack = { nav.back() })
         when {
             problem != null -> Empty(Ph.WifiSlash, problem.orEmpty())

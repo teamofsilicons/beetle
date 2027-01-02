@@ -34,10 +34,11 @@ class ChatCalls(private val key: String, private val base: String, private val s
     private var turn = 0
     /** What the feed said while Beetle was asked: newer than its answer. */
     private val heard = ArrayList<CallCard>()
-    private val owner = Beetle.store.current
+    private val seat = Beetle.seat
+    private val owner = seat.store.current?.viewScope
 
     // (One that went on when it was last heard of is over by now, or Beetle says so itself.)
-    init { Beetle.kept.read("calls:$key", CallCards.serializer())?.let { k -> list = k.calls.filter { it.over } } }
+    init { seat.kept.read("calls:$key", CallCards.serializer())?.let { k -> list = k.calls.filter { it.over } } }
 
     /** The ones to show among the messages held. */
     val shown: List<CallCard> get() = if (list.isEmpty()) list else reaches()?.let { from -> list.filter { it.at >= from } }.orEmpty()
@@ -58,14 +59,14 @@ class ChatCalls(private val key: String, private val base: String, private val s
     private fun show(now: List<CallCard>) {
         if (now == list) return
         list = now
-        if (owner == Beetle.store.current) Beetle.kept.write("calls:$key", CallCards.serializer(), CallCards(now.filter { it.over }.takeLast(KEEP)))
+        if (owner == seat.store.current?.viewScope) seat.kept.write("calls:$key", CallCards.serializer(), CallCards(now.filter { it.over }.takeLast(KEEP)))
     }
 
     private fun ask() { if (asking?.isActive != true) asking = scope.launch { read() } }
 
     private suspend fun read() {
         // What this Beetle can do may still be on its way when a chat is the first thing opened.
-        Beetle.repo.features.first { it.callLog }
+        seat.repo.features.first { it.callLog }
         var wait = 0L
         while (true) {
             val from = reaches() ?: return
@@ -74,7 +75,7 @@ class ChatCalls(private val key: String, private val base: String, private val s
             val asked = turn
             heard.clear()
             try {
-                val got = Beetle.api.get("$base/calls?since=${Api.enc(from)}" + until?.let { "&until=${Api.enc(it)}" }.orEmpty()).decode<CallCards>().calls
+                val got = seat.api.get("$base/calls?since=${Api.enc(from)}" + until?.let { "&until=${Api.enc(it)}" }.orEmpty()).decode<CallCards>().calls
                 show(CallLog.with(CallLog.with(heard, got), from, until, list))
                 if (asked == turn) have = from
                 wait = 0

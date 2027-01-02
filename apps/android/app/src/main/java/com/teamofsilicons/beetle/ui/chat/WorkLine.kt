@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Live
 import com.teamofsilicons.beetle.data.Who
@@ -54,7 +55,7 @@ import kotlinx.coroutines.launch
  * Kept while the app runs.
  */
 private object WorkOpen {
-    private val ids = mutableStateMapOf<String, Boolean>()
+    private val ids by own { mutableStateMapOf<String, Boolean>() }
     private fun name(e: Entry, inside: Boolean) = if (inside) "in:${e.id}" else e.id
 
     fun has(turns: List<Entry>, inside: Boolean): Boolean = turns.any { ids.containsKey(name(it, inside)) }
@@ -72,7 +73,7 @@ private object WorkOpen {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun WorkLine(turns: List<Entry>, inside: Boolean = false) {
+fun WorkLine(turns: List<Entry>, inside: Boolean = false, again: (() -> Unit)? = null) {
     val one = turns.singleOrNull()
     val err = one?.errorText
     val opens = turns.any { it.steps.isNotEmpty() }
@@ -94,6 +95,15 @@ fun WorkLine(turns: List<Entry>, inside: Boolean = false) {
             }
             Text(err ?: WorkRuns.words(turns), style = Type.tiny.copy(fontSize = 12.sp, color = Ui.textMuted), maxLines = if (err != null) 4 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (opens) PhIcon(if (open) Ph.CaretUp else Ph.CaretDown, size = 12.dp, tint = Ui.faint, modifier = Modifier.padding(start = 4.dp))
+        }
+        if (err != null && !inside) {
+            var told by remember(one.id) { mutableStateOf(false) }
+            val detail = one.detail?.takeIf { one.cause == "start" && it.isNotBlank() }
+            Row(Modifier.padding(start = 20.dp)) {
+                if (again != null) com.teamofsilicons.beetle.ui.Button("Ask again", again, look = com.teamofsilicons.beetle.ui.Look.Ghost)
+                if (detail != null) com.teamofsilicons.beetle.ui.Button("What happened", { told = !told }, look = com.teamofsilicons.beetle.ui.Look.Ghost)
+            }
+            if (told && detail != null) androidx.compose.foundation.text.selection.SelectionContainer { Text(detail, style = Type.small, modifier = Modifier.padding(start = 26.dp, bottom = 4.dp)) }
         }
         if (open) {
             if (one != null) Steps(one, inside)

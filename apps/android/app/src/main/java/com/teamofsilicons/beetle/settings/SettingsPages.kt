@@ -46,6 +46,19 @@ import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.asWho
 import com.teamofsilicons.beetle.feel.Feel
 import com.teamofsilicons.beetle.open.Apps
+import com.teamofsilicons.beetle.org.ActivityPart
+import com.teamofsilicons.beetle.org.GuestsPart
+import com.teamofsilicons.beetle.org.InvitesPart
+import com.teamofsilicons.beetle.org.LeavePart
+import com.teamofsilicons.beetle.org.MembersPart
+import com.teamofsilicons.beetle.org.OrgRightsPart
+import com.teamofsilicons.beetle.org.OrgSiliconsPart
+import com.teamofsilicons.beetle.org.OverviewPart
+import com.teamofsilicons.beetle.org.OwnersPart
+import com.teamofsilicons.beetle.org.ProfilePart
+import com.teamofsilicons.beetle.org.SecurityPart
+import com.teamofsilicons.beetle.org.SeenOfMe
+import com.teamofsilicons.beetle.org.TeamsPart
 import com.teamofsilicons.beetle.ui.AskSheet
 import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Badge
@@ -61,14 +74,14 @@ import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.SignInFlow
-import com.teamofsilicons.beetle.ui.SignOutSheet
+import com.teamofsilicons.beetle.accounts.SignOutSheet
 import com.teamofsilicons.beetle.ui.Toggle
 import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.UpdatesPart
 import com.teamofsilicons.beetle.ui.chat.Links
-import com.teamofsilicons.beetle.ui.rememberSigningOut
+import com.teamofsilicons.beetle.accounts.rememberSigningOut
 import kotlinx.coroutines.launch
 
 // The sections of Settings that are lists of switches and ways on. The Home, the devices and what silicons may do on
@@ -85,6 +98,22 @@ internal fun SectionBody(part: SettingsPart, nav: Nav) {
         SettingsPart.Widgets -> EverywhereSection(Everywhere.Widgets)
         SettingsPart.Account -> AccountPart()
         SettingsPart.Updates -> UpdatesPart()
+        SettingsPart.Org -> OverviewPart(nav)
+        SettingsPart.OrgProfile -> ProfilePart()
+        SettingsPart.OrgMembers -> MembersPart(nav)
+        SettingsPart.OrgTeams -> TeamsPart(nav)
+        SettingsPart.OrgInvites -> InvitesPart(nav)
+        SettingsPart.OrgSilicons -> OrgSiliconsPart(nav)
+        SettingsPart.OrgHome -> OrgRightsPart(nav)
+        SettingsPart.OrgGuests -> GuestsPart()
+        SettingsPart.OrgActivity -> ActivityPart(nav)
+        SettingsPart.OrgSecurity -> SecurityPart(nav)
+        SettingsPart.OrgOwners -> OwnersPart(nav)
+        SettingsPart.OrgLeave -> LeavePart(nav)
+        SettingsPart.Privacy -> { val me by Beetle.repo.me.collectAsState(); com.teamofsilicons.beetle.count.CountRows(); if (me?.org != null) SeenOfMe() }
+        SettingsPart.Data -> com.teamofsilicons.beetle.trust.DataRows()
+        SettingsPart.Blocked -> com.teamofsilicons.beetle.trust.BlockedPart()
+        SettingsPart.Rules -> com.teamofsilicons.beetle.trust.RulesPart()
         else -> HelpPart()
     }
 }
@@ -100,6 +129,7 @@ private fun Switched(name: String, on: Boolean, enabled: Boolean = true, onChang
 private fun GeneralPart() {
     val rail by Beetle.repo.rail.collectAsState()
     EverywhereSection(Everywhere.Ask)
+    com.teamofsilicons.beetle.today.CelebrationRows()
     SectionLabel("Hidden chats")
     Card {
         if (rail.hidden.isEmpty()) ListRow("None", detail = "Press and hold a chat in the list to hide it", icon = Ph.EyeSlash, divider = false)
@@ -130,7 +160,7 @@ private fun NotificationsPart() {
 
     SectionLabel("Messages and calls")
     Card {
-        ListRow("Notifications", detail = if (on) "On for messages and calls" else "Off", icon = Ph.Bell, divider = on, trailing = {
+        ListRow("Notifications", detail = "So you don’t miss a message or a call while you’re elsewhere", icon = Ph.Bell, divider = on, trailing = {
             Switched("Notifications", on) { want ->
                 // The first time Android asks; after that the answer is changed in its own settings.
                 if (want && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !Beetle.prefs.notifyAsked) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -148,6 +178,7 @@ private fun NotificationsPart() {
             })
         }
     }
+    com.teamofsilicons.beetle.accounts.AccountsLoud()
     EverywhereSection(Everywhere.Notify)
     val muted = rail.items.filter { it.muted || it.key in was }
     SectionLabel("Muted chats")
@@ -274,7 +305,7 @@ fun SignInAgain(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val apps by Apps.all.collectAsState()
     val missing = apps.apps.filter { it.value.state == Apps.NOT_ASKED }.map { (id, a) -> a.name.ifBlank { id.replaceFirstChar { c -> c.uppercase() } } }
-    if (missing.isNotEmpty()) Card(modifier) { ListRow("Sign in again", detail = "Adds ${list(missing)}. Your drafts stay.", icon = Ph.Key, divider = false) { SignInFlow.start(context) } }
+    if (missing.isNotEmpty()) Card(modifier) { ListRow("Sign in again", detail = "Adds ${list(missing)}. Your drafts stay.", icon = Ph.Key, divider = false) { SignInFlow.again(context) } }
 }
 
 private fun list(names: List<String>) = if (names.size < 2) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()

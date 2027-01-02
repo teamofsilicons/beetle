@@ -97,7 +97,7 @@ fun doing(x: Work): String = when {
 fun ended(x: Work): String = when {
     x.endedBy == "carbon" && x.state != "refused" -> "You stopped it"
     x.endedBy == "revoked" -> "Ended with its permission"
-    x.state == "refused" -> "You said no"
+    x.state == "refused" -> "You didn’t allow it"
     x.state == "expired" -> "Nobody answered"
     x.state == "failed" -> x.error ?: "Failed"
     else -> "Ended"
@@ -114,13 +114,13 @@ fun didWhat(e: Did): String {
     val end = when (e.by) { "carbon" -> ", which you stopped"; "revoked" -> ", which ended with its permission"; else -> "" }
     if (e.kind == "terminal") return when (e.what) {
         "asked" -> "wants to open a terminal"
-        "refused" -> "wanted to open a terminal. You said no"
+        "refused" -> "asked to open a terminal. You didn’t allow it"
         "expired" -> "wanted to open a terminal"
         else -> "opened a terminal$end"
     }
     val (did, does) = if (e.kind == "run" || e.kind == "script.run") "ran" to "run" else "did" to "do"
     return when (e.what) {
-        "refused" -> "wanted to $does this. You said no"
+        "refused" -> "asked to $does this. You didn’t allow it"
         "expired" -> "wanted to $does this. Nobody answered"
         "asked" -> "wants to $does this"
         else -> "$did this" + end.ifEmpty { if (e.what == "failed") ", and it failed" else "" }
@@ -270,7 +270,7 @@ class CommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
         val allow = intent.action == ALLOW
-        later {
+        later(com.teamofsilicons.beetle.accounts.Seat.of(intent) ?: return) {
             Beetle.computers.answer(id, allow)?.let { problem -> Beetle.notifier.commandFailed(id, problem) }
         }
     }

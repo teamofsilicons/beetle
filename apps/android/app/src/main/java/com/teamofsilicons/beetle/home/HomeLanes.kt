@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
+import com.teamofsilicons.beetle.accounts.ownState
 import com.teamofsilicons.beetle.data.HomeModel
 import com.teamofsilicons.beetle.data.HomeModels
 import com.teamofsilicons.beetle.data.ModelOptions
@@ -67,23 +69,22 @@ data class LaneWords(val title: String, val detail: String, val provider: String
 data class LaneEdit(val models: List<String>? = null, val options: ModelOptions? = null)
 
 object HomeLanes {
-    var lanes by mutableStateOf<List<Lane>>(emptyList())
+    var lanes by ownState<List<Lane>> { emptyList() }
         private set
-    var models by mutableStateOf<List<LaneModel>>(emptyList())
+    var models by ownState<List<LaneModel>> { emptyList() }
         private set
     /** How many lists Omni suggests differently now; null when none. */
-    var newer by mutableStateOf<Int?>(null)
+    var newer by ownState<Int?> { null }
         private set
-    var orders by mutableStateOf<Map<String, List<Stop>>>(emptyMap())
+    var orders by ownState<Map<String, List<Stop>>> { emptyMap() }
         private set
-    var problem by mutableStateOf<String?>(null)
+    var problem by ownState<String?> { null }
         private set
-    var reset by mutableStateOf<LaneReset?>(null)
+    var reset by ownState<LaneReset?> { null }
 
-    private var line: Job? = null
-    private val edits = HashMap<String, Int>()
-    private val revisions = HashMap<String, JsonElement>()
-    private var whose: String? = null
+    private var line by ownState<Job?> { null }
+    private val edits by own { HashMap<String, Int>() }
+    private val revisions by own { HashMap<String, JsonElement>() }
     private const val URL = "/api/home/routing"
 
     fun lane(id: String): Lane? = lanes.firstOrNull { it.id == id }
@@ -110,8 +111,6 @@ object HomeLanes {
     }
 
     suspend fun read() {
-        val me = Beetle.repo.me.value?.account?.id
-        if (whose != me) { lanes = emptyList(); models = emptyList(); orders = emptyMap(); newer = null; whose = me }
         line?.join()
         try { took(Beetle.api.get(URL).jsonObject); problem = null; readOrders() } catch (e: ApiError) { if (lanes.isEmpty()) problem = e.saying }
     }

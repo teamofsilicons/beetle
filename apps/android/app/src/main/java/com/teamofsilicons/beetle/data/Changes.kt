@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.data
 import android.util.Log
 import android.widget.Toast
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.notify.ReplyReceiver
@@ -15,7 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -154,14 +154,14 @@ object Pending {
  * connection. Only an answer that says no is ever shown as a failure.
  */
 object Changes {
-    private val _all = MutableStateFlow<List<Change>>(emptyList())
-    val all: StateFlow<List<Change>> = _all.asStateFlow()
+    private val _all by own { MutableStateFlow<List<Change>>(emptyList()) }
+    val all: StateFlow<List<Change>> get() = _all
 
     /** Beetle took a change; what the message is now, when it said. */
     data class Done(val change: Change, val entry: Entry? = null, val reactions: List<Reaction>? = null)
-    val done = MutableSharedFlow<Done>(extraBufferCapacity = 64)
+    val done by own { MutableSharedFlow<Done>(extraBufferCapacity = 64) }
 
-    private val jobs = HashMap<String, Job>()
+    private val jobs by own { HashMap<String, Job>() }
 
     fun of(key: String): List<Change> = _all.value.filter { it.key == key }
 

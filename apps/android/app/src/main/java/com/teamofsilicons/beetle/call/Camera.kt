@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.RingAccount
 import com.teamofsilicons.beetle.data.RingCall
 import com.teamofsilicons.beetle.data.Who
@@ -73,7 +74,7 @@ data class Sight(
  * pauses while the call is not on the screen, on hold, or taking a message. The phone's screen goes in its
  * place ([share]), and stays while they are in other apps: that is what it is for.
  */
-class CallCamera(private val app: Application, private val scope: CoroutineScope, private val media: CallMedia, private val lookAgain: () -> Unit) {
+class CallCamera(private val app: Application, private val scope: CoroutineScope, private val media: CallMedia, private val seat: () -> Seat, private val lookAgain: () -> Unit) {
     private val _sight = MutableStateFlow(Sight())
     val sight: StateFlow<Sight> = _sight.asStateFlow()
 
@@ -208,7 +209,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
         val ui = ui
         val c = call
         val joined = ui?.joined == true && !ui.over
-        val me = media.identity?.split(':')?.getOrNull(1) ?: Beetle.repo.me.value?.account?.uuid
+        val me = media.identity?.split(':')?.getOrNull(1) ?: seat().me?.account?.uuid
         val on = if (joined) media.cameras.value else emptyMap()
         val talking = media.speakers.value
         val others = if (c == null || ui?.over == true) emptyList() else othersOn(c, me)
@@ -231,7 +232,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
             if (front) CallService.uses()
         }
         _sight.value = Sight(may, wanted, media.own.value, people, trouble, asks = may && wanted && front && !ok && !asking, silicons = company.filter { it.isSilicon }.map { asContact(it).label }, sees = sees,
-            sharing = sharing, shares = sharing || (seen && ui?.phase == Phase.On && Beetle.repo.features.value.shareScreen))
+            sharing = sharing, shares = sharing || (seen && ui?.phase == Phase.On && seat().repo.features.value.shareScreen))
     }
 
     val filming: Boolean get() = running
@@ -245,7 +246,7 @@ class CallCamera(private val app: Application, private val scope: CoroutineScope
 data class Other(val key: String, val who: Who, val identity: String?)
 
 /** As the carbon's own list of chats names and draws them; Ring's word for somebody who isn't there. */
-fun asContact(who: Who): Who = Beetle.repo.known(who.copy(name = "")).let { if (it.name.isBlank()) who else it }
+fun asContact(who: Who): Who = Beetle.calls.seat.repo.known(who.copy(name = "")).let { if (it.name.isBlank()) who else it }
 
 fun uuidIn(identity: String): String? = identity.split(':').getOrNull(1)?.takeIf { it.isNotBlank() }
 

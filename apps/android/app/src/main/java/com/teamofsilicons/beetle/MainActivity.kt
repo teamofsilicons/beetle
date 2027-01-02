@@ -22,6 +22,32 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import android.os.SystemClock
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.layout.widthIn
+import com.teamofsilicons.beetle.accounts.GoneSheet
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
+import com.teamofsilicons.beetle.accounts.ShutPage
+import com.teamofsilicons.beetle.accounts.SignOutSheet
+import com.teamofsilicons.beetle.accounts.rememberAccounts
+import com.teamofsilicons.beetle.accounts.rememberSigningOut
+import com.teamofsilicons.beetle.conv.Shortcuts
+import com.teamofsilicons.beetle.count.Count
+import androidx.lifecycle.repeatOnLifecycle
+import com.teamofsilicons.beetle.org.ChooseScreen
+import com.teamofsilicons.beetle.org.InNote
+import com.teamofsilicons.beetle.org.InvitedScreen
+import com.teamofsilicons.beetle.org.JoinOrgScreen
+import com.teamofsilicons.beetle.org.MakeOrgScreen
+import com.teamofsilicons.beetle.org.Opens
+import com.teamofsilicons.beetle.org.OrgWelcomeScreen
+import com.teamofsilicons.beetle.org.Then
+import com.teamofsilicons.beetle.org.YourOrgsScreen
+import com.teamofsilicons.beetle.ui.Beside
+import com.teamofsilicons.beetle.ui.LocalBeside
+import com.teamofsilicons.beetle.ui.LocalGround
+import com.teamofsilicons.beetle.ui.paper
 import com.teamofsilicons.beetle.ui.LocalPage
 import com.teamofsilicons.beetle.ui.LocalShared
 import kotlin.coroutines.cancellation.CancellationException
@@ -39,7 +65,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,7 +93,6 @@ import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.Empty
 import com.teamofsilicons.beetle.home.HomeLaneScreen
 import com.teamofsilicons.beetle.home.HomeModelsScreen
-import com.teamofsilicons.beetle.home.HomeScreen
 import com.teamofsilicons.beetle.home.HomeTryScreen
 import com.teamofsilicons.beetle.settings.SectionScreen
 import com.teamofsilicons.beetle.settings.SettingsPart
@@ -92,12 +116,131 @@ import com.teamofsilicons.beetle.update.releaseOf
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.chat.ChatScreen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 
 
-/** What the app's one window keeps across turning the phone: where the carbon is, and signing in. */
-class RootModel : ViewModel() {
+/** Where the carbon is in one of their accounts: the pages that are open, and whether it was read since the app started. Another account on screen leaves it as it is. */
+class Pages(val seat: Seat) {
     // "Send to…" left in any way (back, a notification's chat opened over it) with no chat picked: what waited there is turned down.
     val nav = Nav().apply { onGone = { if (it == Screen.ShareTo) Sharing.left() } }
+    /** What its place among the kept pages is called. */
+    val name = "${seat.slot}/${System.identityHashCode(seat)}"
+    var loading by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf<String?>(null)
+        private set
+    /** A chat to open once signed in (from a notification). */
+    var openChat: String? = null
+    /** A screen to open once signed in (from a widget). */
+    var openScreen: Screen? = null
+    /** Android's steps for the parts of the phone (permissions and the like), walked from this window. */
+    val setup = PhoneSetup()
+    private val known get() = seat.repo.me.value != null
+
+    /** A yes ([answer]), tapped in the notification of what a silicon asked to use ([shown]): Beetle hears, then Android is asked for what is missing. */
+    fun allow(request: String, answer: String, shown: List<String>? = null) = answering(request) { problem -> seat.phone.answerRequest(request, answer, shown, problem) }
+
+    /** The same for one thing a silicon wants now. */
+    fun permit(id: String, answer: PermitAnswer) = answering(id) { problem -> seat.phone.answerPermit(id, answer, problem) }
+
+    private fun answering(id: String, send: suspend (problem: (String) -> Unit) -> List<String>?) {
+        allowing = id
+        seat.scope.launch {
+            val caps = send { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
+            allowing = null
+            if (!caps.isNullOrEmpty()) setup.run(caps)
+        }
+    }
+
+    /** What is being allowed from its notification: it is not asked again in the window meanwhile. */
+    var allowing by mutableStateOf<String?>(null)
+        private set
+
+    /** Beetle answered once since the app started: what shows is no longer only what the phone kept. */
+    private var fresh = false
+    /** The sign-in it was read with: a new one reads it again. */
+    private var with: String? = null
+
+    fun load() {
+        val sid = seat.store.current?.sid
+        if (loading || (fresh && sid == with)) return
+        loading = true
+        failed = null
+        // The phone kept who this is and their chats (data/Kept.kt): the app is open on them already, and what waited for that goes now.
+        if (known) arrive()
+        seat.scope.launch {
+            val ok = seat.repo.load()
+            loading = false
+            if (!ok && !known) failed = seat.repo.rail.value.error ?: "Beetle didn’t answer."
+            if (ok) {
+                fresh = true
+                with = sid
+                if (Beetle.accounts.now.value === seat) seat.repo.startFeed()
+                seat.phone.checkIn(force = true)
+                com.teamofsilicons.beetle.data.Outbox.resume()
+                arrive()
+            }
+        }
+    }
+
+    /** Signed in and the list is there: what waited for that (a chat from a notification, something shared, a widget's screen) opens. */
+    private fun arrive() {
+        openChat?.let { nav.openChat(it); openChat = null }
+        openScreen?.let { openScreen = null; open(it) }
+    }
+
+    fun chat(key: String) { if (known) nav.openChat(key) else openChat = key }
+
+    /** They just joined the organization this account is in: it says hello (org/JoinOrg.kt). */
+    var joined by mutableStateOf(false)
+        private set
+
+    /** Signed in from a page that said what comes next. */
+    fun then(what: String?) {
+        if (what == Then.IN) joined = true
+        Then.screen(what)?.let(::open)
+    }
+
+    /** A page asked for from outside; a section of Settings opens in Settings. */
+    fun open(s: Screen) {
+        if (!known) { openScreen = s; return }
+        val part = SettingsPart.of(s)
+        if (part != null) nav.settings(part) else if (nav.top != s) nav.go(s)
+    }
+
+    fun openShare(shared: Shared) {
+        seat.scope.launch {
+            seat.repo.me.first { it?.account != null }
+            val key = shared.key
+            val direct = key != null && seat.repo.rail.first { it.loaded }.items.any { it.key == key && !it.unfinished && !it.request }
+            if (shared !in Sharing.waiting) return@launch
+            if (direct) nav.openChat(key)
+            else {
+                Sharing.unaim(shared)
+                nav.go(Screen.ShareTo)
+            }
+        }
+    }
+}
+
+/** What the app's one window keeps across turning the phone: where the carbon is in each account, signing in, and a newer Beetle. */
+class RootModel : ViewModel() {
+    private val pages = HashMap<Seat, Pages>()
+    /** The pages of [seat]. */
+    fun of(seat: Seat): Pages {
+        pages.keys.retainAll { it === seat || it in Beetle.accounts.all.value }
+        return pages.getOrPut(seat) { seat.inside { Pages(seat) } }
+    }
+    val now: Pages get() = of(Beetle.accounts.now.value)
+
+    init {
+        // An account that leaves the screen keeps its pages, but no open chat: coming back to it shows its list, and reads nothing.
+        viewModelScope.launch {
+            var was = Beetle.accounts.now.value
+            Beetle.accounts.now.collect { seat -> if (seat !== was) { pages[was]?.nav?.toList(); was = seat } }
+        }
+    }
+
     /** The newer Beetle worth a banner. Put away, the next version shows again. */
     var update by mutableStateOf<Release?>(null)
         private set
@@ -113,7 +256,7 @@ class RootModel : ViewModel() {
         // A Beetle that was itself updated may bring a newer app: looked at once, not an hour later.
         viewModelScope.launch {
             var was: String? = null
-            Beetle.api.build.collect { now -> if (was != null && now != null && now != was) { checkedAt = -1; checkUpdate() }; if (now != null) was = now }
+            Beetle.accounts.now.collectLatest { seat -> seat.api.build.collect { now -> if (was != null && now != null && now != was) { checkedAt = -1; checkUpdate() }; if (now != null) was = now } }
         }
     }
 
@@ -122,7 +265,7 @@ class RootModel : ViewModel() {
         if (!now && checkedAt >= 0 && at - checkedAt < 3_600_000) return
         checkedAt = at
         viewModelScope.launch {
-            val release = runCatching { Beetle.api.get("/android/version.json") }.getOrNull() as? JsonObject
+            val release = runCatching { Beetle.accounts.now.value.api.get("/android/version.json") }.getOrNull() as? JsonObject
             if (release == null) { checkedAt = -1; return@launch }
             val newer = releaseOf(release, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
             if (newer == null) Updater.tidy(Beetle.app)
@@ -135,98 +278,23 @@ class RootModel : ViewModel() {
     fun putUpdateAway() { update?.let { Beetle.prefs.updateAway = it.code }; update = null }
 
     var signingIn by mutableStateOf(false)
-    var problem by mutableStateOf<String?>(null)
-    var loading by mutableStateOf(false)
-    var failed by mutableStateOf<String?>(null)
-    /** A chat to open once signed in (from a notification). */
-    var openChat: String? = null
-    /** A screen to open once signed in (from a widget). */
-    var openScreen: Screen? = null
-    var setupLater by mutableLongStateOf(Beetle.prefs.homeSetupLater)
-    /** Android's steps for the parts of the phone (permissions and the like), walked from this window. */
-    val setup = PhoneSetup()
-
-    /** A yes ([answer]), tapped in the notification of what a silicon asked to use ([shown]): Beetle hears, then Android is asked for what is missing. */
-    fun allow(request: String, answer: String, shown: List<String>? = null) = answering(request) { problem -> Beetle.phone.answerRequest(request, answer, shown, problem) }
-
-    /** The same for one thing a silicon wants now. */
-    fun permit(id: String, answer: PermitAnswer) = answering(id) { problem -> Beetle.phone.answerPermit(id, answer, problem) }
-
-    private fun answering(id: String, send: suspend (problem: (String) -> Unit) -> List<String>?) {
-        allowing = id
-        viewModelScope.launch {
-            val caps = send { said -> Toast.makeText(Beetle.app, said, Toast.LENGTH_LONG).show() }
-            allowing = null
-            if (!caps.isNullOrEmpty()) setup.run(caps)
-        }
-    }
-
-    /** What is being allowed from its notification: it is not asked again in the window meanwhile. */
-    var allowing by mutableStateOf<String?>(null)
         private set
-
-    /** Beetle answered once since the app started: what shows is no longer only what the phone kept. */
-    private var fresh = false
-
-    fun load() {
-        if (loading || fresh) return
-        loading = true
-        failed = null
-        // The phone kept who this is and their chats (data/Kept.kt): the app is open on them already, and what waited for that goes now.
-        if (Beetle.repo.me.value != null) arrive()
-        viewModelScope.launch {
-            val ok = Beetle.repo.load()
-            loading = false
-            if (!ok && Beetle.repo.me.value == null) failed = Beetle.repo.rail.value.error ?: "Beetle didn’t answer."
-            if (ok) {
-                fresh = true
-                Beetle.repo.startFeed()
-                Beetle.phone.checkIn(force = true)
-                arrive()
-            }
-        }
-    }
-
-    /** Signed in and the list is there: what waited for that (a chat from a notification, something shared, a widget's screen) opens. */
-    fun arrive() {
-        openChat?.let { nav.openChat(it); openChat = null }
-        openScreen?.let { open(it); openScreen = null }
-    }
-
-    /** A page asked for from outside; a section of Settings opens in Settings. */
-    fun open(s: Screen) {
-        val part = SettingsPart.of(s)
-        if (part != null) nav.settings(part) else if (nav.top != s) nav.go(s)
-    }
-
-    fun openShare(shared: Shared) {
-        if (!Beetle.repo.signedIn) Sharing.unaim(shared)
-        viewModelScope.launch {
-            Beetle.repo.me.first { it?.account != null }
-            val key = shared.key
-            val direct = key != null && Beetle.repo.rail.first { it.loaded }.items.any { it.key == key && !it.unfinished && !it.request }
-            if (shared !in Sharing.waiting) return@launch
-            if (direct) nav.openChat(key)
-            else {
-                Sharing.unaim(shared)
-                nav.go(Screen.ShareTo)
-            }
-        }
-    }
+    private var wrong by mutableStateOf<String?>(null)
+    /** Why signing in didn't work: on the page to sign in, or, with an account on screen, over its pages. */
+    var problem: String?
+        get() = wrong
+        set(v) { wrong = v; if (v != null && Beetle.accounts.now.value.signedIn) com.teamofsilicons.beetle.ui.Told.say(v) }
 
     fun finishSignIn(context: Context, code: String) {
         signingIn = true
         problem = null
         viewModelScope.launch {
-            problem = SignInFlow.finish(context, code)
+            val from = now
+            val came = SignInFlow.finish(context, code)
+            problem = came.problem
+            // What it was signed in from is decided; the account goes on where that led.
+            came.seat?.let { from.nav.begun(); of(it).then(came.then) }
             signingIn = false
-            if (problem == null) {
-                fresh = true
-                Beetle.repo.startFeed()
-                Beetle.phone.checkIn(force = true)
-                com.teamofsilicons.beetle.data.Outbox.resume()
-                arrive()
-            }
         }
     }
 }
@@ -238,8 +306,9 @@ class MainActivity : FrontWindow() {
         // The beetle stays up while the list loads (a moment at most), then hops off.
         val splash = installSplashScreen()
         val shownAt = SystemClock.uptimeMillis()
+        if (savedInstanceState == null) Count.opening()
         splash.setKeepOnScreenCondition {
-            Beetle.store.current != null && Beetle.repo.me.value == null && model.failed == null && SystemClock.uptimeMillis() - shownAt < 1_500
+            Beetle.accounts.now.value.let { it.signedIn && it.repo.me.value == null } && model.now.failed == null && SystemClock.uptimeMillis() - shownAt < 1_500
         }
         splash.setOnExitAnimationListener { p ->
             val icon = runCatching { p.iconView }.getOrNull()
@@ -262,7 +331,7 @@ class MainActivity : FrontWindow() {
     override fun onStart() {
         super.onStart()
         model.checkUpdate()
-        Beetle.phone.inApp = true
+        Beetle.inApp = true
     }
 
     override fun onUserInteraction() {
@@ -273,14 +342,15 @@ class MainActivity : FrontWindow() {
     // Android lets an app read the clipboard only while its window has the carbon's attention.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        Beetle.phone.inFront = hasFocus
-        if (hasFocus && Beetle.repo.signedIn) Beetle.scope.launch { Beetle.phone.here() }
+        Beetle.inFront = hasFocus
+        val seat = Beetle.accounts.now.value
+        if (hasFocus && seat.signedIn) seat.scope.launch { seat.phone.here() }
     }
 
     override fun onStop() {
         super.onStop()
-        Beetle.phone.inFront = false
-        Beetle.phone.inApp = false
+        Beetle.inFront = false
+        Beetle.inApp = false
         // What the list says as Beetle leaves the screen: the look in the background tells only of what is newer.
         SyncWorker.remember()
     }
@@ -298,25 +368,28 @@ class MainActivity : FrontWindow() {
             }
             return
         }
+        // Brought back from the recent apps, Android gives what it was once opened with: that is done, and Beetle opens with the list.
+        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // What it opens is one account's: that one is on screen first. Just opening Beetle leaves the one that is.
+        whose(intent)?.let { Beetle.front.show(it) }
+        val model = model.now
         // A page of Beetle's own by its address: beetle://settings/home, and the ones from before.
         if (data != null && data.scheme == "beetle" && data.isHierarchical) {
-            SettingsPart.at(data.host, data.pathSegments.firstOrNull() ?: data.getQueryParameter("tab"))?.let { if (Beetle.repo.me.value != null) model.open(it) else model.openScreen = it }
+            SettingsPart.at(data.host, data.pathSegments.firstOrNull() ?: data.getQueryParameter("tab"))?.let(model::open)
             return
         }
         // Shared from another app: to the chat picked in the share sheet's top row, else to "Send to…".
         // Its files are copied into Beetle's storage from this moment (conv/Sharing.kt), while this window holds the leave to read them.
         if (intent != null && ShareIntake.isShare(intent.action)) {
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
             val shared = Sharing.receive(this, intent)
             if (shared == null) Toast.makeText(this, "That couldn’t be shared. Try sharing the text or file again.", Toast.LENGTH_LONG).show()
             else model.openShare(shared)
             return
         }
-        intent?.getStringExtra(CHAT)?.let { key ->
-            if (Beetle.repo.me.value != null) model.nav.openChat(key) else model.openChat = key
-        }
-        // From a notification of the phone tools (not when Android brings the window back from recents).
-        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+        intent?.getStringExtra(CHAT)?.let(model::chat)
+        when (val s = Opens.at(intent?.getStringExtra(OPEN))) { null -> {}; is Screen.Chat -> model.chat(s.key); else -> model.open(s) }
+        // From a notification of the phone tools.
+        if (intent != null) {
             intent.getStringExtra(ACCESS)?.let { id ->
                 // Allow goes on from here; a tap on the notification itself shows the request (AccessPrompt).
                 val answer = intent.getStringExtra(ANSWER)
@@ -332,7 +405,15 @@ class MainActivity : FrontWindow() {
         val screen = named?.let { n ->
             if (n.startsWith("requests/")) Screen.SiliconAsk(n.removePrefix("requests/")) else SettingsPart.at(n, null) ?: SettingsPart.named(n)?.screen
         }
-        if (screen != null) { if (Beetle.repo.me.value != null) model.open(screen) else model.openScreen = screen }
+        if (screen != null) model.open(screen)
+    }
+
+    /** The account what was pressed is for: null when it is for none in particular, or its account isn't here any more. */
+    private fun whose(intent: Intent?): Seat? = when {
+        intent == null -> null
+        intent.hasExtra(Seat.ACCOUNT) || OPENS.any(intent::hasExtra) -> Seat.of(intent)
+        ShareIntake.isShare(intent.action) -> Shortcuts.seatOf(intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID))
+        else -> null
     }
 
     companion object {
@@ -343,53 +424,109 @@ class MainActivity : FrontWindow() {
         private const val ANSWER = "answer"
         private const val CAPS = "caps"
         private const val SETUP = "setup"
+        /** One of Beetle's own addresses: the page it is (org/Opens.kt). */
+        private const val OPEN = "open"
+        private val OPENS = listOf(CHAT, SCREEN, ACCESS, PERMIT, SETUP, OPEN)
+
+        /** Opens Beetle at one of its own [address]es, as a notice says it. */
+        fun openIntent(context: Context, address: String?): Intent = Intent(context, MainActivity::class.java)
+            .setAction("com.teamofsilicons.beetle.OPEN.$address")
+            .putExtra(OPEN, address.orEmpty()).forSeat()
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle at what a silicon wants now (the item [id]); with an [answer], as answered already. */
         fun permitIntent(context: Context, id: String, answer: PermitAnswer?): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.PERMIT.$id" + if (answer != null) ".${answer.id}" else "")
-            .putExtra(PERMIT, id).putExtra(ANSWER, answer?.id)
+            .putExtra(PERMIT, id).putExtra(ANSWER, answer?.id).forSeat()
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle at what a silicon asked to use (the request [id]); with an [answer], as answered already: the parts shown, [caps]. */
         fun accessIntent(context: Context, id: String, answer: String?, caps: List<String> = emptyList()): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.ACCESS.$id" + if (answer != null) ".$answer" else "")
-            .putExtra(ACCESS, id).putExtra(ANSWER, answer).putStringArrayListExtra(CAPS, ArrayList(caps))
+            .putExtra(ACCESS, id).putExtra(ANSWER, answer).putStringArrayListExtra(CAPS, ArrayList(caps)).forSeat()
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle and asks Android for what [caps] still need on this phone. */
         fun setupIntent(context: Context, caps: List<String>): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.SETUP." + caps.joinToString("."))
-            .putStringArrayListExtra(SETUP, ArrayList(caps))
+            .putStringArrayListExtra(SETUP, ArrayList(caps)).forSeat()
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle at Settings ("settings"), or at one of its sections by its name ("home", "devices"; "usage" is the Home). */
         fun screenIntent(context: Context, screen: String): Intent = Intent(context, MainActivity::class.java)
             .setAction("com.teamofsilicons.beetle.SCREEN.$screen")
-            .putExtra(SCREEN, screen)
+            .putExtra(SCREEN, screen).forSeat()
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** Opens Beetle at the chat [key] (or just Beetle). */
         fun chatIntent(context: Context, key: String?): Intent = Intent(context, MainActivity::class.java)
             .setAction(if (key != null) "com.teamofsilicons.beetle.CHAT.$key" else Intent.ACTION_MAIN)
-            .putExtra(CHAT, key)
+            .putExtra(CHAT, key).forSeat()
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+/** Counting goes on while this account is in front of them (count/Count.kt). */
+@Composable
+private fun Counted() {
+    val rail by Beetle.repo.rail.collectAsState()
+    LaunchedEffect(rail.loaded) { if (rail.loaded) Count.ready() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        Count.came()
+        onPauseOrDispose { Count.left() }
+    }
+    val day = com.teamofsilicons.beetle.today.Today.now
+    androidx.lifecycle.compose.LifecycleResumeEffect(day) { day.came(); onPauseOrDispose { day.went() } }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var n = 0
+            while (true) { kotlinx.coroutines.delay(1000); Count.now.tick(); if (++n % 60 == 0) Count.now.send() }
+        }
+    }
+}
+
+/** Beside the chats while none is open: what to begin with, when there are none. */
+@Composable
+private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val rail by Beetle.repo.rail.collectAsState()
+    val (waits, day) = com.teamofsilicons.beetle.today.onPage()
+    if (rail.loaded && rail.items.isEmpty()) com.teamofsilicons.beetle.org.FirstThing(nav, rail.dm, Modifier.widthIn(max = 420.dp), day)
+    else if (day != null) com.teamofsilicons.beetle.today.DayPage(day, 320.dp, com.teamofsilicons.beetle.ui.Type.heading)
+    else if (!waits) Empty(Ph.ChatCircle, "Pick a chat")
+}
+
 @Composable
 private fun Root(m: RootModel) {
+    val seat by Beetle.accounts.now.collectAsState()
+    val kept = rememberSaveableStateHolder()
+    val pages = m.of(seat)
+    // Each account has its pages to itself. One that comes back is as it was left: what was open, and how far down.
+    key(pages) { kept.SaveableStateProvider(pages.name) { Account(m, pages) } }
+    // An account that went without their doing says so, over whichever is there instead.
+    GoneSheet()
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Account(root: RootModel, m: Pages) {
     val signIn by Beetle.store.signIn.collectAsState()
     val me by Beetle.repo.me.collectAsState()
-    val home by Beetle.repo.home.collectAsState()
-    val silicons by Beetle.repo.silicons.collectAsState()
     val activity = androidx.activity.compose.LocalActivity.current
 
     if (signIn == null) {
-        SignInScreen(busy = m.signingIn, problem = m.problem, onSignIn = { activity?.let { SignInFlow.start(it) } })
+        SignInScreen(busy = root.signingIn, problem = root.problem, onSignIn = { activity?.let { SignInFlow.start(it) } })
         return
     }
     LaunchedEffect(signIn) { m.load() }
+    val shut by m.seat.shut.collectAsState()
+    shut?.let { app ->
+        val out = rememberSigningOut()
+        ShutPage(m.seat, app, rememberAccounts(), out::ask)
+        SignOutSheet(out)
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
+        return
+    }
     PhoneSetupHost(m.setup)
     if (me == null) {
         Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
@@ -399,14 +536,13 @@ private fun Root(m: RootModel) {
         }
         return
     }
-    // Only when the Home is not set up yet: once, before anything else, then as a banner in the list.
-    val needsHome = remember(me, home, silicons) { Beetle.repo.needsHome() }
-    if (needsHome && m.setupLater == 0L && m.nav.stack.size == 1) {
-        HomeScreen(m.nav, onLater = { Beetle.prefs.homeSetupLater = System.currentTimeMillis(); m.setupLater = Beetle.prefs.homeSetupLater })
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
-        return
-    }
+    // The birth date and the terms, or an account that is stopped: in place of its pages.
+    if (me?.trust?.must == true) { com.teamofsilicons.beetle.trust.TrustPage(m.seat); return }
     val nav = m.nav
+    LaunchedEffect(nav.top) { Count.screen(Count.nameOf(nav.top)) }
+    Counted()
+    // Who is new says first how they use Beetle: until then there is nothing under the pages that ask.
+    val choosing = me?.start == "choose"
     // The pages as one seekable transition: buttons and links move the stack and the pages follow;
     // the back gesture seeks it, so the page underneath shows as the thumb moves (predictive back).
     val pages = remember { SeekableTransitionState(nav.top) }
@@ -431,19 +567,20 @@ private fun Root(m: RootModel) {
     }
     // A tablet or an unfolded phone has room for both: the chats stay on the left, what is open is beside them.
     val across = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val wide = across >= 640
+    val wide = across >= 640 && !choosing
     SharedTransitionLayout {
         CompositionLocalProvider(LocalShared provides this, LocalPhoneSetup provides m.setup) {
-            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(Ui.background)) {
+            val beside = remember { Beside() }
+            androidx.compose.foundation.layout.Row(Modifier.fillMaxSize().background(if (wide) Ui.canvas else Ui.background)) {
             if (wide) {
                 Box(Modifier.width(if (across >= 900) 360.dp else 288.dp)) {
-                    // Settings takes the chats' place while it is open: its sections stay beside the one that shows.
-                    if (nav.stack.getOrNull(1) == Screen.Settings) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
+                    // Settings takes the chats' place while it is open, also over a chat: its sections stay beside the one that shows.
+                    if (nav.sections) SettingsScreen(nav, beside = true) else ChatsScreen(nav, beside = true)
                 }
-                Box(Modifier.fillMaxHeight().width(1.dp).background(Ui.borderSubtle))
             }
+            CompositionLocalProvider(LocalGround provides if (wide) Ui.background else Ui.canvas, LocalBeside provides beside.takeIf { across >= 1100 && wide }) {
             transition.AnimatedContent(
-                modifier = Modifier.weight(1f).clipToBounds(),
+                modifier = Modifier.weight(1f).then(if (wide) Modifier.paper(last = beside.opener == null) else Modifier.clipToBounds()),
                 transitionSpec = {
                     val from = nav.stack.indexOf(initialState)
                     val to = nav.stack.indexOf(targetState)
@@ -454,9 +591,12 @@ private fun Root(m: RootModel) {
                         (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 3 } + fadeOut(tween(240)))
                 },
             ) { screen ->
-                CompositionLocalProvider(LocalPage provides this) {
+                // (A page on its way out keeps what it had.)
+                val arrow = remember { booleanArrayOf(true) }
+                nav.under(screen)?.let { arrow[0] = it }
+                CompositionLocalProvider(LocalPage provides this, com.teamofsilicons.beetle.ui.LocalArrow provides (!wide || arrow[0])) {
                     when (screen) {
-                        Screen.Chats -> if (wide) Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) { Empty(Ph.ChatCircle, "Pick a chat") } else ChatsScreen(nav)
+                        Screen.Chats -> if (choosing) ChooseScreen(nav) else if (wide) BesideChats(nav) else ChatsScreen(nav)
                         is Screen.Chat -> ChatScreen(screen.key, nav)
                         Screen.NewChat -> NewChatScreen(nav)
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
@@ -479,9 +619,29 @@ private fun Root(m: RootModel) {
                         is Screen.SiliconApps -> com.teamofsilicons.beetle.ui.SiliconAppsScreen(screen.handle, nav)
                         is Screen.Facts -> com.teamofsilicons.beetle.ui.FactsScreen(screen.handle, nav)
                         is Screen.Logs -> com.teamofsilicons.beetle.ui.LogsScreen(screen.handle, nav)
-                        Screen.ShareTo -> ShareToScreen(nav)
+                        Screen.ShareTo -> ShareToScreen(nav) { other ->
+                            // What was shared goes along to the other account's chats.
+                            nav.drop(Screen.ShareTo)
+                            Beetle.front.show(other)
+                            root.of(other).open(Screen.ShareTo)
+                        }
+                        Screen.AddAccount -> com.teamofsilicons.beetle.accounts.AddAccountScreen(nav)
+                        Screen.YourOrgs -> YourOrgsScreen(nav)
+                        Screen.MakeOrg -> MakeOrgScreen(nav)
+                        Screen.OrgWelcome -> OrgWelcomeScreen(nav)
+                        is Screen.Invited -> InvitedScreen(screen.id, nav)
+                        is Screen.JoinOrg -> JoinOrgScreen(screen.token, nav)
+                        is Screen.GuestIn -> com.teamofsilicons.beetle.org.GuestInScreen(screen.token, nav)
+                        is Screen.LetIn -> com.teamofsilicons.beetle.org.LetInScreen(screen.handle, nav)
+                        is Screen.WhoUses -> com.teamofsilicons.beetle.org.WhoUsesScreen(screen.handle, nav)
+                        is Screen.OrgMember -> com.teamofsilicons.beetle.org.MemberScreen(screen.uuid, nav)
+                        is Screen.OrgTeam -> com.teamofsilicons.beetle.org.TeamScreen(screen.id, nav)
+                        is Screen.OrgSeen -> com.teamofsilicons.beetle.org.SeenScreen(screen.uuid, nav)
                     }
                 }
+            }
+            // A document lies beside the chat, as a second sheet.
+            beside.opener?.let { com.teamofsilicons.beetle.open.OpenBeside(it, Modifier.weight(1f).paper()) }
             }
             }
         }
@@ -491,5 +651,7 @@ private fun Root(m: RootModel) {
     com.teamofsilicons.beetle.call.OfferPrompt()
     com.teamofsilicons.beetle.ui.GroupJoinSheet(nav)
     com.teamofsilicons.beetle.ui.SiliconAsksHost(m.nav)
+    com.teamofsilicons.beetle.org.TakenSheet()
+    if (me?.org != null && nav.top !is com.teamofsilicons.beetle.ui.Begins) InNote(m.joined, nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

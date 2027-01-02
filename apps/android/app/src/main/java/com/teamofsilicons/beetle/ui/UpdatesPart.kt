@@ -58,7 +58,7 @@ fun UpdatesPart() {
             SectionLabel("What is new in ${mine.version}")
             Card(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    mine.news.forEach { line -> Row { Text("•", style = Type.body.copy(color = Ui.faint), modifier = Modifier.padding(end = 8.dp)); Text(line, style = Type.body) } }
+                    mine.news.forEach { line -> Row { Text("•", style = Type.body.copy(color = Ui.textMuted), modifier = Modifier.padding(end = 8.dp)); Text(line, style = Type.body) } }
                 }
             }
         }

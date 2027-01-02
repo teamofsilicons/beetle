@@ -91,7 +91,7 @@ fun PhoneToolsScreen(nav: Nav) {
     val exact = can.exactAlarms
     val hasBluetooth = can.hasBluetooth
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         com.teamofsilicons.beetle.settings.SettingsBar("What silicons may do", nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             Text(

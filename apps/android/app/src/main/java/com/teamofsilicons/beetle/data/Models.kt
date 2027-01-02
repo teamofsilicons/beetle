@@ -1,5 +1,12 @@
 package com.teamofsilicons.beetle.data
 
+import com.teamofsilicons.beetle.org.Can
+import com.teamofsilicons.beetle.org.Chosen
+import com.teamofsilicons.beetle.org.Named
+import com.teamofsilicons.beetle.org.Org
+import com.teamofsilicons.beetle.org.OrgShort
+import com.teamofsilicons.beetle.org.SiliconCan
+import com.teamofsilicons.beetle.org.Space
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -29,7 +36,26 @@ data class HostInfo(
 )
 
 @Serializable
-data class Me(val account: Account? = null, val mode: String? = null, val member: Boolean = false, val host: HostInfo = HostInfo())
+data class Me(
+    val account: Account? = null, val mode: String? = null, val member: Boolean = false, val host: HostInfo = HostInfo(),
+    /** "choose": nobody asked them yet how they use Beetle. "later": they came by a link to one silicon, and are asked once they want a Home or a silicon. */
+    val start: String? = null,
+    /** Where this account is: a person's own, or an organization's. A Beetle from before organizations says nothing. */
+    val space: Space? = null,
+    val org: Org? = null,
+    val can: Can = Can(),
+    /** False until there is a Home: the first silicon starts with making it. */
+    @SerialName("home_made") val homeMade: Boolean? = null,
+    /** Whether the terms and the birth date are settled, or the account is stopped (docs/trust.md). */
+    val trust: com.teamofsilicons.beetle.trust.TrustBrief? = null,
+) {
+    /** Somebody with a Beetle of their own or in an organization, who may make silicons, ask for one, see the Home. A guest may none of it. */
+    val makes: Boolean get() = member && can.make
+    /** Whose Home it is, as said: an organization's silicons share one. */
+    val homeName: String get() = org?.let { "${it.title}’s Home" } ?: "your Home"
+    val asks: Boolean get() = member && !can.make && can.ask
+    val seesHome: Boolean get() = member && can.home
+}
 
 /** Someone as Beetle's pages show them: a person, a silicon, or (for a list) a group. */
 @Serializable
@@ -91,6 +117,8 @@ data class RailItem(
     val request: Boolean = false,
     /** Muted by the carbon: no notification for it, and its unread count is not part of the total. */
     val muted: Boolean = false,
+    /** They blocked who this chat is with: no count, and nothing of it is announced. */
+    val blocked: Boolean = false,
     /** One-based position in the pinned chats, shared across devices. */
     val pin: Int? = null,
     val draftPreview: String? = null,
@@ -227,6 +255,9 @@ data class Entry(
     val nonce: String? = null,
     val ms: Long? = null,
     val error: JsonElement? = null,
+    /** Why it failed, where Beetle worded it: "stopped" halfway, or it couldn't "start", and then what was said about that. */
+    val cause: String? = null,
+    val detail: String? = null,
     /** How the turn ended: "cancelled" when it was stopped before it was done. */
     val stopReason: String? = null,
     val changed: Boolean = false,
@@ -343,6 +374,14 @@ data class SiliconSpec(
     val deployedAt: String? = null,
     /** Saved changes that wait for it to be restarted with them. */
     val pending: Boolean = false,
+    /** Whose it is when it isn't a person's: an organization's, who made it there, and in whose name. */
+    val org: OrgShort? = null, val maker: Named? = null, @SerialName("as") val inName: Named? = null,
+    /** In an organization: who can use it, and how many from outside talk to it. */
+    val use: Chosen? = null, @SerialName("guests_count") val guestsCount: Int? = null,
+    /** Why they can use it ("everyone", "team:…", "person"), and what they may do with it. An individual's says neither. */
+    val why: String? = null, val can: SiliconCan? = null,
+    /** Who it is for, in words: for who looks after it. */
+    @SerialName("for") val forWhom: String? = null,
 ) {
     val name: String get() = displayName?.takeIf { it.isNotBlank() } ?: id
     val who: Who get() = Who(id = id, name = name, pfp = pfp, kind = "silicon", uuid = uuid, seed = seed)
@@ -428,6 +467,10 @@ data class Provider(
 data class HomeView(
     val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList(),
     val live: Boolean = true, val omni: Boolean = true, val limitsAvailable: Boolean = true, val checkedAt: String? = null,
+    /** False: nobody made it yet, and reading it makes nothing. It comes with the first account that is connected. */
+    val made: Boolean = true,
+    /** False: what the accounts did and have left isn't for this person. */
+    val usage: Boolean = true,
 )
 
 // ---------- calls ----------
@@ -508,7 +551,7 @@ data class CallAdded(val call: RingCall = RingCall(), val notRung: List<NotRung>
 
 /** A call that goes on in a group without the carbon, as the feed says it (`open`, server/ringing.js): they can join it. [cid]: the group's chat here. */
 @Serializable
-data class GroupCall(val ringid: String = "", val cid: String = "", val count: Int = 0, val on: List<Who> = emptyList(), val video: Boolean? = null) {
+data class GroupCall(val ringid: String = "", val cid: String = "", val count: Int = 0, val on: List<Who> = emptyList(), val video: Boolean? = null, @SerialName("_account") val account: String = "") {
     val key: String get() = "c:$cid"
 }
 
@@ -538,6 +581,8 @@ data class Ringing(
     val group: Boolean = false,
     val others: List<Who> = emptyList(),
     val video: Boolean? = null,
+    /** The account of theirs it is for: this app's own word, for where several are signed in. */
+    @SerialName("_account") val account: String = "",
 )
 
 /** A call they are on, on whichever of their devices (server/oncall.js). [client] is the Beetle that has it, null when that is not known, or it is in Silicon Ring's own app. */
@@ -548,6 +593,7 @@ data class OnCall(
     /** It is on this very install: Beetle started again while it went on. */
     val here: Boolean = false,
     val video: Boolean? = null,
+    @SerialName("_account") val account: String = "",
 )
 
 /** One of their devices, as a call says it. [app]: "Beetle", or "Ring" for Silicon Ring's own app. */
@@ -559,6 +605,7 @@ data class OnDevice(val name: String? = null, val platform: String? = null, val 
 data class CallOffer(
     val ringid: String = "", val with: Who = Who(), val group: Boolean = false, val count: Int = 0, val video: Boolean? = null,
     val from: OnDevice? = null, val to: OnDevice? = null, @SerialName("expires_in_ms") val expiresInMs: Long? = null,
+    @SerialName("_account") val account: String = "",
 )
 
 @Serializable
@@ -688,6 +735,8 @@ data class AccessRequest(
     val id: String = "", val handle: String = "", val silicon: Who? = null, val caps: List<String> = emptyList(), val why: String = "", val at: String? = null,
     /** The request as one sentence, Beetle's own. */
     val says: String? = null,
+    /** The same in two: who would like to use what, and where and why. */
+    val title: String? = null, val text: String? = null,
     /** The parts that can only be allowed at the computer they are of. */
     @SerialName("only_there") val onlyThere: List<String> = emptyList(),
     /** The phone or computer it is about. */

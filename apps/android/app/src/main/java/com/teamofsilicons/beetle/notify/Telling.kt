@@ -86,7 +86,7 @@ object Tellings {
     fun news(before: List<RailItem>, after: List<RailItem>, looked: String?): List<Pair<String, Long>> = after.mapNotNull { i ->
         val at = Arrivals.timeOf(i.last?.at) ?: return@mapNotNull null
         val was = before.firstOrNull { it.key == i.key }?.let { Arrivals.timeOf(it.last?.at) }
-        if (i.unread > 0 && !i.muted && i.last?.mine == false && i.key != looked && (was == null || at > was)) i.key to (was?.plus(1) ?: at) else null
+        if (i.unread > 0 && !i.muted && !i.blocked && i.last?.mine == false && i.key != looked && (was == null || at > was)) i.key to (was?.plus(1) ?: at) else null
     }
 
     /**

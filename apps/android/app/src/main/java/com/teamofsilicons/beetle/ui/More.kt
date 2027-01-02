@@ -187,7 +187,7 @@ fun InfoScreen(key: String, nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(if (silicon) "Silicon" else "Chat", onBack = { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
@@ -202,7 +202,11 @@ fun InfoScreen(key: String, nav: Nav) {
             } else Avatar(who, size = 88.dp)
             Spacer(Modifier.height(12.dp))
             Text(who.label, style = Type.heading, textAlign = TextAlign.Center)
+            val ai = silicon && com.teamofsilicons.beetle.trust.aiOf(who)
+            if (ai) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(vertical = 4.dp))
             Text(who.id, style = Type.small)
+            // Whose it is, where it isn't a person's.
+            spec?.org?.let { o -> Text(listOfNotNull("Belongs to ${o.title}", spec?.maker?.name?.takeIf { it.isNotBlank() }?.let { "made by $it" }).joinToString(", "), style = Type.small, textAlign = TextAlign.Center) }
             spec?.status?.state?.let { s -> Spacer(Modifier.height(6.dp)); Badge(s.replaceFirstChar { it.uppercase() }, if (s == "running") Ui.green else if (s == "crashed") Ui.coral else Ui.amber) }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -210,7 +214,9 @@ fun InfoScreen(key: String, nav: Nav) {
                     Button("Call", { Calls.open(context, key, info?.title ?: who.label, who, false) }, look = Look.Secondary, icon = Ph.Phone)
                     if (films[key] == true) Button("Video", { Calls.open(context, key, info?.title ?: who.label, who, false, video = true) }, look = Look.Secondary, icon = Ph.VideoCamera)
                 }
-                if (silicon && owner) Button("Share", { share = true }, look = Look.Secondary, icon = Ph.UserPlus)
+                if (silicon && owner && spec?.org == null) Button("Share", { share = true }, look = Look.Secondary, icon = Ph.UserPlus)
+                // An organization's is talked to from outside by guests, for who may let them in.
+                else if (silicon && spec?.org != null && spec?.can?.guests == true) Button("Invite", { share = true }, look = Look.Secondary, icon = Ph.UserPlus)
             }
             if (!silicon && (who.id.startsWith("c:") || who.isSilicon)) ContactPart(who)
             // Quiet or not: for any chat in the list, at once (Beetle's refusal puts it back).
@@ -223,8 +229,9 @@ fun InfoScreen(key: String, nav: Nav) {
                     )
                 }
             }
-            if (silicon && owner) {
-                val mine = phone.silicons.firstOrNull { it.handle == handle }
+            val mine = phone.silicons.firstOrNull { it.handle == handle }
+            // In an organization, whoever uses one can let it use their phone too: it is their phone.
+            if (silicon && (owner || (spec?.org != null && mine != null))) {
                 SectionLabel("Devices", Modifier.fillMaxWidth())
                 Card {
                     // Part by part; from a Beetle before that, one switch for everything.
@@ -235,8 +242,13 @@ fun InfoScreen(key: String, nav: Nav) {
                     )
                 }
             }
+            if (spec?.org != null && spec?.can?.who == true && handle != null) {
+                SectionLabel("People", Modifier.fillMaxWidth())
+                Card { ListRow("Who can use it", detail = spec?.forWhom?.ifBlank { null }, icon = Ph.UsersThree, chevron = true, divider = false) { nav.go(Screen.WhoUses(handle)) } }
+            }
             // Everything else its custodian can see and change (ui/Silicon.kt).
             spec?.takeIf { silicon && owner && it.role == "custodian" && handle != null }?.let { s -> SiliconSettings(handle!!, s, nav) { next -> spec = next; keepSilicon(next) } }
+            if (!silicon || ai) com.teamofsilicons.beetle.trust.SayRows(who)
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -265,6 +277,6 @@ fun InfoScreen(key: String, nav: Nav) {
             face("Its pixel face is back.") { Beetle.api.delete("/api/silicons/${Api.enc(handle!!)}/photo").decode<SiliconSpec>() }
         }
     }
-    if (share && handle != null) ShareSheet(handle, who.label) { share = false }
+    if (share && handle != null) { val ours = spec?.takeIf { it.org != null }; if (ours != null) com.teamofsilicons.beetle.org.LetInSheet(ours, nav) { share = false } else ShareSheet(handle, who.label) { share = false } }
     if (access && handle != null) SiliconAccessSheet(handle, LocalPhoneSetup.current) { access = false }
 }

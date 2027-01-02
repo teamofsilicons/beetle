@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,10 +66,10 @@ internal fun SheetRoom(title: String?, own: Boolean, content: @Composable Column
     }
 }
 
-/** Android's own menu, beside what it stands in. Android puts it where there is room; here it is never taller than that, and scrolls. */
+/** Android's own menu with a sheet's edge, beside what it stands in. Android puts it where there is room; here it is never taller than that, and scrolls. */
 @Composable
 fun Menu(open: Boolean, onDismiss: () -> Unit, color: Color = Ui.background, content: @Composable ColumnScope.() -> Unit) =
-    DropdownMenu(open, onDismiss, Modifier.touches().heightIn(max = menuRoom()), containerColor = color, content = content)
+    DropdownMenu(open, onDismiss, Modifier.touches().heightIn(max = menuRoom()), containerColor = color, border = BorderStroke(1.dp, if (color == Ui.background) Ui.edge else Ui.ink.copy(alpha = 0.3f)), content = content)
 
 /**
  * So little room over the keyboard (a phone on its side, a strip of a screen) that what is being written needs all of it: what

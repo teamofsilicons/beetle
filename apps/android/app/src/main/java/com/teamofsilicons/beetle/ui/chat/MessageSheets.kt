@@ -220,16 +220,19 @@ fun InspectSheet(base: String, e: Entry, onDismiss: () -> Unit) {
 
 /** Asked before messages are deleted: it is for everyone in the chat, and can't be taken back. */
 @Composable
-fun DeleteSheet(count: Int, onYes: () -> Unit, onNo: () -> Unit) {
+fun DeleteSheet(count: Int, silicon: String?, onYes: () -> Unit, onNo: () -> Unit) {
+    val many = count > 1
     Sheet(onNo) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (count > 1) "Delete $count messages?" else "Delete this message?", style = Type.heading, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text("For everyone in this chat.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
+            Text(
+                if (silicon != null) "${if (many) "They’re" else "It’s"} gone from the chat. $silicon has read ${if (many) "them" else "it"}, and may still remember ${if (many) "them" else "it"}."
+                else "${if (many) "They’re" else "It’s"} gone for everyone in this chat. Somebody may have read ${if (many) "them" else "it"} already.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
-            Button("Delete", onYes, Modifier.fillMaxWidth(), look = Look.Danger, icon = Ph.Trash, big = true)
+            Button(if (many) "Delete them" else "Delete it", onYes, Modifier.fillMaxWidth(), look = Look.Danger, icon = Ph.Trash, big = true)
             Spacer(Modifier.height(6.dp))
-            Button("Cancel", onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
+            Button(if (many) "Keep them" else "Keep it", onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
         }
     }
 }

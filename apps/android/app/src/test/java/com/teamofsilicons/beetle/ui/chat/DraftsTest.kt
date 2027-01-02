@@ -133,7 +133,8 @@ class DraftsTest {
         assertNotEquals(chat, original.chatKey("s:another"))
         assertFalse(chat.contains(original.sid))
         assertNotEquals(chat, original.copy(sid = "replacement").chatKey("s:sage"))
-        assertNotEquals(chat, original.copy(accountId = "c:bo").chatKey("s:sage"))
+        // A handle in an organization can change: it is the same sign-in, and its chats stay open.
+        assertEquals(chat, original.copy(accountId = "c:bo").chatKey("s:sage"))
         assertEquals(original, original.encode().decode<SignIn>())
         assertFalse("viewScope" in original.encode().toString())
     }

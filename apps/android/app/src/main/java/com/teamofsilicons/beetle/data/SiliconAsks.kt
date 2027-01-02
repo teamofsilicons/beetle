@@ -1,6 +1,7 @@
 package com.teamofsilicons.beetle.data
 
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.net.Api
 import com.teamofsilicons.beetle.open.OpenLinks
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.teamofsilicons.beetle.org.Named
+import kotlinx.serialization.SerialName
 
 // A silicon asks for a new silicon (server/silicon-requests.js): what waits for this carbon's yes or no, and
 // what came of it. Nothing is made without the yes. A Beetle from before this has none. ui/SiliconAsks.kt draws it.
@@ -31,6 +34,8 @@ data class SiliconAsk(
     val silicon: Who = Who(),
     val wish: Wish = Wish(),
     val made: Made? = null,
+    /** In an organization: its id, whether it is this person's own wish, whether they may answer, and what was said by whom. */
+    val org: String? = null, val mine: Boolean = false, @SerialName("may_answer") val mayAnswer: Boolean = true, val answeredBy: Named? = null, val reason: String? = null,
 ) {
     @Serializable
     data class Wish(val id: String = "", val name: String = "", val about: String = "", val why: String = "", val seed: String? = null, val pfp: String? = null) {
@@ -58,7 +63,8 @@ data class SiliconAsk(
 
 @Serializable
 data class SiliconAsked(val items: List<SiliconAsk> = emptyList(), val blocked: List<Who> = emptyList()) {
-    val waiting: List<SiliconAsk> get() = items.filter { it.waits }
+    /** Those that wait for this person. */
+    val waiting: List<SiliconAsk> get() = items.filter { it.waits && it.mayAnswer }
     /** The cards on top of the chat with [id]. */
     fun cards(id: String): List<SiliconAsk> = items.filter { it.card && it.silicon.id == id }.take(3)
 }
@@ -73,8 +79,8 @@ data class SiliconAskWhole(val parts: List<Part> = emptyList(), val note: String
 }
 
 object SiliconAsks {
-    private val _now = MutableStateFlow(SiliconAsked())
-    val now: StateFlow<SiliconAsked> = _now
+    private val _now by own { MutableStateFlow(SiliconAsked()) }
+    val now: StateFlow<SiliconAsked> get() = _now
 
     fun load() {
         Beetle.scope.launch {

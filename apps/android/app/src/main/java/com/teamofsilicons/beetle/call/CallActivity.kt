@@ -95,6 +95,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.R
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.Seat.Companion.forSeat
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.GroupCall
 import com.teamofsilicons.beetle.data.OnCall
@@ -124,12 +126,24 @@ import kotlinx.coroutines.delay
  * first, once: the call notice (CallNotice), then the microphone.
  */
 class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
+    override val escLeaves get() = true
     private sealed interface Ask {
-        data class Place(val key: String, val title: String, val who: Who, val group: Boolean, val video: Boolean) : Ask
+        data class Place(val key: String, val title: String, val who: Who, val group: Boolean, val video: Boolean, val account: String) : Ask
         data class Answer(val r: Ringing, val video: Boolean) : Ask
         data class Move(val c: OnCall) : Ask
         data class Join(val c: GroupCall, val title: String, val who: Who, val video: Boolean) : Ask
     }
+
+    /** The account it is for. */
+    private fun Ask.seat(): Seat = when (this) {
+        is Ask.Place -> Beetle.accounts.of(account)
+        is Ask.Answer -> Beetle.accounts.of(r.account)
+        is Ask.Move -> Beetle.accounts.of(c.account)
+        is Ask.Join -> Beetle.accounts.of(c.account)
+    } ?: Beetle.accounts.now.value
+
+    // The call's own account is on screen with it, for who can be added and how they look. A call that only rings changes nothing yet.
+    override val whose: Seat? get() = if (Beetle.calls.now.value != null) Beetle.calls.seat.takeIf { it.signedIn } else null
 
     private var notice by mutableStateOf<Ask?>(null)
     private var waiting: Ask? = null
@@ -231,7 +245,9 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     /** Back to the rest of Beetle, or wherever they came from: with a picture to see, the call stays in a corner of the screen. */
     private fun leave() { if (!pictured || !shrink()) finish() }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?) { (Seat.of(intent) ?: Beetle.accounts.now.value).inside { take(intent) } }
+
+    private fun take(intent: Intent?) {
         when (intent?.action) {
             PLACE -> {
                 if (Beetle.calls.busy) return
@@ -240,13 +256,13 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                 val title = intent.getStringExtra("title").orEmpty()
                 val video = intent.getBooleanExtra("video", false)
                 // One goes on in this group already: they come onto that one, and nobody is rung again.
-                proceed(Beetle.calls.going(key)?.let { Ask.Join(it, title, who, video) } ?: Ask.Place(key, title, who, intent.getBooleanExtra("group", false), video))
+                proceed(Beetle.calls.going(key)?.let { Ask.Join(it, title, who, video) } ?: Ask.Place(key, title, who, intent.getBooleanExtra("group", false), video, Beetle.seat.id))
             }
             MOVE -> {
                 val c = intent.getStringExtra("call")?.let { runCatching { BeetleJson.decodeFromString(OnCall.serializer(), it) }.getOrNull() } ?: return finish()
                 Beetle.calls.taking(c.ringid)
                 if (Beetle.calls.busy && Beetle.calls.now.value?.ringid == c.ringid) return
-                proceed(Ask.Move(c.copy(with = Beetle.repo.known(c.with))))
+                proceed(Ask.Move(c.copy(with = seatOf(c.account).repo.known(c.with))))
             }
             INCOMING -> ringingOf(intent)?.let { r -> Beetle.calls.remember(r); incoming = r }
             ANSWER -> ringingOf(intent)?.let { r -> Beetle.calls.remember(r); incoming = r; proceed(Ask.Answer(r, intent.getBooleanExtra("video", false))) }
@@ -254,15 +270,17 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     }
 
     private fun ringingOf(intent: Intent): Ringing? = intent.getStringExtra("ringing")?.let { runCatching { BeetleJson.decodeFromString(Ringing.serializer(), it) }.getOrNull() }
-        ?.let { r -> r.copy(from = Beetle.repo.known(r.from)) }      // the caller's face as the list of chats draws it
+        ?.let { r -> r.copy(from = seatOf(r.account).repo.known(r.from)) }      // the caller's face as the list of chats draws it
 
     /** Another call that still rings here, once [ringid] doesn't. */
-    private fun next(ringid: String): Ringing? = if (!Beetle.calls.ringsHere) null
-        else Beetle.calls.ringing.value.lastOrNull { it.ringid != ringid }?.let { r -> r.copy(from = Beetle.repo.known(r.from)) }
+    private fun next(ringid: String): Ringing? = Beetle.calls.ringing.value.lastOrNull { it.ringid != ringid && seatOf(it.account).inside { Beetle.calls.ringsHere } }
+        ?.let { r -> r.copy(from = seatOf(r.account).repo.known(r.from)) }
+
+    private fun seatOf(account: String): Seat = Beetle.accounts.of(account) ?: Beetle.accounts.now.value
 
     /** The call notice, until they agreed to today's; then the microphone; then the call. */
     private fun proceed(ask: Ask) {
-        if (!Beetle.calls.notice.agreed) { notice = ask; return }
+        if (!Beetle.calls.noticeOf(ask.seat()).agreed) { notice = ask; return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             waiting = ask
             mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -273,14 +291,17 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
 
     private fun go(ask: Ask) {
         when (ask) {
-            is Ask.Place -> Beetle.calls.place(ask.key, ask.title, ask.who, ask.group, ask.video)
+            is Ask.Place -> ask.seat().inside { Beetle.calls.place(ask.key, ask.title, ask.who, ask.group, ask.video) }
             is Ask.Move -> Beetle.calls.move(ask.c)
             is Ask.Join -> Beetle.calls.join(ask.c, ask.title, ask.who, ask.video)
             is Ask.Answer -> {
                 incoming = null
+                // Answered, its account is the one on screen from here on.
+                Beetle.front.show(ask.seat())
                 Beetle.calls.answer(ask.r, ask.video)
             }
         }
+        follow()
     }
 
     /** The screen goes dark against the ear while the call plays through the earpiece. */
@@ -353,6 +374,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             Avatar(who, size = 112.dp, group = group)
             Spacer(Modifier.height(18.dp))
             Text(title.ifBlank { who.label }, style = Type.display, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!group && com.teamofsilicons.beetle.trust.aiOf(who)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(6.dp))
             Text(words, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             extra()
@@ -382,7 +404,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                         style = Type.title, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(6.dp))
-                    if (Beetle.calls.notice.before) {
+                    if (Beetle.calls.noticeOf(ask.seat()).before) {
                         Text(CallNotice.CHANGED, style = Type.body, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(10.dp))
                     }
@@ -391,7 +413,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                     Text(CallNotice.HEARD, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(18.dp))
                     Button(when (ask) { is Ask.Answer -> "Agree and answer"; is Ask.Move -> "Agree and move"; is Ask.Join -> "Agree and join"; is Ask.Place -> "Agree and call" }, {
-                        Beetle.calls.notice.agree()
+                        Beetle.calls.noticeOf(ask.seat()).agree()
                         notice = null
                         proceed(ask)
                     }, Modifier.fillMaxWidth(), look = Look.Accent, big = true)
@@ -416,7 +438,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         }
         Backdrop(r.from, false) {
             Column(Modifier.fillMaxSize()) {
-                Heading(r.from, r.from.label, false, words)
+                Heading(r.from, listOfNotNull(r.from.label, seatOf(r.account).label).joinToString(" · "), false, words)
                 Spacer(Modifier.weight(1f))
                 // A video call is taken with their own camera on, or with sound only: the camera stays off then.
                 Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -490,7 +512,10 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                     Column(
                         Modifier.weight(1f).then(acts.onPeople?.let { Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = "Who is on the call") { touched++; it() } } ?: Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
                     ) {
-                        Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (!ui.group && com.teamofsilicons.beetle.trust.aiOf(ui.who)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 6.dp), onDark = true)
+                        }
                         Text(words, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.8f)))
                     }
                     if (sends && sent == null) IconButton(Ph.PhoneTransfer, acts.onSend, tint = Color.White, size = 44.dp, label = "Send to…")
@@ -729,20 +754,22 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         const val MOVE = "com.teamofsilicons.beetle.call.MOVE"
 
         fun move(context: Context, c: OnCall): Intent =
-            Intent(context, CallActivity::class.java).setAction(MOVE).putExtra("call", BeetleJson.encodeToString(OnCall.serializer(), c))
+            Intent(context, CallActivity::class.java).setAction(MOVE).putExtra("call", BeetleJson.encodeToString(OnCall.serializer(), c)).forCall(c.account)
 
         fun place(context: Context, key: String, title: String, who: Who, group: Boolean, video: Boolean = false): Intent =
             Intent(context, CallActivity::class.java).setAction(PLACE)
                 .putExtra("key", key).putExtra("title", title).putExtra("group", group).putExtra("video", video)
-                .putExtra("who", BeetleJson.encodeToString(Who.serializer(), who))
+                .putExtra("who", BeetleJson.encodeToString(Who.serializer(), who)).forSeat()
 
         fun incoming(context: Context, r: Ringing): Intent =
-            Intent(context, CallActivity::class.java).setAction(INCOMING).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r))
+            Intent(context, CallActivity::class.java).setAction(INCOMING).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r)).forCall(r.account)
 
         /** [video]: with their own camera on. */
         fun answer(context: Context, r: Ringing, video: Boolean = false): Intent =
-            Intent(context, CallActivity::class.java).setAction(ANSWER).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r)).putExtra("video", video)
+            Intent(context, CallActivity::class.java).setAction(ANSWER).putExtra("ringing", BeetleJson.encodeToString(Ringing.serializer(), r)).putExtra("video", video).forCall(r.account)
 
-        fun show(context: Context): Intent = Intent(context, CallActivity::class.java)
+        fun show(context: Context): Intent = Intent(context, CallActivity::class.java).forSeat(Beetle.calls.seat)
+
+        private fun Intent.forCall(account: String): Intent = forSeat(Beetle.accounts.of(account) ?: Beetle.seat)
     }
 }

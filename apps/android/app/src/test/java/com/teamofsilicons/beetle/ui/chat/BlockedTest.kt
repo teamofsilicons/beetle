@@ -80,30 +80,30 @@ class BlockedTest {
 
     private val zone = ZoneId.of("Asia/Kolkata")
     private val now = Instant.parse("2026-12-12T10:00:00Z")                  // 3:30 PM there
-    private fun words(b: Blocked) = Stuck.words(b, zone, now, Locale.US) { "%d:%02d %s".format(if (it.hour % 12 == 0) 12 else it.hour % 12, it.minute, if (it.hour < 12) "AM" else "PM") }
+    private fun words(b: Blocked) = Stuck.words(b, "Pebble", zone, now, Locale.US) { "%d:%02d %s".format(if (it.hour % 12 == 0) 12 else it.hour % 12, it.minute, if (it.hour < 12) "AM" else "PM") }
 
     @Test fun signedOut() {
-        assertEquals("Can’t answer: Claude is signed out.", words(out))
+        assertEquals("Pebble can’t answer right now: Claude wants you to sign in again. Once you have, write to Pebble again.", words(out))
         assertEquals("Sign in", Stuck.button(out))
         val guest = out.copy(canFix = false, custodian = "Dev Carbon")
-        assertEquals("Can’t answer: Claude is signed out. Ask Dev Carbon to sign it in again.", words(guest))
+        assertEquals("Pebble can’t answer right now: its Claude account needs a new sign-in. Dev Carbon can do that.", words(guest))
         assertNull(Stuck.button(guest))
-        assertEquals("Can’t answer: Claude is signed out.", words(out.copy(canFix = false)))
-        assertEquals("Can’t answer: Claude and ChatGPT are signed out.", words(out.copy(providers = listOf("Claude", "ChatGPT"))))
-        assertEquals("Can’t answer: Claude, ChatGPT and Gemini are signed out.", words(out.copy(providers = listOf("Claude", "ChatGPT", "Gemini"))))
-        assertEquals("Can’t answer: its provider is signed out.", words(out.copy(providers = emptyList())))
+        assertEquals("Pebble can’t answer right now: its Claude account needs a new sign-in.", words(out.copy(canFix = false)))
+        assertEquals("Pebble can’t answer right now: Claude and ChatGPT want you to sign in again. Once you have, write to Pebble again.", words(out.copy(providers = listOf("Claude", "ChatGPT"))))
+        assertEquals("Pebble can’t answer right now: Claude, ChatGPT and Gemini want you to sign in again. Once you have, write to Pebble again.", words(out.copy(providers = listOf("Claude", "ChatGPT", "Gemini"))))
+        assertEquals("Pebble can’t answer right now: its AI account wants you to sign in again. Once you have, write to Pebble again.", words(out.copy(providers = emptyList())))
     }
 
     @Test fun atItsLimit() {
         val limit = Blocked(reason = "limit", providers = listOf("Claude"), resets = "2026-12-12T13:10:00.000Z", canFix = true)
-        assertEquals("Can’t answer: Claude has reached its limit. Back at 6:40 PM.", words(limit))
-        assertEquals("Add an account", Stuck.button(limit))
+        assertEquals("Pebble can’t answer right now: your Claude account has reached its limit. It’s back at 6:40 PM.", words(limit))
+        assertEquals("Use another account", Stuck.button(limit))
         assertNull(Stuck.button(limit.copy(canFix = false)))
-        assertEquals("Can’t answer: Claude has reached its limit. Back on Mon, Dec 14 at 1:32 AM.", words(limit.copy(resets = "2026-12-13T20:02:00.000Z")))
-        assertEquals("Can’t answer: Claude has reached its limit.", words(limit.copy(resets = null)))
-        assertEquals("Can’t answer: Claude has reached its limit.", words(limit.copy(resets = "soon")))
-        assertEquals("Can’t answer: Claude and ChatGPT have reached their limits. Back at 6:40 PM.", words(limit.copy(providers = listOf("Claude", "ChatGPT"))))
+        assertEquals("Pebble can’t answer right now: your Claude account has reached its limit. It’s back on Mon, Dec 14 at 1:32 AM.", words(limit.copy(resets = "2026-12-13T20:02:00.000Z")))
+        assertEquals("Pebble can’t answer right now: your Claude account has reached its limit.", words(limit.copy(resets = null)))
+        assertEquals("Pebble can’t answer right now: your Claude account has reached its limit.", words(limit.copy(resets = "soon")))
+        assertEquals("Pebble can’t answer right now: your Claude and ChatGPT accounts have reached their limits. They’re back at 6:40 PM.", words(limit.copy(providers = listOf("Claude", "ChatGPT"))))
         // A guest is told, with nothing to press and nobody to ask (a limit lifts by itself).
-        assertEquals("Can’t answer: Claude has reached its limit. Back at 6:40 PM.", words(limit.copy(canFix = false, custodian = "Dev Carbon")))
+        assertEquals("Pebble can’t answer right now: its Claude account has reached its limit. It’s back at 6:40 PM.", words(limit.copy(canFix = false, custodian = "Dev Carbon")))
     }
 }

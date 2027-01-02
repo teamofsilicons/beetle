@@ -149,7 +149,7 @@ class ConnectSteps(val provider: Provider, account: String? = null, private val 
         scope.launch {
             try {
                 val got = talk.auth(ask("submit", s, *if (form) arrayOf("fields" to fields.mapValues { it.value.trim() }) else arrayOf("code" to pasted.trim())))
-                if (!took(got)) refused = if (form) "That wasn’t accepted. Check it and try again." else "Not finished yet. Check what you pasted and try again."
+                if (!took(got)) refused = if (form) "That wasn’t accepted. Check it and try again." else "$site didn’t take that code. It may be cut off or too old. Please copy all of it once more."
             } catch (e: ApiError) {
                 if (e.code == "sign_in_over") fail(e.saying) else refused = e.saying
             } finally { busy = false }

@@ -70,16 +70,20 @@ private fun OneSheet(onDismiss: () -> Unit, title: String?, own: Boolean, conten
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val here = rememberCoroutineScope()
     val activity = LocalActivity.current
+    // Swiped down but kept, as while it is busy: it comes back up. Down, it would still take every touch.
+    val dismissed = { onDismiss(); here.launch { delay(600); if (activity?.isFinishing != true) state.show() }; Unit }
     ModalBottomSheet(
-        // Swiped down but kept, as while it is busy: it comes back up. Down, it would still take every touch.
-        onDismissRequest = { onDismiss(); here.launch { delay(600); if (activity?.isFinishing != true) state.show() } },
+        onDismissRequest = dismissed,
         modifier = Modifier.touches(),
         sheetState = state,
         shape = Shapes.sheet,
         containerColor = Ui.background,
         scrimColor = Ui.scrim,
-        dragHandle = { Box(Modifier.padding(top = 8.dp, bottom = 6.dp).size(36.dp, 4.dp).clip(CircleShape).background(Ui.border)) },
-    ) { SheetRoom(title, own, content) }
+        dragHandle = { SheetHandle() },
+    ) {
+        EscCloses { here.launch { state.hide(); dismissed() } }
+        SheetRoom(title, own, content)
+    }
 }
 
 @Composable
@@ -137,11 +141,11 @@ internal val USUAL_EMOJI = listOf(
 /** The one question before the system's own: whether to be told when someone writes. */
 @Composable
 fun NotifyAskSheet(onYes: () -> Unit, onNo: () -> Unit) =
-    AskSheet(PhFill.BellRinging, "Get notified?", "When silicons or carbons message or call you, even with Beetle closed.", "Notify me", onYes, onNo, fill = true)
+    AskSheet(PhFill.BellRinging, "Want to know when somebody answers?", "We’ll notify you about messages and calls. What shows on a locked screen is up to you, in Android’s settings.", "Turn on", onYes, onNo, fill = true)
 
 /** Beetle's own question before Android's: what it is for, then yes or not now. */
 @Composable
-fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, fill: Boolean = false) {
+fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, fill: Boolean = false, no: String = "Not now", busy: Boolean = false) {
     Sheet(onNo) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(56.dp).clip(Shapes.overlay).background(Ui.accentSubtle), contentAlignment = Alignment.Center) {
@@ -152,9 +156,9 @@ fun AskSheet(icon: String, title: String, text: String, yes: String, onYes: () -
             Spacer(Modifier.height(6.dp))
             Text(text, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             Spacer(Modifier.height(20.dp))
-            Button(yes, onYes, Modifier.fillMaxWidth(), look = Look.Accent, big = true)
+            Button(yes, onYes, Modifier.fillMaxWidth(), look = Look.Accent, big = true, busy = busy)
             Spacer(Modifier.height(6.dp))
-            Button("Not now", onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
+            Button(no, onNo, Modifier.fillMaxWidth(), look = Look.Ghost)
         }
     }
 }

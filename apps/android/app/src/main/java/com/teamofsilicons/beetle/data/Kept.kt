@@ -2,6 +2,7 @@ package com.teamofsilicons.beetle.data
 
 import android.content.Context
 import android.util.Log
+import com.teamofsilicons.beetle.Beetle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -16,9 +17,8 @@ import java.security.MessageDigest
  * the manifest); all of it goes when the carbon signs out. Reading is quick enough for the moment a
  * screen opens; writing happens off the main thread, the newest write of a name winning.
  */
-class Kept(context: Context, private val scope: CoroutineScope) {
-    private val dir = File(context.filesDir, "kept")
-    private val writing = Dispatchers.IO.limitedParallelism(1)
+class Kept(context: Context, private val scope: CoroutineScope, folder: String = "kept") {
+    private val dir = File(context.filesDir, folder)
 
     private fun file(name: String): File = File(dir, fileName(name))
 
@@ -46,7 +46,8 @@ class Kept(context: Context, private val scope: CoroutineScope) {
 
     /** Signed out: nothing of that carbon stays on the phone. */
     fun clear() {
-        scope.launch(writing) { runCatching { dir.listFiles()?.forEach { it.delete() } } }
+        // Not in the account's own work: that stops as it is signed out.
+        Beetle.always.launch(writing) { runCatching { dir.listFiles()?.forEach { it.delete() } } }
     }
 
     /** What is kept of the chats alone: their list and their messages. Who is signed in and their Home are not in it. */
@@ -54,6 +55,9 @@ class Kept(context: Context, private val scope: CoroutineScope) {
     fun clearChats() = scope.launch(writing) { runCatching { chats().forEach { it.delete() } } }
 
     companion object {
+        /** One for all accounts: whoever signs in where another was signed out starts after all of theirs is gone. */
+        private val writing = Dispatchers.IO.limitedParallelism(1)
+
         /** A file name for [name]: its readable start, and a hash so two names never share a file. */
         fun fileName(name: String): String {
             val plain = name.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(40)

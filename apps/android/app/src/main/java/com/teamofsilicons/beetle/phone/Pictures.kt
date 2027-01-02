@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.util.Base64
+import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.BeetleJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,13 +23,11 @@ import java.time.Instant
  * chose. Both go through Android's own pickers, which hand Beetle just those: it never asks for the
  * library.
  */
-class Pictures(private val app: Application) {
+class Pictures(private val app: Application, private val kept: android.content.SharedPreferences) {
     class Picture(val id: String, val uri: Uri, val at: Instant?)
 
     @Serializable
     data class Chosen(val uri: String = "", val at: Long = 0)
-
-    private val kept get() = app.getSharedPreferences("beetle-phone", Context.MODE_PRIVATE)
 
     var picked: List<Chosen>
         get() = kept.getString("photos", null)?.let { runCatching { BeetleJson.decodeFromString(ListSerializer(Chosen.serializer()), it) }.getOrNull() }.orEmpty()
@@ -45,7 +44,12 @@ class Pictures(private val app: Application) {
         ?: picked.size.takeIf { it > 0 }?.let { if (it == 1) "1 photo" else "$it photos" }
 
     private fun keepLeave(uri: Uri) = runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
-    private fun giveBack(uri: Uri) = runCatching { app.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    /** Android gives its leave to the whole app: where another account here was given the same one, it stays. */
+    private fun giveBack(uri: Uri) {
+        val theirs = Beetle.accounts.all.value.map { it.shared("beetle-phone") }.filter { it !== kept }
+        if (theirs.any { uri.toString() in it.getString("photos", null).orEmpty() || it.getString("album", null) == uri.toString() }) return
+        runCatching { app.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
 
     /** These photos, in place of what was chosen before. */
     fun choose(uris: List<Uri>) {

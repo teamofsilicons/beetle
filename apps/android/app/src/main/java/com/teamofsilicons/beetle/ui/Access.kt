@@ -1,5 +1,12 @@
 package com.teamofsilicons.beetle.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
+import com.teamofsilicons.beetle.phone.capLabel
+import com.teamofsilicons.beetle.data.PhoneCap
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.layout.Arrangement
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -114,8 +121,11 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(who, size = 56.dp)
             Spacer(Modifier.height(16.dp))
-            // One plain sentence: who, what, on which device and why.
-            Text(q.says ?: asks(who.label, q.caps, q.why), style = Type.heading, textAlign = TextAlign.Center)
+            // Who would like to use what, and below it where and why: the reason is the silicon's own word.
+            Text(q.title?.ifBlank { null } ?: q.says ?: asks(who.label, q.caps, q.why), style = Type.heading, textAlign = TextAlign.Center)
+            q.text?.takeIf { it.isNotBlank() && !q.title.isNullOrBlank() }?.let { Spacer(Modifier.height(8.dp)); Text(it, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center) }
+            ownerOf(q.handle)?.let { Text("${who.label} belongs to $it.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp)) }
+            Parts(q.caps, state.caps)
             // What Android leaves of it, where that is less than it sounds.
             val less = if (q.source == null || q.source.id == state.here) ordered(q.caps).mapNotNull(::limits).singleOrNull() else null
             if (less != null) {
@@ -128,8 +138,14 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
             if (there) Text("Open Beetle on ${q.source?.name?.ifBlank { null } ?: "that computer"} to allow it.", style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
             else if (!state.choosing) Button("Allow", { answer("allow") }, Modifier.fillMaxWidth(), look = Look.Accent, big = true, busy = busy.value)
             if (state.choosing) {
-                Answers(requestAnswers(q.caps).filter { !it.yes || !there }, busy.value) { answer(it.id) }
-                if (there) Button("Not now", { answer("later") }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                Answers(requestAnswers(q.caps).filter { !it.yes || !there }, busy.value) { a ->
+                    answer(a.id)
+                    val what = if (q.caps.size == 1) TO_USE[q.caps[0]] ?: "that" else "those"
+                    Told.say(when (a) { PermitAnswer.Each -> "${who.label} asks you each time."; PermitAnswer.Deny -> "OK. ${who.label} can’t use $what. You can change that in Devices."; else -> "${who.label} can use $what now." })
+                }
+                Spacer(Modifier.height(6.dp))
+                Button("Decide later", { answer("later"); Told.say("It waits for you in Devices.") }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                WhatHappens(who.label)
                 return@Column
             }
             Spacer(Modifier.height(6.dp))
@@ -142,15 +158,55 @@ fun AccessPrompt(setup: PhoneSetup, answering: String? = null) {
     }
 }
 
-/** The buttons under what a silicon wants, the first of them the plain yes. */
+/** What each part lets it do, as whole sentences: what it sees, all of it. */
+@Composable
+private fun Parts(caps: List<String>, all: List<PhoneCap>) = Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ordered(caps).forEach { id ->
+        val about = all.firstOrNull { it.id == id }?.about.orEmpty()
+        Row(Modifier.fillMaxWidth().clip(Shapes.container).background(Ui.muted).padding(12.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            PhIcon(capIcon(id), size = 20.dp, tint = Ui.secondary)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(capLabel(id, all), style = Type.label)
+                if (about.isNotBlank()) Text(if (about.endsWith(".")) about else "$about.", style = Type.small)
+            }
+        }
+    }
+}
+
+/** What becomes of what it sees, in the same place once it is asked for. */
+@Composable
+private fun WhatHappens(name: String) {
+    var open by remember { mutableStateOf(false) }
+    Text("Your yes is for $name only. You can change it any time in Devices.", style = Type.small, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+    Text(
+        "What happens with it?", style = Type.small.copy(color = Ui.accent), textAlign = TextAlign.Center,
+        modifier = Modifier.clip(Shapes.control).clickable(role = androidx.compose.ui.semantics.Role.Button) { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp),
+    )
+    if (open) Text(
+        "$name looks at it when it needs it, and thinks about it with its AI company, just as with your messages. It may write down what matters in its files, and your other silicons can read those. Your yes itself counts for $name alone.",
+        style = Type.small, modifier = Modifier.padding(bottom = 8.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+    )
+}
+
+/** Whose it is, when it is somebody else's. */
+private fun ownerOf(handle: String): String? = Beetle.repo.silicons.value.firstOrNull { it.handle == handle && it.role == "guest" }?.let { it.org?.title ?: it.owner?.ifBlank { null } }
+
+/** What was asked for, as it is called in the line after the answer. */
+private val TO_USE = mapOf(
+    "location" to "your location", "calendar" to "your calendar", "reminders" to "your reminders", "contacts" to "your contacts", "health" to "your health data", "photos" to "the photos you pick",
+    "clipboard" to "your clipboard", "sensors" to "the sensors", "bluetooth" to "Bluetooth", "wifi" to "your Wi-Fi", "terminal" to "the terminal", "files" to "your files", "control" to "your apps", "screen" to "your screen",
+)
+
+/** The buttons under what a silicon wants. They look alike: no colour pulls to one of them. */
 @Composable
 private fun Answers(answers: List<PermitAnswer>, busy: Boolean, onPick: (PermitAnswer) -> Unit) {
     var picked by remember { mutableStateOf<PermitAnswer?>(null) }
     answers.forEachIndexed { i, a ->
         if (i > 0) Spacer(Modifier.height(6.dp))
         Button(
-            a.words, { picked = a; onPick(a) }, Modifier.fillMaxWidth(), big = i == 0 && a.yes, enabled = !busy || picked == a, busy = busy && picked == a,
-            look = if (!a.yes) Look.Ghost else if (i == 0) Look.Accent else Look.Secondary,
+            a.words, { picked = a; onPick(a) }, Modifier.fillMaxWidth(), big = true, enabled = !busy || picked == a, busy = busy && picked == a,
+            look = Look.Secondary,
         )
     }
 }
@@ -237,7 +293,7 @@ fun ChoiceMenu(cap: String, picked: String?, may: List<String> = choicesFor(cap)
             Modifier.clip(Shapes.control).background(Ui.muted).clickable { open = true }.padding(start = 10.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val ink = when (picked) { ALWAYS, "folders" -> Ui.accent; DENY -> Ui.danger; EACH -> Ui.ink; else -> Ui.textMuted }
+            val ink = when (picked) { ALWAYS, "folders" -> Ui.accent; DENY -> Ui.secondary; EACH -> Ui.ink; else -> Ui.textMuted }
             Text(choiceWords(picked), style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500)), maxLines = 1)
             Spacer(Modifier.width(4.dp))
             PhIcon(Ph.CaretDown, size = 12.dp, tint = Ui.textMuted)
@@ -339,7 +395,7 @@ fun SiliconAccessSheet(handle: String, setup: PhoneSetup?, onDismiss: () -> Unit
 /** A few choices side by side, one of them picked: a muted squircle, the pick in white. */
 @Composable
 fun Segmented(options: List<Pair<String, String>>, picked: String, modifier: Modifier = Modifier, stretch: Boolean = false, plain: Boolean = false, onPick: (String) -> Unit) {
-    Row(modifier.clip(Shapes.control).background(Ui.muted).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clip(Shapes.control).background(Ui.muted).padding(3.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         options.forEach { (value, label) ->
             val on = value == picked
             val ink = when {
@@ -350,13 +406,13 @@ fun Segmented(options: List<Pair<String, String>>, picked: String, modifier: Mod
                 else -> Ui.ink
             }
             Box(
-                (if (stretch) Modifier.weight(1f) else Modifier)
-                    .clip(Shapes.detail).background(if (on) Ui.background else Color.Transparent)
+                (if (stretch) Modifier.weight(1f) else Modifier).fillMaxHeight()
+                    .clip(Shapes.detail).background(if (on) Ui.background else Color.Transparent).then(if (on) Modifier.border(1.dp, Ui.edge, Shapes.detail) else Modifier)
                     .clickable(enabled = !on) { onPick(value) }
                     .padding(horizontal = 9.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500)), maxLines = 1)
+                Text(label, style = Type.small.copy(color = ink, fontSize = 13.sp, fontWeight = FontWeight(500), textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = if (stretch) 3 else 1)
             }
         }
     }

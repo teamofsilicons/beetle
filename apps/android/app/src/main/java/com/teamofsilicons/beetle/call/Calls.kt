@@ -9,6 +9,8 @@ import android.telecom.DisconnectCause
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.Seat
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.CallAdded
 import com.teamofsilicons.beetle.data.CallAvailable
 import com.teamofsilicons.beetle.data.CallDevice
@@ -86,9 +88,18 @@ data class CallUi(
 /**
  * Silicon Ring calls from Beetle (as the desktop's call screen makes them, web/tabhost.js): placing
  * one to a silicon, a person or a group, answering one, its audio, and ending it. Beetle passes each
- * request on to Ring; Ring says how the call goes, read every second and a half while it is on.
+ * request on to Ring; Ring says how the call goes, read every second and a half while it is on. The phone has one
+ * call at a time, for one of the accounts on it ([seat]); what rings or goes on elsewhere is heard of for all of them.
  */
-class Calls(private val app: Application, private val api: Api, private val scope: CoroutineScope) {
+class Calls(private val app: Application) {
+    /** The account of the call here: the one it was placed from, or that it rang. */
+    var seat: Seat = Beetle.accounts.now.value
+        private set
+    private val api: Api get() = seat.api
+    private val scope: CoroutineScope get() = seat.scope
+    private fun String.isOf(s: Seat) = this == s.id || Beetle.accounts.of(this) === s
+    private fun whose(account: String): Seat = Beetle.accounts.of(account) ?: Beetle.seat
+    private val client get() = Beetle.prefs.callClient
     private val _now = MutableStateFlow<CallUi?>(null)
     val now: StateFlow<CallUi?> = _now.asStateFlow()
 
@@ -98,12 +109,12 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     val busy: Boolean get() = _now.value?.over == false
 
-    private val media = CallMedia(app, scope) { why -> scope.launch { val g = gen; if (why == DisconnectReason.PARTICIPANT_REMOVED) look(g); rejoin(g) } }
+    private val media = CallMedia(app, Beetle.always) { why -> scope.launch { val g = gen; if (why == DisconnectReason.PARTICIPANT_REMOVED) look(g); rejoin(g) } }
     val speaker: StateFlow<Boolean> get() = media.speaker
-    val camera = CallCamera(app, scope, media) { val g = gen; scope.launch { if (alive(g)) look(g) } }
+    val camera = CallCamera(app, Beetle.always, media, { seat }) { val g = gen; scope.launch { if (alive(g)) look(g) } }
     private val tones = Tones()
     private val ringer = Ringer(app)
-    private val phone = SystemPhone(app, scope, Heard())
+    private val phone = SystemPhone(app, Beetle.always, Heard())
     /** What Android calls the call on now. */
     private var phoneId = ""
 
@@ -112,15 +123,15 @@ class Calls(private val app: Application, private val api: Api, private val scop
     /** Calls let go of on this phone since Beetle started: what Beetle still says of them is a moment old. */
     private val over = HashSet<String>()
     /** The one that can be moved here, or gone back to. */
-    val away: Flow<OnCall?> = combine(_on, _now) { on, now -> elsewhere(on, Beetle.prefs.callClient, now != null && !now.over, over) }.distinctUntilChanged()
+    val away: Flow<OnCall?> = combine(_on, _now, Beetle.accounts.now) { on, now, seat -> elsewhere(on.sortedByDescending { it.account.isOf(seat) }, client, now != null && !now.over, over) }.distinctUntilChanged()
 
     /** Calls of theirs, on another device, that ask to come to this phone; newest last. */
     private val _offers = MutableStateFlow<List<CallOffer>>(emptyList())
     val offers: StateFlow<List<CallOffer>> = _offers.asStateFlow()
 
     /** Calls that go on in a group without them, which they can come onto. */
-    private val _open = MutableStateFlow<List<GroupCall>>(emptyList())
-    val open: StateFlow<List<GroupCall>> = _open.asStateFlow()
+    private val _open by own { MutableStateFlow<List<GroupCall>>(emptyList()) }
+    val open: StateFlow<List<GroupCall>> get() = _open.asStateFlow()
 
     /** Where the call here can be sent. */
     private val _places = MutableStateFlow(Places())
@@ -132,12 +143,14 @@ class Calls(private val app: Application, private val api: Api, private val scop
     val sent: StateFlow<Sent?> = _sent.asStateFlow()
 
     /** What the carbon agreed to before calls, on this phone. */
-    val notice = CallNotice(Beetle.prefs) { Beetle.store.current?.accountId?.ifBlank { null } ?: Beetle.repo.me.value?.account?.id }
+    val notice: CallNotice get() = noticeOf(Beetle.seat)
+    /** Agreed to for one account, it isn't agreed to for another. */
+    fun noticeOf(s: Seat) = CallNotice(s.prefs) { s.id.ifBlank { null } ?: s.me?.account?.id }
 
     /** Chats a video call can be placed to, as Beetle last said, by key. */
-    private val _video = MutableStateFlow<Map<String, Boolean>>(emptyMap())
-    val video: StateFlow<Map<String, Boolean>> = _video.asStateFlow()
-    private val videoAsked = HashMap<String, Long>()
+    private val _video by own { MutableStateFlow<Map<String, Boolean>>(emptyMap()) }
+    val video: StateFlow<Map<String, Boolean>> get() = _video.asStateFlow()
+    private val videoAsked by own { HashMap<String, Long>() }
 
     /** Each call placed or answered here is a generation; what an older one still does is dropped. */
     private var gen = 0
@@ -163,35 +176,30 @@ class Calls(private val app: Application, private val api: Api, private val scop
     @Volatile private var placing: Pair<String, String>? = null
 
     init {
-        scope.launch { Beetle.repo.events.collect { onFeed(it) } }
-        // Signed out: none of it is theirs any more.
-        scope.launch {
-            Beetle.store.signIn.collect {
-                if (it != null) return@collect
-                if (busy) end()             // the microphone doesn't stay in a call on a phone that is signed out
-                _on.value = emptyList()
-                _open.value = emptyList()
-                _video.value = emptyMap()
-                videoAsked.clear()
-                _ringing.value.forEach { r -> gone(r.ringid) }
-                _offers.value.forEach { o -> offerGone(o.ringid) }
-            }
-        }
+        Beetle.always.launch { Beetle.accounts.events.collect { (s, ev) -> s.inside { onFeed(s, ev) } } }
         // With a picture to look at, nobody holds the phone to their ear.
-        scope.launch { camera.sight.collect { if (it.any || it.sharing) loud() } }
+        Beetle.always.launch { camera.sight.collect { if (it.any || it.sharing) loud() } }
+    }
+
+    /** [s] was signed out of this phone: none of its calls are theirs any more. */
+    fun forget(s: Seat) = s.inside {
+        if (busy && seat === s) end()             // the microphone doesn't stay in a call on a phone that is signed out
+        _on.update { l -> l.filterNot { it.account.isOf(s) } }
+        _ringing.value.filter { it.account.isOf(s) }.forEach { gone(it.ringid) }
+        _offers.value.filter { it.account.isOf(s) }.forEach { offerGone(it.ringid) }
     }
 
     /** Whether calls coming in ring in Beetle on this phone: they do, unless the carbon turned that off here. */
     val ringsHere: Boolean get() = ringsHere(Beetle.prefs.ringHere)
 
-    private val asks get() = CallAsks(Beetle.prefs.callClient, phoneName, notice)
+    private fun asks(s: Seat) = CallAsks(client, phoneName, noticeOf(s))
 
     /** A headset's button, a car, a watch, or another call, by way of Android. */
     private inner class Heard : SystemPhone.Told {
         override fun answered(id: String) {
             val r = _ringing.value.firstOrNull { it.ringid == id } ?: return
             // Nothing can be asked there: a yes to the older notice is enough for the sound, and silicons don't see then.
-            val may = (notice.agreed || notice.before) && ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val may = noticeOf(whose(r.account)).let { it.agreed || it.before } && ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             // With sound only: a button that can't be seen never opens the camera.
             if (may) answer(r)
             // What a call needs first is asked on its screen.
@@ -205,28 +213,28 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     // ---------- calls coming in ----------
 
-    private fun onFeed(ev: JsonObject) {
+    private fun onFeed(s: Seat, ev: JsonObject) {
         when (ev.type) {
             "calls" -> {
                 val list = ev.arr("ringing")?.mapNotNull { runCatching { it.decode<Ringing>() }.getOrNull() }.orEmpty()
                 val ids = list.map { it.ringid }.toSet()
-                _ringing.value.filter { it.ringid !in ids }.forEach { gone(it.ringid) }
+                _ringing.value.filter { it.account.isOf(s) && it.ringid !in ids }.forEach { gone(it.ringid) }
                 list.forEach { ringIn(it) }
-                on(ev)
-                open(ev)
+                on(s, ev)
+                open(s, ev)
                 // The whole set, on every new connection: what is over meanwhile goes.
                 val asked = ev.arr("offers")?.mapNotNull { runCatching { it.decode<CallOffer>() }.getOrNull() }.orEmpty()
-                _offers.value.filter { o -> asked.none { it.ringid == o.ringid } }.forEach { offerGone(it.ringid) }
+                _offers.value.filter { o -> o.account.isOf(s) && asked.none { it.ringid == o.ringid } }.forEach { offerGone(it.ringid) }
                 asked.forEach { offerIn(it) }
             }
-            "call.on" -> on(ev)
-            "call.open" -> open(ev)
+            "call.on" -> on(s, ev)
+            "call.open" -> open(s, ev)
             "call.ring" -> ev.obj("call")?.let { runCatching { it.decode<Ringing>() }.getOrNull() }?.let { ringIn(it) }
-            "call.gone" -> ev.str("ringid")?.let { gone(it) }
+            "call.gone" -> ev.str("ringid")?.let { id -> if (_ringing.value.none { it.ringid == id && !it.account.isOf(s) }) gone(id) }
             // Another of their devices has it now. The call goes on there, so it is let go of here, never left.
             "call.moved" -> {
                 val id = ev.str("ringid")
-                if (id != null && id == _now.value?.ringid && busy && ev.str("client") != Beetle.prefs.callClient) finish(movedTo(ev.obj("to")?.str("name") ?: ev.str("device")))
+                if (id != null && id == _now.value?.ringid && busy && ev.str("client") != client) finish(movedTo(ev.obj("to")?.str("name") ?: ev.str("device")))
             }
             "call.offer" -> ev.obj("offer")?.let { runCatching { it.decode<CallOffer>() }.getOrNull() }?.let { o ->
                 // The call here, sent from here or from another of their devices: it waits for that one.
@@ -237,26 +245,35 @@ class Calls(private val app: Application, private val api: Api, private val scop
         }
     }
 
-    private fun on(ev: JsonObject) { _on.value = ev.arr("on")?.mapNotNull { runCatching { it.decode<OnCall>() }.getOrNull() }.orEmpty() }
+    private fun on(s: Seat, ev: JsonObject) {
+        val its = ev.arr("on")?.mapNotNull { runCatching { it.decode<OnCall>() }.getOrNull()?.copy(account = s.id) }.orEmpty()
+        _on.update { l -> l.filterNot { it.account.isOf(s) } + its }
+    }
 
-    private fun open(ev: JsonObject) { _open.value = ev.arr("open")?.mapNotNull { runCatching { it.decode<GroupCall>() }.getOrNull() }?.filter { it.ringid.isNotBlank() && it.cid.isNotBlank() }.orEmpty() }
+    private fun open(s: Seat, ev: JsonObject) {
+        _open.value = ev.arr("open")?.mapNotNull { runCatching { it.decode<GroupCall>() }.getOrNull()?.copy(account = s.id) }?.filter { it.ringid.isNotBlank() && it.cid.isNotBlank() }.orEmpty()
+    }
 
-    /** The one that goes on in the chat [key] without them. */
+    /** The one that goes on in the chat [key] of this account without them. */
     fun going(key: String): GroupCall? = _open.value.firstOrNull { it.key == key }
 
-    /** A call rings this carbon (the feed while Beetle is open, push otherwise). */
-    fun ringIn(r: Ringing) {
+    /** A call rings this carbon (the feed while Beetle is open, push otherwise), in the account that is worked for. */
+    fun ringIn(said: Ringing) {
+        val s = Beetle.seat
+        val r = said.copy(account = s.id)
         if (r.ringid.isBlank() || r.ringid == _now.value?.ringid) return
         val known = _ringing.value.firstOrNull { it.ringid == r.ringid }
+        // It rings two of their accounts: once is enough, in the first.
+        if (known != null && known.account != r.account) return
         _ringing.update { list -> list.filterNot { it.ringid == r.ringid } + r }
         if (known != null) {
             // It became a video call while it rang (or rings someone more): the screen follows by itself, a notification is told.
-            if (ringsHere && known.copy(expiresInMs = null) != r.copy(expiresInMs = null)) Beetle.notifier.incomingCallChanged(r)
+            if (ringsHere && known.copy(expiresInMs = null) != r.copy(expiresInMs = null)) s.notifier.incomingCallChanged(r)
             return
         }
         // Ring stops a ring after a minute and says so; it goes by itself too, in case that word is lost.
         val left = r.expiresInMs?.takeIf { it > 0 }?.coerceAtMost(120_000) ?: 60_000
-        scope.launch { delay(left + 3_000); gone(r.ringid) }
+        s.scope.launch { delay(left + 3_000); gone(r.ringid) }
         if (ringsHere) ring(r)
     }
 
@@ -266,15 +283,15 @@ class Calls(private val app: Application, private val api: Api, private val scop
             ringer.ring()
             runCatching { app.startActivity(CallActivity.incoming(app, r).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         } else {
-            Beetle.notifier.incomingCall(r)
+            whose(r.account).notifier.incomingCall(r)
         }
     }
 
     /** The ringing screen was left: what still rings goes on in notifications, where it can be answered or declined. */
     fun leftRinging() {
-        if (busy || !ringsHere) return
+        if (busy) return
         ringer.stop()
-        _ringing.value.forEach { Beetle.notifier.incomingCallLeft(it) }
+        _ringing.value.forEach { r -> whose(r.account).let { s -> if (ringsHere(s.prefs.ringHere)) s.notifier.incomingCallLeft(r) } }
     }
 
     /** Keeps a call ringing here in mind without ringing again (a call opened from its notification). */
@@ -285,33 +302,40 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     /** A call stopped ringing here: answered or declined elsewhere, given up, or missed. */
     fun gone(ringid: String) {
+        val s = _ringing.value.firstOrNull { it.ringid == ringid }?.let { whose(it.account) } ?: Beetle.seat
         _ringing.update { l -> l.filterNot { it.ringid == ringid } }
         if (_ringing.value.isEmpty()) ringer.stop()
-        Beetle.notifier.cancelCall(ringid)
+        s.notifier.cancelCall(ringid)
         if (ringid != phoneId || !busy) phone.end(ringid, DisconnectCause.REMOTE)
     }
 
     fun decline(ringid: String, invitation: String? = null) {
-        val inv = invitation ?: _ringing.value.firstOrNull { it.ringid == ringid }?.invitation
+        com.teamofsilicons.beetle.count.Count.control("call.decline")
+        val r = _ringing.value.firstOrNull { it.ringid == ringid }
+        val inv = invitation ?: r?.invitation
+        val s = r?.let { whose(it.account) } ?: Beetle.seat
         phone.end(ringid, DisconnectCause.REJECTED)
-        gone(ringid)
-        scope.launch { runCatching { api.post("/api/calls/${Api.enc(ringid)}/decline", json("invitation" to inv)) } }
+        s.inside { gone(ringid) }
+        s.scope.launch { runCatching { s.api.post("/api/calls/${Api.enc(ringid)}/decline", json("invitation" to inv)) } }
     }
 
     /** Answers a call ringing here, [video]: with their own camera on. A call on now ends, as "End and answer" does on a phone. */
     fun answer(r: Ringing, video: Boolean = false) {
+        com.teamofsilicons.beetle.count.Count.control(if (video) "call.answer_video" else "call.answer")
         val ringid = r.ringid
         val inv = r.invitation ?: _ringing.value.firstOrNull { it.ringid == ringid }?.invitation
+        val s = whose(r.account)
         ringer.stop()
-        Beetle.notifier.cancelCall(ringid)
+        s.notifier.cancelCall(ringid)
         _ringing.update { l -> l.filterNot { it.ringid == ringid } }
         if (busy) end()
+        seat = s
         this.invitation = inv
         phoneId = ringid
         phone.begin(ringid, r.from.label, incoming = true, video = r.video == true)
         phone.answer(ringid, video)
         start(CallUi(key = null, title = r.from.label, who = r.from, group = r.group, incoming = true, ringid = ringid, phase = Phase.Joining, words = "Joining…", video = r.video == true), camera = video) {
-            api.post("/api/calls/${Api.enc(ringid)}/answer", asks.answer(inv)).decode<PlacedCall>()
+            s.api.post("/api/calls/${Api.enc(ringid)}/answer", asks(s).answer(inv)).decode<PlacedCall>()
         }
     }
 
@@ -322,42 +346,47 @@ class Calls(private val app: Application, private val api: Api, private val scop
     fun move(c: OnCall) {
         if (busy && _now.value?.ringid == c.ringid) return
         if (busy) end()
+        val s = whose(c.account)
+        seat = s
         over.remove(c.ringid)
         invitation = null
         phoneId = c.ringid
         phone.begin(c.ringid, c.with.label, incoming = false, video = c.video == true)
         start(CallUi(key = null, title = c.with.label, who = c.with, group = c.group, ringid = c.ringid, phase = Phase.Joining, words = "Moving the call here…", video = c.video == true)) {
-            api.post("/api/calls/${Api.enc(c.ringid)}/media", asks.media(take = true)).decode<PlacedCall>()
+            s.api.post("/api/calls/${Api.enc(c.ringid)}/media", asks(s).media(take = true)).decode<PlacedCall>()
         }
     }
 
     /** Comes onto a group's call that goes on without them, as they are: nobody is rung. */
     fun join(c: GroupCall, title: String, who: Who, video: Boolean = false) {
         if (busy) return
+        val s = whose(c.account)
+        seat = s
         over.remove(c.ringid)
         invitation = null
         phoneId = c.ringid
         phone.begin(c.ringid, title.ifBlank { who.label }, incoming = false, video = video)
         start(CallUi(key = c.key, title = title, who = who, group = true, ringid = c.ringid, phase = Phase.Joining, words = "Joining…", video = video || c.video == true), camera = video) {
-            api.post("/api/calls/${Api.enc(c.ringid)}/join", asks.media()).decode<PlacedCall>()
+            s.api.post("/api/calls/${Api.enc(c.ringid)}/join", asks(s).media()).decode<PlacedCall>()
         }
     }
 
     // ---------- between their devices ----------
 
     /** A call of theirs on another device asks to come here (the feed while Beetle is open, push otherwise). It never rings: it is they who asked. */
-    fun offerIn(o: CallOffer) {
+    fun offerIn(said: CallOffer) {
+        val s = Beetle.seat
+        val o = said.copy(account = s.id)
         if (o.ringid.isBlank() || (busy && o.ringid == _now.value?.ringid)) return
-        val asked = o.copy(with = Beetle.repo.known(o.with))
+        val asked = o.copy(with = s.repo.known(o.with))
         _offers.update { l -> l.filterNot { it.ringid == o.ringid } + asked }
-        scope.launch { delay(offerLasts(o.expiresInMs)); if (_offers.value.any { it === asked }) offerGone(o.ringid) }
-        if (!asking) Beetle.notifier.callOffer(asked)
+        s.scope.launch { delay(offerLasts(o.expiresInMs)); if (_offers.value.any { it === asked }) offerGone(o.ringid) }
+        if (!asking) s.notifier.callOffer(asked)
     }
 
     /** Taken, turned down, taken back, over, or after a minute. The device that sent the call hears what became of it. */
     fun offerGone(ringid: String, reason: String? = null) {
-        _offers.update { l -> l.filterNot { it.ringid == ringid } }
-        Beetle.notifier.cancelCallOffer(ringid)
+        taking(ringid)
         val was = _sent.value
         if (was == null || ringid != _now.value?.ringid) return
         _sent.value = null
@@ -366,14 +395,18 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     /** They take it: nothing asks any more, while the call comes. */
     fun taking(ringid: String) {
+        val s = offeredTo(ringid)
         _offers.update { l -> l.filterNot { it.ringid == ringid } }
-        Beetle.notifier.cancelCallOffer(ringid)
+        s.notifier.cancelCallOffer(ringid)
     }
+
+    private fun offeredTo(ringid: String): Seat = _offers.value.firstOrNull { it.ringid == ringid }?.let { whose(it.account) } ?: Beetle.seat
 
     /** "Not here". */
     fun refuse(ringid: String) {
+        val s = offeredTo(ringid)
         offerGone(ringid)
-        scope.launch { runCatching { api.delete("/api/calls/${Api.enc(ringid)}/send") } }
+        s.scope.launch { runCatching { s.api.delete("/api/calls/${Api.enc(ringid)}/send") } }
     }
 
     private var asking = false
@@ -381,7 +414,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
     fun asksHere(on: Boolean) {
         if (asking == on) return
         asking = on
-        _offers.value.forEach { if (on) Beetle.notifier.cancelCallOffer(it.ringid) else Beetle.notifier.callOffer(it) }
+        _offers.value.forEach { o -> whose(o.account).notifier.let { if (on) it.cancelCallOffer(o.ringid) else it.callOffer(o) } }
     }
 
     /** Asks which of their devices the call here can go to. */
@@ -426,14 +459,14 @@ class Calls(private val app: Application, private val api: Api, private val scop
     private fun pathOf(key: String) = if (key.startsWith("s:")) "/api/silicons/${Api.enc(key.removePrefix("s:"))}" else "/api/chats/${Api.enc(key.removePrefix("c:"))}"
 
     /** Whether calls can be placed to [key], and with video. "silicon_video": this app can show what silicons see, whether or not the carbon agreed to it yet. */
-    private suspend fun available(key: String) = api.get("${pathOf(key)}/call?silicon_video=1").decode<CallAvailable>()
+    private suspend fun available(key: String, api: Api) = api.get("${pathOf(key)}/call?silicon_video=1").decode<CallAvailable>()
 
     /** Whether a video call can be placed to [key]: Beetle is asked once in a while. */
     fun askVideo(key: String) {
         if (!(key.startsWith("s:") || key.startsWith("c:")) || System.currentTimeMillis() - (videoAsked[key] ?: 0) < 600_000) return
         videoAsked[key] = System.currentTimeMillis()
-        scope.launch {
-            val got = try { available(key) } catch (_: ApiError) { videoAsked.remove(key); return@launch }
+        Beetle.scope.launch {
+            val got = try { available(key, Beetle.api) } catch (_: ApiError) { videoAsked.remove(key); return@launch }
             _video.update { it + (key to got.films) }
         }
     }
@@ -443,21 +476,23 @@ class Calls(private val app: Application, private val api: Api, private val scop
     /** Calls the chat [key]: a silicon here (`s:`), or the people of a chat (`c:`), one or several. [video]: with the carbon's camera on. */
     fun place(key: String, title: String, who: Who, group: Boolean, video: Boolean = false) {
         if (busy) return
+        val s = Beetle.seat
+        seat = s
         val at = pathOf(key)
         val callKey = UUID.randomUUID().toString()
         invitation = null
         phoneId = callKey
         phone.begin(callKey, title.ifBlank { who.label }, incoming = false, video = video)
         start(CallUi(key = key, title = title, who = who, group = group, video = video), camera = video) {
-            val info = available(key)
+            val info = available(key, s.api)
             if (!info.available) {
-                val viaInterface = Beetle.repo.me.value?.host?.viaInterface == true
+                val viaInterface = s.repo.me.value?.host?.viaInterface == true
                 throw ApiError(409, "ring_unavailable", if (viaInterface) "Calling needs Silicon Ring. Sign out and in again, and allow Silicon Ring when Silicon Accounts asks." else "Calling from Beetle isn’t set up here.")
             }
             // A group is rung one person after another while this waits (server/routes-chat.js), as on the desktop.
             if (group && !key.startsWith("s:")) placing = "$at/call/stop" to callKey
             try {
-                api.post("$at/call", asks.place(callKey, video)).decode<PlacedCall>()
+                s.api.post("$at/call", asks(s).place(callKey, video)).decode<PlacedCall>()
             } finally {
                 if (placing?.second == callKey) placing = null
             }
@@ -468,6 +503,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
 
     private fun start(ui: CallUi, camera: Boolean = false, ask: suspend () -> PlacedCall) {
         val g = ++gen
+        val s = seat
         call = null
         self = null
         began = if (ui.group && ui.key != null) null else CallTitle(ui.who, ui.title, ui.group)
@@ -498,7 +534,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
             }
             // Hung up while Ring was asked: the call it made is left at once.
             if (!alive(g)) {
-                placed.call.ringid.takeIf { it.isNotBlank() }?.let { runCatching { api.post("/api/calls/${Api.enc(it)}/leave", json()) } }
+                placed.call.ringid.takeIf { it.isNotBlank() }?.let { runCatching { s.api.post("/api/calls/${Api.enc(it)}/leave", json()) } }
                 return@launch
             }
             // Moved here, it goes on as it was there.
@@ -545,7 +581,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
             delay(800L * tries)
             if (!alive(g)) break
             try {
-                val grant = api.post("/api/calls/${Api.enc(c.ringid)}/media", asks.media()).decode<MediaAgain>().media ?: continue
+                val grant = api.post("/api/calls/${Api.enc(c.ringid)}/media", asks(seat).media()).decode<MediaAgain>().media ?: continue
                 if (!alive(g)) break
                 camera.sees(grant.siliconVideo)
                 ok = media.connect(grant, _now.value?.muted == true)
@@ -583,7 +619,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         call = c
         if (c.video == true) set { it.copy(video = true) }
         if (_now.value?.over != false) return
-        if (self == null) self = c.meAmong(Beetle.store.current?.accountId?.ifBlank { null } ?: Beetle.repo.me.value?.account?.id, _now.value?.incoming == true, invitation)
+        if (self == null) self = c.meAmong(seat.id.ifBlank { null } ?: seat.me?.account?.id, _now.value?.incoming == true, invitation)
         val me = self?.key.orEmpty()
         // Not a hanging up of theirs, so it is said.
         if (c.wasRemoved(me)) { finish("You were removed from the call"); return }
@@ -641,7 +677,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
     fun add(who: List<Who>) {
         val ui = _now.value ?: return
         val ringid = ui.ringid ?: return
-        if (who.isEmpty() || !canAdd(ui, Beetle.repo.features.value)) return
+        if (who.isEmpty() || !canAdd(ui, seat.repo.features.value)) return
         val g = gen
         val ids = who.map { it.id }.toSet()
         coming = coming + who
@@ -738,9 +774,10 @@ class Calls(private val app: Application, private val api: Api, private val scop
         if (ui.over) { _now.value = null; return }
         val ringid = call?.ringid ?: ui.ringid
         finish("Call ended")
-        if (ringid != null) scope.launch { runCatching { api.post("/api/calls/${Api.enc(ringid)}/leave", json()) } }
+        val s = seat
+        if (ringid != null) s.scope.launch { runCatching { s.api.post("/api/calls/${Api.enc(ringid)}/leave", json()) } }
         // Still being placed: nobody more is rung (the call it makes is then left, see start()).
-        else placing?.let { (stop, k) -> placing = null; scope.launch { runCatching { api.post(stop, json("key" to k)) } } }
+        else placing?.let { (stop, k) -> placing = null; s.scope.launch { runCatching { s.api.post(stop, json("key" to k)) } } }
     }
 
     private fun finish(text: String) {
@@ -758,7 +795,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         seen()
         phone.end(phoneId)
         CallService.stop(app)
-        scope.launch {
+        Beetle.always.launch {
             delay(3_000)
             if (_now.value === done) _now.value = null
         }
@@ -784,7 +821,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
     companion object {
         private val ENDED = mapOf(
             "completed" to "Call ended", "cancelled" to "Call cancelled", "declined" to "Declined", "missed" to "No answer",
-            "busy" to "Busy", "failed" to "The call failed", "server_restart" to "The call was cut off",
+            "busy" to "Busy", "failed" to "The call didn’t go through", "server_restart" to "The call was cut off on our side",
         )
 
         /** Nobody picking up a call of several ends it as its last ring did: for several people, no one picked up. */
@@ -804,7 +841,7 @@ class Calls(private val app: Application, private val api: Api, private val scop
         /** Opens the call screen to call the chat [key] (it asks for the call notice and the microphone first). */
         fun open(context: Context, key: String, title: String, who: Who, group: Boolean, video: Boolean = false) {
             // This sign-in never asked for Ring: one press mends that, a call that can only fail doesn't.
-            if (Apps.of("ring") == Apps.NOT_ASKED) Told.say("To call, Beetle needs your sign-in for Silicon Ring.", "Sign in again") { SignInFlow.start(context) }
+            if (Apps.of("ring") == Apps.NOT_ASKED) Told.say("To call, Beetle needs your sign-in for Silicon Ring.", "Sign in again") { SignInFlow.again(context) }
             else context.startActivity(CallActivity.place(context, key, title, who, group, video))
         }
 

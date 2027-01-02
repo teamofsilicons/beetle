@@ -253,7 +253,7 @@ internal object WidgetImages {
         if (!url.startsWith("https://")) return
         if ((failed[url] ?: 0) > System.currentTimeMillis() - 10 * 60_000L || !loading.add(url)) return
         val app = context.applicationContext
-        Beetle.scope.launch(Dispatchers.IO) {
+        Beetle.always.launch(Dispatchers.IO) {
             try {
                 val ok = client.newCall(Request.Builder().url(url).header("User-Agent", "Beetle-widget").build()).execute().use { res ->
                     val body = res.body

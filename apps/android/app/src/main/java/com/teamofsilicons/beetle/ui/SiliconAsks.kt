@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.accounts.own
 import com.teamofsilicons.beetle.data.SiliconAsk
 import com.teamofsilicons.beetle.data.SiliconAskWhole
 import com.teamofsilicons.beetle.data.SiliconAsks
@@ -60,9 +61,9 @@ import java.io.File
 /** The answers given on this phone, and what comes of them. */
 private object Answers {
     /** Asks for the one approval Silicon Accounts may want before a silicon is made. */
-    val maker by lazy { CreateModel(null, form = false) }
+    val maker by own { CreateModel(null, form = false) }
     /** Said yes to here, and where they were then: its chat opens when it is ready, unless they went on to something else. */
-    private val said = mutableMapOf<String, Screen>()
+    private val said by own { mutableMapOf<String, Screen>() }
 
     /** Runs [what]; when Beetle refuses, says why. */
     suspend fun tried(what: suspend () -> Unit): Boolean = try { what(); true } catch (e: ApiError) { Told.say(e.saying); false }
@@ -86,7 +87,7 @@ private object Answers {
             Beetle.repo.loadRail()
             launch { Beetle.repo.loadSilicons() }
             val name = a.who.label
-            if (Beetle.phone.inFront && nav.top == from) { Feel.receive(); Told.say("$name is live. Say hello."); nav.openChat("s:$h") }
+            if (Beetle.inFront && nav.top == from) { Feel.receive(); Told.say("$name is live. Say hello."); nav.openChat("s:$h") }
             else Told.say("$name is live.", "Open") { nav.openChat("s:$h") }
         }
     }

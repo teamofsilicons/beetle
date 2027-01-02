@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.home
 
+import com.teamofsilicons.beetle.ui.LocalGround
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,7 +82,7 @@ fun HomeModelsScreen(nav: Nav) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar("Which model does what", onBack = { nav.back() })
         PageBody {
             if (m.lanes.isEmpty()) {
@@ -121,7 +122,7 @@ fun HomeLaneScreen(id: String, nav: Nav) {
     var held by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(id) { if (m.lane(id) == null) m.read() }
 
-    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+    Column(Modifier.fillMaxSize().background(LocalGround.current)) {
         TopBar(lane?.label ?: "Models", onBack = { nav.back() })
         PageBody {
             if (lane == null) {

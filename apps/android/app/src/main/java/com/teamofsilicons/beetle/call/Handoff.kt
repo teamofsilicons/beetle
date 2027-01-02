@@ -45,4 +45,4 @@ fun callWith(o: CallOffer): String = o.with.label.ifBlank { "Your call" } + if (
 /** "From iPhone 17", where the call is now. */
 fun offerFrom(o: CallOffer): String? = o.from?.let { it.name?.ifBlank { null } ?: it.app?.ifBlank { null } }?.let { "From $it" }
 
-fun CallOffer.asCall() = OnCall(ringid = ringid, state = "active", with = with, group = group, count = count, device = from, video = video)
+fun CallOffer.asCall() = OnCall(ringid = ringid, state = "active", with = with, group = group, count = count, device = from, video = video, account = account)

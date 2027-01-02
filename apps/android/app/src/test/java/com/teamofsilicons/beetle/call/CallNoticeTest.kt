@@ -91,8 +91,8 @@ class CallNoticeTest {
     }
 
     @Test fun `the words are the same in every Beetle`() {
-        assertEquals("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.", CallNotice.RECORDED)
-        assertEquals("Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.", CallNotice.HEARD)
-        assertEquals("This has changed: silicons can now see video and shared screens on calls.", CallNotice.CHANGED)
+        assertEquals("Every call is recorded and written down, so you can look up later what was said. Everyone who was on it can do that too. Video isn’t recorded.", CallNotice.RECORDED)
+        assertEquals("Silicon Ring keeps the recording, and Deepgram writes down what’s said. When a silicon is on the call, OpenAI hears it, and sees your camera or your screen while you share them.", CallNotice.HEARD)
+        assertEquals("New since you agreed: silicons can now see your camera and your screen while you share them.", CallNotice.CHANGED)
     }
 }
