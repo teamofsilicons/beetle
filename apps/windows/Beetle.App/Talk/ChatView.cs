@@ -23,7 +23,7 @@ public sealed partial class ChatView : Grid, IThread
         Thread = new Thread_(this);
         Composer = new Composer(this);
         _drop = Round(Col(8, Icon("paperclip", 30, Skin.Accent), Text("Drop to attach", 17, Skin.Accent, FontWeights.SemiBold)).At(HorizontalAlignment.Center, VerticalAlignment.Center), Skin.B(0xF4F7FF, 0.95), 20, null, Skin.Accent).With(b => { b.Margin = new(14); b.IsHitTestVisible = false; b.Visibility = Visibility.Collapsed; });
-        var talk = Col(0, _head, _going, _pinned, _banners, _middle.Grow(), _foot);
+        var talk = Col(0, _head, new AskedCards(chat), _going, _pinned, _banners, _middle.Grow(), _foot);
         ColumnDefinitions.Add(new());
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });

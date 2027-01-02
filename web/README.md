@@ -24,6 +24,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `foot.js`, `foot-say.js` | The panel at the foot of the list: you, and what is left of your AI accounts |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
+| `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
 | `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
 | `call-*.js`, `oncall.js`, `camera.js` | Calls and video. `call-past.js` is a call that is over, opened from its card in a chat (`tab/calls.js`) |

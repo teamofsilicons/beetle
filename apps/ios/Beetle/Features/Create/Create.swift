@@ -54,6 +54,7 @@ struct NewSiliconScreen: View {
                 if s.stage == "deployed" { m.bring(s) } else { Beetle.nav.close(.newSilicon(resume: nil)); Beetle.nav.go(.newSilicon(resume: s.handle)) }
             }
         }
+        .onChange(of: SiliconAsks.shared.filled) { if m.resume == nil { m = CreateModel.current(resume: nil) } }
         .onChange(of: m.notice) { _, n in
             guard let n else { return }
             Toast.show(n)
@@ -95,6 +96,13 @@ private struct CreateWhoPage: View {
     private func page(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(spacing: 0) {
+                if let by = m.request?.by {
+                    HStack(spacing: 8) {
+                        Text(verbatim: "\(by) asked for this one. Change what you like, then create it.").type(Txt.small).frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Start an empty one") { SiliconAsks.shared.startEmpty() }.font(Txt.small.font).foregroundStyle(Ui.accent)
+                    }
+                    .padding(.top, 14)
+                }
                 picture.padding(.top, 20)
                 CreateLabeled("Name") {
                     CreateInput(text: Binding(get: { m.name }, set: { m.named($0) }), placeholder: "Pebble")

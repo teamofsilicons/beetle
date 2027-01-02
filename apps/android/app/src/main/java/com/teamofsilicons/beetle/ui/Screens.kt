@@ -259,7 +259,9 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     var held by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var hidden by remember { mutableStateOf(false) }
-    var requests by remember(invitations.isEmpty()) { mutableStateOf(false) }
+    val asks by com.teamofsilicons.beetle.data.SiliconAsks.now.collectAsState()
+    val waiting = invitations.size + asks.waiting.size
+    var requests by remember(waiting == 0) { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val needsHome = remember(me, home, silicons) { repo.needsHome() }
@@ -297,7 +299,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
         AwayCallBar()
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = {
             refreshing = true
-            scope.launch { repo.loadRail(); repo.loadHome(); refreshing = false }
+            scope.launch { com.teamofsilicons.beetle.data.SiliconAsks.load(); repo.loadRail(); repo.loadHome(); refreshing = false }
         }, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
                 // Keep the top anchored when requests arrive above the first chat.
@@ -316,10 +318,10 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                         PhIcon(Ph.CaretRight, size = 16.dp, tint = Ui.accent)
                     }
                 }
-                if (invitations.isNotEmpty() && !searching && !reordering) item("requests") {
+                if ((waiting > 0 || asks.blocked.isNotEmpty()) && !searching && !reordering) item("requests") {
                     ListRow("Requests", chevron = true, onClick = { requests = true },
                         leading = { Box(Modifier.width(48.dp), contentAlignment = Alignment.Center) { PhIcon(Ph.UserPlus, size = 22.dp, tint = Ui.soft) } },
-                        trailing = { UnreadCount(invitations.size) })
+                        trailing = if (waiting > 0) ({ UnreadCount(waiting) }) else null)
                 }
                 items(if (reordering) shown.take(pins.size) else shown, key = { it.key }) { item ->
                     val key = item.key
@@ -378,10 +380,12 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     }
     if (requests) Sheet({ requests = false }, title = "Requests") {
         LazyColumn {
+            items(asks.waiting, key = { it.id }) { a -> SiliconAskRow(a) { requests = false; nav.go(Screen.SiliconAsk(a.id)) } }
             items(invitations, key = { it.kind + it.id }) { inv ->
                 val cid = inv.cid?.takeIf { inv.kind == "request" && it.isNotBlank() }
                 if (cid == null) InvitationRow(inv) else RequestRow(inv) { requests = false; nav.openChat("c:$cid") }
             }
+            items(asks.blocked, key = { "blocked:" + it.id }) { SiliconAskBlocked(it) }
         }
     }
     if (creating) Sheet({ creating = false }) {

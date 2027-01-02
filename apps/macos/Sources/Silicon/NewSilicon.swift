@@ -27,6 +27,7 @@ struct NewSiliconPage: View {
         }
         .task { if m.resume != nil && m.spec == nil { await m.load() }; if m.resume == nil { naming = m.name.isBlank } }
         .onChange(of: m.notice) { if let n = m.notice { Toast.show(n); m.notice = nil } }
+        .onChange(of: SiliconAsks.shared.filled) { if m.resume == nil { m = CreateModel.current(resume: nil) } }
         .onChange(of: m.done) { if let s = m.done { live(s) } }
         .onAppear { if let s = m.done { live(s) } }
         .sheet(isPresented: $bringing) { BringSheet { s in bringing = false; if let s { m.bring(s) } } }
@@ -53,6 +54,7 @@ struct NewSiliconPage: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let by = m.request?.by { Text(verbatim: "\(by) asked for this one. Change what you like, then create it.").type(Txt.small) }
             HStack(alignment: .top, spacing: 24) {
                 FaceTile(seed: m.seed, photo: m.photo.map(Image.init(native:)), pick: { m.pick($0) }, shuffle: { m.shuffle() })
                 VStack(alignment: .leading, spacing: 14) {

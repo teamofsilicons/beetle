@@ -530,7 +530,9 @@ class Notifier(private val app: Application) {
      */
     suspend fun notice(id: String, silicon: Who?, title: String, text: String, link: String?, chatKey: String?, seq: Long = 0, hush: Boolean = false) {
         if (!allowed(app)) return
+        val ask = link?.let { com.teamofsilicons.beetle.data.SiliconAsk.linked(it, Beetle.api.base) }
         val target = when {
+            ask != null -> MainActivity.screenIntent(app, "requests/$ask")
             link != null && Uri.parse(link).scheme in setOf("http", "https") -> Intent(Intent.ACTION_VIEW, Uri.parse(link))
             chatKey != null -> MainActivity.chatIntent(app, chatKey)
             else -> MainActivity.chatIntent(app, null)

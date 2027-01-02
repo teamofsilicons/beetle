@@ -91,6 +91,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -119,8 +120,11 @@ class Approval {
 
 enum class HintTone { Plain, Good, Bad }
 
-/** A silicon being made (or, with [resume], one made earlier and never deployed, being finished). */
-class CreateModel(val resume: String?, private val start: Boolean = false) : ViewModel() {
+/**
+ * A silicon being made (or, with [resume], one made earlier and never deployed, being finished; [start]: at once).
+ * Without its [form] it only asks for the approval (SiliconAsks.kt).
+ */
+class CreateModel(val resume: String?, private val start: Boolean = false, form: Boolean = true) : ViewModel() {
     private val api = Beetle.api
 
     var page by mutableIntStateOf(if (resume != null) 2 else 1)
@@ -194,6 +198,11 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
     /** Said once it is live, in place of the hello: the apps that couldn't be installed. */
     var missed: String? = null
 
+    /** What a silicon asked for (SiliconAsks.kt) is on this form, to be changed before it is made. */
+    var request by mutableStateOf<Asked?>(null)
+        private set
+    class Asked(val id: String, val by: String)
+
     private var seq = 0
     private var checking: Job? = null
     /** Nothing was refused, Beetle only didn't answer: the steps stay, and trying again goes on from there. */
@@ -204,12 +213,8 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
 
     init {
         if (resume != null) viewModelScope.launch { load(); if (start && spec != null) deploy() }
-        else {
-            kept?.let { f ->
-                name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
-                touched = f.touched; idOpen = f.idOpen; setup = f.setup; advanced = f.advanced
-                if (handle.isNotEmpty()) onId()
-            }
+        else if (form) {
+            kept?.let(::take)
             kept = null
             viewModelScope.launch {
                 blueprint = runCatching { api.get("/api/blueprint").decode<Blueprint>() }.getOrNull()?.takeIf { it.minds.isNotEmpty() }
@@ -222,13 +227,16 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
     /** Something was filled in or chosen: it can be let go of ([startOver]). */
     val changed: Boolean get() = name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup()
 
+    private fun take(f: Form) {
+        name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
+        touched = f.touched; idOpen = f.idOpen; setup = f.setup; advanced = f.advanced; request = f.request
+        onId()
+    }
+
+    /** An empty form instead, or the one they were at before a silicon's request was put on it. */
     fun startOver() {
-        seq += 1
-        checking?.cancel()
-        name = ""; handle = ""; about = ""; touched = false; idOpen = false; idOk = false
-        seed = Creature.newSeed(); photo = null; photoBytes = null; photoMime = null
-        setup = Setup(); advanced = false
-        hinted(SiliconId.HINT)
+        take(aside ?: Form(null, "", "", "", Creature.newSeed(), null, null, null, touched = false, idOpen = false, Setup(), advanced = false))
+        aside = null
         settled()
         issues = emptyList(); needsHome = false
     }
@@ -236,13 +244,13 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
     /** Left before it was made: what was filled in is there the next time. */
     override fun onCleared() {
         if (resume == null && spec == null && changed) {
-            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced)
+            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced, request)
         }
     }
 
     private class Form(
         val owner: String?, val name: String, val handle: String, val about: String, val seed: String, val photo: Uri?, val bytes: ByteArray?, val mime: String?,
-        val touched: Boolean, val idOpen: Boolean, val setup: Setup, val advanced: Boolean,
+        val touched: Boolean, val idOpen: Boolean, val setup: Setup, val advanced: Boolean, val request: Asked? = null,
     )
 
     suspend fun load() {
@@ -400,7 +408,11 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         if (s == null) {
             mark("account", StepState.Run)
             try {
-                s = making.account(handle, json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed, "advanced" to setup.wire())).decode<SiliconSpec>()
+                val body = json(
+                    "request" to request?.id, "handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed,
+                    "advanced" to (setup.wire() ?: request?.let { JsonNull }),
+                )
+                s = making.account(handle, body).decode<SiliconSpec>()
             } catch (e: ApiError) {
                 unfinished = Making.unfinished(e)
                 if (unfinished) return fail("account", e.saying)
@@ -409,6 +421,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
                 return null
             }
             spec = s
+            if (request != null) { kept = aside; aside = null }
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             s.seed?.takeIf { it.isNotBlank() }?.let { seed = it }
             viewModelScope.launch { Beetle.repo.loadRail(); Beetle.repo.loadSilicons() }
@@ -457,7 +470,7 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
     // ---------- the one approval Silicon Accounts may ask for ----------
 
     /** Runs [block]; when Accounts needs the carbon's approval first, asks for it and runs it once more. */
-    private suspend fun <T> approved(block: suspend () -> T): T = try { block() } catch (e: ApiError) {
+    suspend fun <T> approved(block: suspend () -> T): T = try { block() } catch (e: ApiError) {
         if (e.code != "needs_account_approval" || !askApproval()) throw e
         block()
     }
@@ -504,6 +517,20 @@ class CreateModel(val resume: String?, private val start: Boolean = false) : Vie
         /** What was filled in and not made yet, kept while the app runs, for the account that wrote it. */
         private var kept: Form? = null
             get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+        /** Their own form, while one a silicon asked for is on it. */
+        private var aside: Form? = null
+            get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+
+        /** The next form opened has what a silicon asked for, as Beetle fills it in. */
+        fun fill(form: JsonObject, photo: ByteArray?, file: Uri?, request: String, by: String) {
+            kept?.takeIf { it.request == null }?.let { aside = it }
+            val mime = photo?.let { b -> BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(b, 0, b.size, it) }.outMimeType }
+            val setup = Setup.of(form.obj("advanced"))
+            kept = Form(
+                Beetle.store.current?.accountId, form.str("name").orEmpty(), form.str("handle").orEmpty(), form.str("about").orEmpty(), form.str("seed") ?: Creature.newSeed(),
+                file.takeIf { mime != null }, photo.takeIf { mime != null }, mime, touched = true, idOpen = false, setup, advanced = setup != Setup(), Asked(request, by),
+            )
+        }
 
         val STEPS = listOf("account" to "Creating its account", "files" to "Writing its files", "check" to "Checking everything", "apps" to "Installing its apps", "start" to "Starting it")
     }
@@ -575,6 +602,7 @@ private fun FormPage(m: CreateModel, nav: Nav) {
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) m.pick(context, uri) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            m.request?.let { SiliconAskedFor(it.by) { m.startOver() } }
             Spacer(Modifier.height(20.dp))
             // Its picture: the creature it will have, another one with a tap, or a photo.
             Box(Modifier.align(Alignment.CenterHorizontally).size(132.dp, 124.dp)) {
@@ -755,7 +783,7 @@ private fun StepRow(step: DeployStep) {
 }
 
 @Composable
-private fun ApprovalSheet(a: Approval, onAgain: () -> Unit, onClose: () -> Unit) {
+internal fun ApprovalSheet(a: Approval, onAgain: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     Sheet(onClose, title = "One more approval") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

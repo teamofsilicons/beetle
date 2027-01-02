@@ -13,6 +13,7 @@ import * as homeMod from './home.js';
 import * as notify from './notify.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
+import * as wishes from './silicon-requests.js';
 import * as devices from './devices.js';
 import * as fresh from './fresh.js';
 import * as updates from './updates.js';
@@ -216,6 +217,7 @@ function onFeed(ev) {
       if (!feedSeen) carryQuiet();
       feedSeen = true;
       phone.load();                          // what silicons ask of their phone, waiting or answered meanwhile
+      wishes.load();                         // and the silicons they ask for
       // A new stream knows nothing of this page yet: first whether someone is at it, then which chat it shows,
       // or one left open at an empty desk would be read.
       heard.finally(() => postFocus(true));
@@ -265,6 +267,7 @@ function onFeed(ev) {
     case 'call.offer.gone': tabhost.offerGone(ev.ringid, ev.reason); notify.clear(`offer:${ev.ringid}`); break;
     // Something about their phone changed: a silicon asks to use it, or they answered on the phone.
     case 'phone': phone.load(); break;
+    case 'silicon-requests': wishes.load(); break;
     case 'computer': devices.changed(); break;             // what silicons do on their computers
     case 'app': refreshDownload(); break;
     default: break;
@@ -782,7 +785,7 @@ const shell = {
 // list and offers to save them, declining takes it away. Shown at once, and put back if it failed.
 function settled(asked) {
   app.rail.invitations = app.rail.invitations.filter((i) => i !== asked && i.id !== asked.id);
-  if (!asking().length) app.kinds.delete('requests');       // the last one: back to the chats
+  if (!asking().length && !wishes.waiting().length) app.kinds.delete('requests');       // the last one: back to the chats
   touch('invitations');
   scheduleSide();
   saveSnap();
@@ -1165,6 +1168,7 @@ function sideGrip() {
 }
 window.addEventListener('resize', () => app.resizeSide?.());
 
+wishes.start({ ctx, go, changed: () => scheduleSide(), again: () => route() });
 function renderShell() {
   document.documentElement.classList.toggle('narrow', narrow());
   tabhost.layout({ narrow: narrow() });
@@ -1173,7 +1177,7 @@ function renderShell() {
   app.pagesBox = h('div', { class: 'pages' });
   // A page's way back to the list on a narrow screen (a chat's frame draws its own).
   const bar = h('div', { class: 'page-bar' }, h('button', { class: 'btn ghost sm page-back', type: 'button', onclick: goList }, icon('caret-left'), 'Chats'));
-  app.main = h('main', { class: 'main', 'data-showing': 'pages' }, bar, app.tabsBox, app.pagesBox);
+  app.main = h('main', { class: 'main', 'data-showing': 'pages' }, bar, wishes.box, app.tabsBox, app.pagesBox);
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search chats', spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'go' });
   search.addEventListener('input', () => setFilter(search.value));
   search.addEventListener('keydown', (e) => {
@@ -1237,6 +1241,8 @@ function listKeys(e) {
 
 function renderSide() {
   if (!app.side) return;
+  const shown = currentKey();
+  wishes.show(shown && ['silicon', 'chat'].includes(app.route.name) ? itemByKey(shown)?.id || (shown.startsWith('s:') ? `si:${shown.slice(2)}` : null) : null);
   sideOwed = false;
   renderTop();
   renderList();
@@ -1352,17 +1358,21 @@ function renderList() {
   const all = !kinds.size;
   const requests = kinds.has('requests');
   const waiting = asking();
+  const wanted = wishes.waiting();                         // silicons that silicons ask for
+  const asks = waiting.length + wanted.length;
   app.side?.querySelectorAll('.side-filter-pill').forEach((b) => {
     b.setAttribute('aria-pressed', String(b.dataset.filter === 'all' ? all : kinds.has(b.dataset.filter)));
     const n = b.querySelector('.side-filter-count');
-    if (n) { n.hidden = !waiting.length; n.textContent = waiting.length > 99 ? '99+' : String(waiting.length); }
+    if (n) { n.hidden = !asks; n.textContent = asks > 99 ? '99+' : String(asks); }
   });
   const fits = (it, kind) => inKinds(kind) && (!kinds.has('unread') || it.unread > 0);
   const match = (it) => !requests && fits(it, it.kind) && (!q || `${it.title} ${it.id || ''}`.toLowerCase().includes(q));
   const kids = [];
+  if (requests || (all && q)) for (const r of wanted) { if (inKinds('silicon') && wishes.fits(r, q)) kids.push(wishes.row(r)); }
   if (requests || (all && q)) for (const r of waiting) { if (fits(r, r.with?.kind) && (!q || `${r.title || ''} ${r.with?.id || ''}`.toLowerCase().includes(q))) kids.push(requestRow(r, cur)); }
+  if (requests && !q) kids.push(...wishes.blocked().map(wishes.blockedRow));
   if (all) {
-    if (!q && waiting.length) kids.push(invitesRow(waiting, true));
+    if (!q && asks) kids.push(invitesRow([...wanted, ...waiting], true));
     const invites = rail.invitations.filter((i) => i.kind !== 'request' && (!q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q)));
     if (invites.length) kids.push(invitesRow(invites, false));
   }
@@ -1732,6 +1742,7 @@ function parseRoute(hash = location.hash) {
   if (p[0] === 'invite' && p[1]) return { name: 'invite', token: p[1] };
   if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] };
   if (p[0] === 'g' && p[1]) return { name: 'group', id: p.slice(1).join('/') };
+  if (p[0] === 'requests' && p[1]) return { name: 'request', id: p[1] };
   if (p[0] === 'c' && p[1]) return { name: 'chat', id: p.slice(1).join('/') };
   if (p[0] === 's' && p[1]) return { name: p[2] === 'settings' ? 'settings' : 'silicon', handle: p[1], section: p[3] || '' };
   return { name: 'start' };
@@ -1804,6 +1815,8 @@ async function route({ files } = {}) {
   // Somewhere named: a start is an ordinary one again. A start keeps it: after a removal, Beetle may
   // pass through a start more than once before anything is picked by name.
   if (r.name !== 'start') vacated = false;
+  // A silicon that asks for a silicon, from a notification: over whatever Beetle opens with.
+  if (r.name === 'request') { wishes.look(r.id); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
   // The first thing a new member does is set up their Home: nothing can think without an account in it.
   const needsHome = member() && app.home && !app.home.ready && !mine().length;
   // A narrow screen starts at the list; a wide one opens a chat beside it.

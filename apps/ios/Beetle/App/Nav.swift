@@ -7,6 +7,8 @@ enum Screen: Hashable {
     case newChat, newGroup
     /// Making a silicon; with `resume`, finishing one that was made and never deployed.
     case newSilicon(resume: String?)
+    /// What a silicon asked for (SiliconAskPhone.swift).
+    case siliconAsk(String)
     case settings
     /// A section of Settings, the Home's models, and the models of one kind of work.
     case settingsPart(SettingsPart)

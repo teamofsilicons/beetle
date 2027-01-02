@@ -23,7 +23,7 @@ struct ChatsScreen: View {
     }
 
     /// People who wrote first and wait for an answer.
-    private var waiting: Int { repo.invitations.count { $0.kind == "request" } + repo.items.count(where: \.request) }
+    private var waiting: Int { repo.invitations.count { $0.kind == "request" } + repo.items.count(where: \.request) + SiliconAsks.shared.waiting.count }
 
     var body: some View {
         let pins = shown.filter { $0.pin != nil }
@@ -46,12 +46,12 @@ struct ChatsScreen: View {
                 .buttonStyle(.plain)
                 .plain(insets: EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
             }
-            if repo.items.count > 1 || !repo.invitations.isEmpty {
+            if repo.items.count > 1 || !repo.invitations.isEmpty || waiting > 0 {
                 Pills(items: ChatsKind.allCases.map { ($0, $0 == .requests && waiting > 0 ? "\($0.label) \(waiting)" : $0.label) }, on: $kind)
                     .padding(.vertical, 6).plain()
             }
             if filter.isEmpty {
-                if kind == .requests { requests } else if kind == .all { invitations }
+                if kind == .requests { ForEach(SiliconAsks.shared.waiting) { SiliconAskRow(ask: $0).plain() }; requests; SiliconAskBlocked().plain() } else if kind == .all { invitations }
             }
             ForEach(pins) { item in row(item) }
                 .onMove { from, to in
@@ -96,7 +96,8 @@ struct ChatsScreen: View {
             async let a: Void = repo.loadRail()
             async let b: Void = repo.loadInbox()
             async let c: HomeView? = repo.loadHome()
-            _ = await (a, b, c)
+            async let d: Void = SiliconAsks.shared.load()
+            _ = await (a, b, c, d)
         }
         // The last one answered: back to the chats.
         .onChange(of: waiting) { _, n in if n == 0, kind == .requests { withAnimation(.snappy(duration: 0.22)) { kind = .all } } }
@@ -160,7 +161,7 @@ struct ChatsScreen: View {
     }
 
     @ViewBuilder private var invitations: some View {
-        let asked = repo.invitations.count { $0.kind == "request" }, waiting = repo.invitations.filter { $0.kind != "request" }
+        let asked = repo.invitations.count { $0.kind == "request" } + SiliconAsks.shared.waiting.count, waiting = repo.invitations.filter { $0.kind != "request" }
         if asked > 0 {
             Button { withAnimation(.snappy(duration: 0.22)) { kind = .requests } } label: {
                 HStack(spacing: 10) {

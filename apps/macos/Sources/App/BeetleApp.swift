@@ -316,7 +316,7 @@ enum Links {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
             } else if OpenLinks.sameOrigin(url, base: Beetle.api.base), f == "/settings" || f.hasPrefix("/settings/") {
                 Windows.settings(SettingsSpot(path: f.split(separator: "/").dropFirst().map(String.init)))
-            } else { Open.link(url) }
+            } else if let ask = SiliconAsk.linked(url, base: Beetle.api.base) { Windows.main(); nav.look(at: ask) } else { Open.link(url) }
             return
         }
         let parts = url.pathComponents.filter { $0 != "/" }

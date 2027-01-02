@@ -217,9 +217,10 @@ struct RequestsList: View {
     private let repo = Beetle.repo
 
     var body: some View {
-        let waiting = repo.invitations.filter { $0.kind == "request" }
+        let waiting = repo.invitations.filter { $0.kind == "request" }, asks = SiliconAsks.shared.waiting
         SheetTitle("Requests") { dismiss() }
-        if waiting.isEmpty { Text("Nobody is waiting").type(Txt.small).padding(28) }
+        ForEach(asks) { SiliconAskRow(ask: $0).padding(.horizontal, 10) }
+        if waiting.isEmpty && asks.isEmpty { Text("Nobody is waiting").type(Txt.small).padding(28) }
         ForEach(waiting) { inv in
             RequestRow(inv: inv).padding(.horizontal, 20).padding(.vertical, 12)
             if inv.id != waiting.last?.id { Ui.border.frame(height: 1).padding(.horizontal, 20) }

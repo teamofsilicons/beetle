@@ -328,7 +328,10 @@ class MainActivity : FrontWindow() {
             }
             intent.getStringArrayListExtra(SETUP)?.let { Beetle.phone.owedDone(); model.setup.run(it) }
         }
-        val screen = intent?.getStringExtra(SCREEN)?.let { SettingsPart.at(it, null) ?: SettingsPart.named(it)?.screen }
+        val named = intent?.getStringExtra(SCREEN)
+        val screen = named?.let { n ->
+            if (n.startsWith("requests/")) Screen.SiliconAsk(n.removePrefix("requests/")) else SettingsPart.at(n, null) ?: SettingsPart.named(n)?.screen
+        }
         if (screen != null) { if (Beetle.repo.me.value != null) model.open(screen) else model.openScreen = screen }
     }
 
@@ -459,6 +462,7 @@ private fun Root(m: RootModel) {
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
                         is Screen.NewSilicon -> NewSiliconScreen(screen, nav)
                         Screen.BringSilicon -> com.teamofsilicons.beetle.ui.BringSiliconScreen(nav)
+                        is Screen.SiliconAsk -> com.teamofsilicons.beetle.ui.SiliconAskScreen(screen.id, nav)
                         Screen.Settings -> if (wide) SectionScreen(SettingsPart.General, nav) else SettingsScreen(nav)
                         is Screen.Section -> SectionScreen(screen.part, nav)
                         Screen.HomeModels -> HomeModelsScreen(nav)
@@ -486,5 +490,6 @@ private fun Root(m: RootModel) {
     AccessPrompt(m.setup, answering = m.allowing)
     com.teamofsilicons.beetle.call.OfferPrompt()
     com.teamofsilicons.beetle.ui.GroupJoinSheet(nav)
+    com.teamofsilicons.beetle.ui.SiliconAsksHost(m.nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

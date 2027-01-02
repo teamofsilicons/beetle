@@ -83,6 +83,30 @@ public sealed class Setup(Api api) : IMinds
     public IReadOnlyList<string> CoreApps => [.. _blueprint["apps"].Strings("core")];
     public void SetApp(string id, bool on) { _apps = [.. Apps.Where(a => a != id)]; if (on) _apps.Add(id); Changed?.Invoke(); }
 
+    /// <summary>What a silicon asked for, as Beetle fills the form in with it.</summary>
+    public void Fill(J asked)
+    {
+        foreach (var (name, m) in asked["minds"].Fields)
+        {
+            _models = _models.With(name, m.Said("model"));
+            if (m["modelOptions"].IsObject) _options = _options.With(name, m["modelOptions"]);
+            if (m["dna"].IsArray) _dna = _dna.With(name, J.Arr(m["dna"].Items.Select(PartOf)));
+        }
+        _files = asked["files"].IsObject ? asked["files"] : _files;
+        _genes = asked["genes"].IsArray ? asked.Strings("genes") : _genes;
+        _apps = asked["apps"].IsArray ? asked.Strings("apps") : _apps;
+        Changed?.Invoke();
+    }
+
+    // One part of what a mind is told, from how it is sent: words, a command or a file, or an entry of a silicon's own file.
+    private static J PartOf(J sent)
+    {
+        if (sent.IsObject) return sent.So("words") is { } w ? J.Obj(("kind", "words"), ("text", w)) : sent.So("command") is { } c ? J.Obj(("kind", "command"), ("text", c)) : J.Obj(("kind", "file"), ("path", sent.S("file")));
+        var e = sent.Text ?? "";
+        return e.StartsWith('"') || e.StartsWith('\'') ? J.Obj(("entry", e), ("kind", "words"), ("text", e.Length > 1 ? e[1..^1] : "")) : e.StartsWith('!') ? J.Obj(("entry", e), ("kind", "command"), ("text", e[1..].Trim()))
+            : e.StartsWith("g:", StringComparison.Ordinal) ? J.Obj(("entry", e), ("kind", "gene"), ("text", e[2..])) : J.Obj(("entry", e), ("kind", "file"), ("path", e));
+    }
+
     public bool Locked => false;
     public bool CanUndo => _was.Count > 0;
     public J? View
@@ -225,6 +249,18 @@ public sealed class Creating(Hub hub, string? resume = null)
         }
     }
 
+    /// <summary>What a silicon asked for is on this form, to be changed before it is made.</summary>
+    public AskedFor? Asked { get; private set; }
+    public void Fill(AskedFor a)
+    {
+        Asked = a;
+        _touched = true;
+        (Name, Handle, About, Seed) = (a.Form.S("name"), a.Form.S("handle"), a.Form.S("about"), a.Form.Said("seed") ?? Seed);
+        if (a.Mime is { } mime) Photo = (a.Photo!, mime);
+        if (a.Form["advanced"].IsObject) Setup.Fill(a.Form["advanced"]);
+        Check();
+    }
+
     /// <summary>Another creature; a chosen photo makes way for the creature it had.</summary>
     public void Shuffle() { if (Photo is not null) Photo = null; else Seed = Creature.NewSeed(); Tell(); }
     public void Pick(byte[] data, string mime) { Photo = (data, mime); Tell(); }
@@ -291,7 +327,7 @@ public sealed class Creating(Hub hub, string? resume = null)
             Mark("account", StepState.Run);
             try
             {
-                s = new SiliconSpec(await Making.Account(Handle, J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent))));
+                s = new SiliconSpec(await Making.Account(Handle, J.Obj(("request", Asked?.Id), ("rev", Asked?.Rev), ("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent ?? (Asked is not null && Setup.Here == true ? J.Null : null)))));
             }
             catch (ApiError e)
             {
@@ -343,7 +379,7 @@ public sealed class Creating(Hub hub, string? resume = null)
 
     // ---------- the one approval Silicon Accounts may ask for ----------
 
-    private async Task<J> Approved(Func<Task<J>> ask)
+    public async Task<J> Approved(Func<Task<J>> ask)
     {
         try { return await ask(); }
         catch (ApiError e) when (e.Code == "needs_account_approval")

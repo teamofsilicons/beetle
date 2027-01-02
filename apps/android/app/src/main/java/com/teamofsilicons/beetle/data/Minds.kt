@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.text.Normalizer
 
 // What a silicon's minds run on and what they are told, as the web has it (web/minds.js,
@@ -147,6 +148,18 @@ data class Part(val entry: String? = null, val kind: String = "file", val path: 
         fun file(path: String) = Part(kind = "file", path = path)
         fun words(text: String) = Part(kind = "words", text = text)
         fun command(text: String) = Part(kind = "command", text = text)
+
+        /** One as it is sent: words, a command or a file, or an entry of a silicon's own file. */
+        fun sent(j: JsonElement): Part? {
+            val e = (j as? JsonPrimitive)?.takeIf { it.isString }?.content
+            return when {
+                e == null -> (j as? JsonObject)?.let { o -> o.str("words")?.let(::words) ?: o.str("command")?.let(::command) ?: o.str("file")?.let(::file) }
+                e.startsWith('"') || e.startsWith('\'') -> Part(e, "words", text = e.drop(1).dropLast(1))
+                e.startsWith('!') -> Part(e, "command", text = e.drop(1).trim())
+                e.startsWith("g:") -> Part(e, "gene", text = e.drop(2))
+                else -> Part(e, "file", path = e)
+            }
+        }
     }
 }
 
@@ -264,6 +277,16 @@ data class Setup(val minds: Map<String, MindSetup> = emptyMap(), val files: Map<
     ).takeIf { it.isNotEmpty() }
 
     companion object {
+        /** What a silicon asked for, as Beetle fills the form in with it. */
+        fun of(j: JsonObject?): Setup {
+            fun words(key: String) = j?.arr(key)?.mapNotNull { (it as? JsonPrimitive)?.content }
+            val minds = j?.obj("minds")?.mapNotNull { (name, v) ->
+                val m = v as? JsonObject ?: return@mapNotNull null
+                name to MindSetup(m.str("model"), m.obj("modelOptions")?.decode<ModelOptions>() ?: ModelOptions(), m.arr("dna")?.mapNotNull(Part::sent))
+            }.orEmpty().filter { !it.second.empty }.toMap()
+            return Setup(minds, j?.obj("files")?.mapNotNull { (path, t) -> (t as? JsonPrimitive)?.let { path to it.content } }.orEmpty().toMap(), words("genes"), words("apps"))
+        }
+
         /** Which part of Advanced a refusal is about (`details.at`): models, dna, apps, or nothing it can point to. */
         fun section(at: String?): String? = when {
             at == null -> null

@@ -338,7 +338,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case "setup": if let u = URL(string: "beetle://setup?caps=\(b.strings("caps").joined(separator: ","))&id=\(id.enc)") { Links.open(u) }
             case "phone": await Beetle.phone.sync()
             default:
-                if let link = b.so("link"), let u = URL(string: link), ["http", "https"].contains(u.scheme ?? "") { await UIApplication.shared.open(u) }
+                if let link = b.so("link"), let u = URL(string: link), let ask = SiliconAsk.linked(u, base: Beetle.api.base) { Windows.bring(); Beetle.nav.look(at: ask) }
+                else if let link = b.so("link"), let u = URL(string: link), ["http", "https"].contains(u.scheme ?? "") { await UIApplication.shared.open(u) }
                 else if let key { Links.open(Links.chat(key)) }
             }
         case UNNotificationDismissActionIdentifier:

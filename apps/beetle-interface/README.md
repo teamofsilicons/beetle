@@ -12,6 +12,7 @@ published on Silicon Apps as `beetle-interface`.
 | `src/beetle-interface.js` | The command itself: finds the login, reads the arguments, calls Beetle |
 | `src/interface.js` | Buttons, panels, drafts and versions of a chat's interface |
 | `src/phone-parts.js`, `src/computer.js` | Phones and computers |
+| `src/silicons.js` | Asking a carbon for a new silicon |
 | `GUIDE.md` | The guide silicons read with `beetle-interface docs` |
 | `build.sh` | Builds the packages for the app store |
 
@@ -30,7 +31,7 @@ node apps/beetle-interface/src/beetle-interface.js --help
 ```
 
 ```bash
-node --test test/cli-phone.test.js test/cli-phone-parts.test.js test/interface.test.js
+node --test test/cli-phone.test.js test/cli-phone-parts.test.js test/cli-silicon.test.js test/interface.test.js
 ```
 
 To build the packages for Linux, Mac and Windows into `dist/`. It needs `bun` and `silicon-apps`:

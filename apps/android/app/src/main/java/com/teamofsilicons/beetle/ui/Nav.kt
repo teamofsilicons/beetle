@@ -13,6 +13,8 @@ sealed interface Screen {
     data class NewSilicon(val resume: String? = null, val visit: Long = 0, val start: Boolean = false) : Screen
     /** One of the carbon's silicons that isn't on this Beetle yet, brought here. */
     data object BringSilicon : Screen
+    /** A silicon's request for a new silicon: all of it, and the answer. */
+    data class SiliconAsk(val id: String) : Screen
     data object Settings : Screen
     /** A section of Settings; the Home's models, the ones of one kind of work, and a few words with one account. */
     data class Section(val part: SettingsPart) : Screen

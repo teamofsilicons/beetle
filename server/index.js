@@ -11,6 +11,7 @@ import * as silicons from './silicons.js';
 import * as making from './making.js';
 import * as sup from './supervisor.js';
 import * as interfaces from './interface-routes.js';
+import * as siliconRequests from './silicon-requests.js';
 import * as whose from './interface-whose.js';
 import * as omni from './omni.js';
 import * as home from './home.js';
@@ -253,7 +254,7 @@ async function requireHome(session) {
 
 // Making a silicon: its account is created with the carbon as custodian and its key is stored in
 // Beetle's private records. A Home needs one connected account first.
-on('POST', '/api/silicons', async ({ body, session, origin }) => {
+on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origin }) => {
   const handle = String(body.handle || '').trim().toLowerCase().replace(/^si:/, '');
   if (!silicons.HANDLE.test(handle)) throw bad('An id is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
   // Its creature: the one the carbon was shown while making it (their page picked the seed), else one
@@ -301,7 +302,7 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
       return withStatus(silicons.load(handle), session);
     }
   }));
-}, { member: true });
+}), { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
 on('POST', '/api/silicons/adopt', async ({ body, session }) => {
@@ -395,7 +396,7 @@ function paint(handle, seed, origin) {
   return { pfp: addressOf(pfpFile, origin), pfpFile };
 }
 
-on('PUT', '/api/silicons/:h/photo', async ({ params, session, req, origin }) => {
+on('PUT', '/api/silicons/:h/photo', siliconRequests.photos(async ({ params, session, req, origin }) => {
   const first = silicons.owned(session, params.h);
   const ext = PHOTO[String(req.headers['content-type'] || '').split(';')[0].trim()];
   if (!ext) throw bad('A photo is a PNG, JPEG, WebP or GIF.');
@@ -432,7 +433,7 @@ on('PUT', '/api/silicons/:h/photo', async ({ params, session, req, origin }) => 
     unlink(spec, ...[was, kept].filter((n) => n !== pfpOld));
     return withStatus(spec, session);
   });
-}, { rawBody: true });
+}), { rawBody: true });
 // Taking the photo away brings back the creature it was made with, painted again; one made before
 // Beetle drew them, or brought here, goes back to Accounts' own default (the creature of its uuid).
 // Accounts is told first and its answer is what is kept, so it never points at a file that is gone.
@@ -563,7 +564,7 @@ function syncFaces(session, origin) {
 }
 
 // Writes the silicon's files from its settings, checks them, installs its apps and starts it.
-on('POST', '/api/silicons/:h/deploy', ({ params, session }) => making.deploy(silicons.owned(session, params.h), async () => {
+on('POST', '/api/silicons/:h/deploy', siliconRequests.deploying(({ params, session }) => making.deploy(silicons.owned(session, params.h), async () => {
   const spec = silicons.owned(session, params.h);
   const say = (step, detail) => sup.notify(spec.handle, { type: 'deploy', step, detail });
   return withDeployment(spec.handle, async () => {
@@ -602,7 +603,7 @@ on('POST', '/api/silicons/:h/deploy', ({ params, session }) => making.deploy(sil
     say('done', 'Running');
     return { ok: true, check: checked, apps, missingGenes: made.missingGenes, silicon: withStatus(cur, session) };
   });
-}));
+})));
 
 on('POST', '/api/silicons/:h/action', async ({ params, session, body }) => {
   const spec = silicons.owned(session, params.h);
@@ -648,6 +649,7 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
     feed.forget(spec.handle);                             // its pages listen to one made again with its id
     // It is removed by now: invite links that can't be dropped are said in the log, as chats that can't
     // be moved are, and are dropped again before a silicon is made with its id.
+    try { siliconRequests.forget(spec); } catch (e) { console.error(`si:${spec.handle}: its requests for silicons stay (${e.message}).`); }
     try { social.forget(spec.handle); } catch (e) { console.error(`si:${spec.handle}: its invite links stay where they were (${e.code || e.message}).`); }
     return { ok: true, account };
   } finally {
@@ -702,6 +704,8 @@ const iface = (method, pattern, handler, opts = {}) => on(method, `/api/interfac
   }
   // Their Macs and PCs: computer.js finds the one meant, and who its silicon is to them.
   if (pattern === '/computer' || pattern.startsWith('/computer/')) return handler({ ...ctx, spec, carbon: wanted, device: ctx.query.device ?? ctx.body.device });
+  // New silicons it asks for: whom it may ask, a chat or not, is silicon-requests.js's to say.
+  if (pattern.startsWith('/silicon-requests')) return handler({ ...ctx, spec, carbon: wanted });
   const at = await whose.target(spec, { carbon: wanted, group: ctx.query.group ?? ctx.body.group });
   return handler({ ...ctx, spec, at, carbon: at.carbon });
 }, { ...opts, open: true, silicon: true });
@@ -719,6 +723,7 @@ iface('GET', '/features', async ({ spec, origin }) => {
 });
 actions.routes(on, iface);        // and what they do with its calendar, contacts, clipboard… (actions.js)
 computer.routes(on, iface);       // and their Macs and PCs (computer.js): terminals, commands, files, the screen
+siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which only that carbon makes (silicon-requests.js)
 
 // ---------- http ----------
 

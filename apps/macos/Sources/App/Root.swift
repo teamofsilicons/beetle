@@ -134,6 +134,7 @@ struct Shell: View {
             case .hidden: SheetBody(width: 420) { HiddenChats() }
             case .quick: GiveTo()
             case .join(let token): SheetBody(width: 380) { GroupJoinSheet(token: token) { nav.over = nil } }
+            case .ask(let id): SiliconAskPage(id: id)
             }
         }
         .modifier(AskHost())

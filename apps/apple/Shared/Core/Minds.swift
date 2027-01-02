@@ -18,6 +18,14 @@ struct MindPart: Hashable, Sendable {
         guard let k = Kind(rawValue: j.s("kind")) else { return nil }
         kind = k; text = k == .file ? j.s("path") : j.s("text"); entry = j.so("entry")
     }
+    /// One as it is sent: words, a command or a file, or an entry of a silicon's own file.
+    static func sent(_ j: JSON) -> MindPart? {
+        guard let e = j.string else { return j.so("words").map { MindPart(.words, $0) } ?? j.so("command").map { MindPart(.command, $0) } ?? j.so("file").map { MindPart(.file, $0) } }
+        var part = e.hasPrefix("\"") || e.hasPrefix("'") ? MindPart(.words, String(e.dropFirst().dropLast())) : e.hasPrefix("!") ? MindPart(.command, String(e.dropFirst()).trimmingCharacters(in: .whitespaces))
+            : e.hasPrefix("g:") ? MindPart(.gene, String(e.dropFirst(2))) : MindPart(.file, e)
+        part.entry = e
+        return part
+    }
     /// The same part, whatever wrote it.
     var key: String { "\(kind.rawValue):\(text)" }
     var wire: JSON {
@@ -161,6 +169,18 @@ struct Advanced: Equatable, Sendable {
     private(set) var genes: [String]?
     /// nil: the usual ones.
     private(set) var apps: [String]?
+
+    init() {}
+    /// What a silicon asked for, as Beetle fills the form in with it.
+    init(_ j: JSON) {
+        for (name, m) in j["minds"].object ?? [:] {
+            let mind = Mind(model: m.so("model"), options: MindOptions(m["modelOptions"]), dna: m["dna"].arrayOrNil?.compactMap(MindPart.sent))
+            if !mind.isEmpty { minds[name] = mind }
+        }
+        files = (j["files"].object ?? [:]).compactMapValues(\.string)
+        genes = j["genes"].arrayOrNil?.compactMap(\.string)
+        apps = j["apps"].arrayOrNil?.compactMap(\.string)
+    }
 
     /// `was`'s prompts, DNA and genes, with this one's own models and apps.
     func parts(of was: Advanced) -> Advanced {

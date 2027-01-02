@@ -36,6 +36,8 @@ enum Over: Hashable, Identifiable {
     case newChat, newGroup, requests, hidden, quick
     /// A group's link, by its token.
     case join(String)
+    /// What a silicon asked for (SiliconAskMac.swift).
+    case ask(String)
     var id: Self { self }
 }
 

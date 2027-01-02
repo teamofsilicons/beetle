@@ -127,8 +127,25 @@ final class CreateModel {
         kept = m
         return m
     }
-    /// Starting over: what was written goes.
-    static func forget() { kept = nil }
+    /// Starting over: what was written goes, and what was being written before a silicon's request came back.
+    static func forget() { kept = aside; aside = nil }
+
+    /// What a silicon asked for (SiliconAsks.swift) is on this form, to be changed before it is made.
+    private(set) var request: (id: String, by: String)?
+    @ObservationIgnored private static var aside: CreateModel?
+    static func fill(_ form: JSON, photo: Data?, request: String, by: String) {
+        if let k = kept, k.request == nil, k.spec == nil, k.changed { aside = k }
+        let m = CreateModel(resume: nil)
+        m.request = (request, by)
+        m.touched = true
+        m.name = form.s("name"); m.handle = form.s("handle"); m.about = form.s("about")
+        if let s = form.so("seed")?.nilIfBlank { m.seed = s }
+        if let photo { m.pick(photo) }
+        m.adv = Advanced(form["advanced"])
+        m.advancedOpen = m.adv != Advanced()
+        m.onId()
+        kept = m
+    }
     var changed: Bool { !name.isBlank || !about.isBlank || photo != nil || adv != Advanced() }
 
     /// One the carbon has already, brought into this Home: only deployed.
@@ -371,7 +388,7 @@ final class CreateModel {
         if s == nil {
             mark("account", .run)
             do {
-                let body = JSON.of(["handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json])
+                let body = JSON.of(["request": request?.id, "handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json ?? (request == nil ? nil : .null)])
                 s = SiliconSpec(try await making.account(handle, body))
             } catch {
                 let e = error as? ApiError
@@ -382,7 +399,7 @@ final class CreateModel {
                 return fail("account", error.saying)
             }
             spec = s
-            Self.kept = nil                                      // it exists now, with all of this
+            Self.forget()                                        // it exists now, with all of this
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             if let kept = s?.seed, !kept.isBlank { seed = kept }
             Task { await Beetle.repo.loadRail(); await Beetle.repo.loadSilicons() }
@@ -435,7 +452,7 @@ final class CreateModel {
     // ---------- the one approval Silicon Accounts may ask for ----------
 
     /// Runs `block`; when Accounts needs the carbon's approval first, asks for it and runs it once more.
-    private func approved(_ block: @escaping () async throws -> JSON) async throws -> JSON {
+    func approved(_ block: @escaping () async throws -> JSON) async throws -> JSON {
         do { return try await block() } catch let e as ApiError where e.code == "needs_account_approval" {
             guard await askApproval() else { throw e }
             return try await block()

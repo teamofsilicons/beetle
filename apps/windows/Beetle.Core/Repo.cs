@@ -16,6 +16,8 @@ public sealed class Hub : IDisposable
     /// <summary>What the sign-in may use of the carbon's other apps, and where a link leads.</summary>
     public Access Access { get; }
     public Openings Openings { get; }
+    /// <summary>The silicons that silicons ask this carbon for.</summary>
+    public SiliconAsks Asks { get; }
 
     /// <summary>A line for the carbon that comes up for a moment.</summary>
     public event Action<string>? Said;
@@ -40,6 +42,9 @@ public sealed class Hub : IDisposable
         Outbox = new Outbox(this);
         Access = new Access(this);
         Openings = new Openings(this);
+        Asks = new SiliconAsks(this);
+        Repo.Fed += Asks.Heard;
+        Repo.SignedOut += Asks.Forget;
         // The sign-in ended elsewhere. It is said on any thread, and of the one that was in use then: what they saw goes from this PC at once.
         var home = SynchronizationContext.Current;
         Api.SignedOut += () =>
@@ -339,7 +344,7 @@ public sealed class Repo(Hub hub)
         Change(key, i => i with { DraftPreview = s.Draft?.Preview, DraftVersion = s.Version });
     }
 
-    public int Unread => Items.Where(i => !i.Muted).Sum(i => i.Unread) + Invitations.Count;
+    public int Unread => Items.Where(i => !i.Muted).Sum(i => i.Unread) + Invitations.Count + hub.Asks.Waiting.Count();
 
     private void Change(string key, Func<RailItem, RailItem> how)
     {
