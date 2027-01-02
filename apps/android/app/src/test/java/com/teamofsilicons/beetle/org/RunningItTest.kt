@@ -45,7 +45,7 @@ class RunningItTest : RealApp() {
         page("profile", "Organization id", "r02-profile")
         page("members", "Omar Haddad", "r03-members")
         page("teams", "Operations", "r04-teams")
-        page("invites", "c:lee", "r05-invites")
+        page("invites", "kim@example.com", "r05-invites")
         page("silicons", "Atlas", "r06-silicons")
         page("home", "Operations", "r07-rights")
         page("guests", "Sam Okoye", "r08-guests")

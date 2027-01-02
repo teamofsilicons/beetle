@@ -23,9 +23,9 @@ class MessageActsTest {
 
     @Test fun `the menu offers what the web chat offers`() {
         assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Edit, Act.Select, Act.Info, Act.Inspect, Act.Delete), actsFor(mine, dm = true))
-        assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Select, Act.Info, Act.Inspect), actsFor(theirs, dm = true))
+        assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Select, Act.Info, Act.Inspect, Act.Report), actsFor(theirs, dm = true))
         // A silicon the carbon looks after: its message can be deleted, never edited.
-        assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Select, Act.Info, Act.Inspect, Act.Delete), actsFor(silicon, dm = true))
+        assertEquals(listOf(Act.Reply, Act.Copy, Act.Forward, Act.Select, Act.Info, Act.Inspect, Act.Report, Act.Delete), actsFor(silicon, dm = true))
         // No words: nothing to copy or edit.
         assertEquals(listOf(Act.Reply, Act.Forward, Act.Select, Act.Info, Act.Inspect, Act.Delete), actsFor(photo, dm = true))
     }

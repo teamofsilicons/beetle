@@ -149,6 +149,7 @@ fun OpenBeside(opener: Opener, modifier: Modifier) {
     val dark = isSystemInDarkTheme() && ask != OpenAsk.Home
     val look = if (dark) DarkLook else LightLook
     androidx.activity.compose.BackHandler { opener.close() }
+    if (ask != OpenAsk.Home) com.teamofsilicons.beetle.ui.EscIsTheDocuments()
     Column(modifier.background(look.bg).windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))) { key(ask) { OpenPage(ask, opener, dark, look) { opener.close() } } }
 }
 

@@ -16,14 +16,17 @@ import com.teamofsilicons.beetle.notify.FrontWindow
  * windows of their own and take it themselves; what is half done on a page does ([OnEsc]); everything else goes as Back does. An
  * input method that is at work has had the key before this. With nothing left to close it does nothing.
  */
-class Escs(private val window: ComponentActivity, private val leaves: Boolean) {
+class Escs(private val window: ComponentActivity, private val leaves: Boolean, private val inPage: () -> Boolean = { window.currentFocus is android.webkit.WebView }) {
     private val at = ArrayList<() -> Boolean>()
+    /** A document beside the chat (open/OpenSheet.kt): while the cursor is in it, Esc is the document's. */
+    var document = false
     fun add(does: () -> Boolean) { at += does }
     fun remove(does: () -> Boolean) { at -= does }
 
     /** True: the key is taken. */
     fun key(e: KeyEvent): Boolean {
         if (e.keyCode != KeyEvent.KEYCODE_ESCAPE || e.isAltPressed || e.isCtrlPressed || e.isMetaPressed || e.isShiftPressed) return false
+        if (document && inPage()) return false
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && at.asReversed().toList().none { it() }) window.onBackPressedDispatcher.let { if (leaves || it.hasEnabledCallbacks()) it.onBackPressed() }
         return true
     }
@@ -39,5 +42,11 @@ fun OnEsc(does: () -> Boolean) {
         escs.add(one)
         onDispose { escs.remove(one) }
     }
+}
+/** While this is shown, Esc belongs to the document here when the cursor is in it. */
+@Composable
+fun EscIsTheDocuments() {
+    val escs = LocalContext.current.window()?.escs ?: return
+    DisposableEffect(escs) { escs.document = true; onDispose { escs.document = false } }
 }
 private fun Context.window(): FrontWindow? { var c: Context? = this; while (c is ContextWrapper) { if (c is FrontWindow) return c; c = c.baseContext }; return null }

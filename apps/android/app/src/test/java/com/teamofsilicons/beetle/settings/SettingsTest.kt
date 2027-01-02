@@ -26,8 +26,8 @@ class SettingsTest {
         val own = SettingsPart.groups(Me(member = true))
         assertEquals(listOf(null, "Silicons", "This phone", "Account"), own.map { it.first })
         val listed = own.flatMap { it.second }
-        assertEquals(listOf("General", "Notifications", "Calls", "Storage", "Home", "Your silicons", "Widgets", "What silicons may do", "Account", "Devices", "Updates and apps", "Help"), listed.map { it.label })
-        assertEquals("general notifications calls storage home silicons widgets computer account devices updates help", listed.joinToString(" ") { it.id })
+        assertEquals(listOf("General", "Notifications", "Calls", "Storage", "Home", "Your silicons", "Widgets", "What silicons may do", "Account", "Devices", "Privacy", "Your data", "Blocked", "Rules and reports", "Updates and apps", "Help"), listed.map { it.label })
+        assertEquals("general notifications calls storage home silicons widgets computer account devices privacy data blocked rules updates help", listed.joinToString(" ") { it.id })
     }
 
     @Test fun anOrganizationsPagesGoByWhatSomebodyMay() {

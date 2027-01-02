@@ -68,6 +68,7 @@ class LookTest : RealApp() {
         see("Close"); rest(1500); picture("tablet-3-document")
         assertTrue("the chat is still there", compose.onAllNodes(hasContentDescription("Message Ana", substring = true).or(hasText("Message Ana", substring = true))).fetchSemanticsNodes().isNotEmpty())
         back(); rest(500); see("Message Ana"); picture("tablet-3b-closed")
+        assertTrue("the document is closed", compose.onAllNodes(hasContentDescription("Open in browser")).fetchSemanticsNodes().isEmpty())
         see(hasContentDescription("Settings")).performClick(); see("Find a setting"); rest(900); picture("tablet-4-settings")
         go("settings/org"); picture("tablet-5-organization")
         go("home"); rest(900); picture("tablet-6-home")

@@ -54,7 +54,7 @@ class CallLogTest {
         assertTrue(past.people[0].words.startsWith("Called · "))
         assertTrue(past.people[0].words.contains(" – "))
         assertEquals("No answer", past.people[1].words)
-        assertEquals("The recording is in Silicon Ring’s archive. Getting it back takes up to 12 hours.", past.recording?.words)
+        assertEquals("It’s in the archive by now. Getting it back takes up to 12 hours.", past.recording?.words)
         assertNull(CallRecording("ready").words)
         assertTrue(CallRecording("restoring", readyBy = time("10:00")).words!!.contains("It is here by "))
         assertNull(past.voicemail)

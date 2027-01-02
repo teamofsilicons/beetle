@@ -2,6 +2,7 @@ package com.teamofsilicons.beetle.accounts
 
 import android.app.Application
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
@@ -38,7 +39,7 @@ class SwitchingTest : RealApp() {
         see("Ana Ruiz"); rest(300)
         picture("3-back")
         // No chat is open: coming back reads nothing.
-        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasSetTextAction().and(hasContentDescription("Search").not())).fetchSemanticsNodes().size)
         val key = all.now.value.drafts.draftKeys().single()
         assertEquals("Half a thought", all.now.value.drafts.draft(key)?.text)
         assertNull(all.of("c:dev")!!.drafts.draft(key)?.text)
