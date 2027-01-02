@@ -127,20 +127,27 @@ can press it by what they see. The line afterwards takes the card’s place for 
 
 The link in the cards leads here, so its first half has to be as light as the card, and complete.
 
-> **What we see when you use Beetle** > We see how Beetle gets used, so we can fix what breaks and build what helps. Here is
-> all of it: >
+> **What we see when you use Beetle**
+>
+> We see how Beetle gets used, so we can fix what breaks and build what helps. Here is all of it:
+>
 > - Which screens and features you use, on which days, how fast they are, and what breaks.
 > - How your silicons’ answers and your calls went, as numbers: how long, which AI model, whether it worked.
 > - What kind of device you have, its system, language and time zone, and the country you’re in. We look the country up from
 >   your internet address and don’t keep the address.
-> - How you first found us. >
+> - How you first found us.
+>
 > **What isn’t part of it:** what you and your silicons write, say and send. Not your messages, not your calls, not your
-> files, and no names from them. > We keep it with your account. That way we can see where somebody got stuck, and help. Only
-> Beetle’s team sees it. It is stored for us by PostHog, in the United States, for one year at most. There are no adverts in
-> it, and we don’t sell it. > You can turn it off, get a copy or delete it in Settings → Privacy. If you turn it off, we
-> delete what we had. > **On our site** we see which pages you read, how you found us and on what device. Two cookies of ours
-> remember this browser and your answer for a year. If you sign in to Beetle later, your visits are joined to your account.
-> Does your browser ask sites not to track you? Then none of this happens on our site.
+> files, and no names from them.
+>
+> We keep it with your account. That way we can see where somebody got stuck, and help. Only Beetle’s team sees it. It is
+> stored for us by PostHog, in the United States, for one year at most. There are no adverts in it, and we don’t sell it.
+>
+> You can turn it off, get a copy or delete it in Settings → Privacy. If you turn it off, we delete what we had.
+>
+> **On our site** we see which pages you read, how you found us and on what device. Two cookies of ours remember this browser
+> and your answer for a year. If you sign in to Beetle later, your visits are joined to your account. Does your browser ask
+> sites not to track you? Then none of this happens on our site.
 
 Adverts and selling belong here, where somebody is looking for exactly that, and not on a card.
 
