@@ -114,7 +114,8 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Place | Now | New |
 | --- | --- | --- |
 | The switch | Count how I use Beetle / Screens, features, speed and errors, so we can make it better. Never what you write, your names or your files. / What is counted | **Share how I use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in your chats, calls or files. / What we see |
-| The same, in an organization | – | … Never what’s in your chats, calls or files, and your organization doesn’t see it. / What we see |
+| The same, in an organization | – | … Never what’s in your chats, calls or files. This is for Beetle’s team. What {organization}’s admins see is separate, and this switch doesn’t change it. / What we see |
+| Right below it, in an organization | – | **What {organization}’s admins see about you** / The same page they see, with only you on it. We keep it for 90 days. |
 | Turned on, said once | – | Thank you. |
 | Turned off, said once | Beetle no longer counts how you use it. What was there is being deleted. | It’s off. We’re deleting what we had. |
 | Turned off by an organization | Your organization turned this off for everyone in it. | Your organization turned this off for everyone. |
@@ -127,14 +128,19 @@ can press it by what they see. The line afterwards takes the card’s place for 
 | Deleting, afterwards | It is being deleted. That can take a few days. | We’re deleting it. That can take a few days. |
 | Screen reader: the switch | its title | Share how I use Beetle, on / off |
 
+**In an organization, never "your organization doesn’t see it".** We don’t hand it over, but its owners and admins have a page
+that shows much the same about a person, by name: on which days, on what kind of device, which silicons and how much. A
+sentence that is true of our numbers alone would calm somebody about the very thing their admins can see.
+
 ### An organization’s settings, for its owners
 
 **Wonder:** *Am I giving my people away? Do I get to see what they do?* The switch doesn’t share anything in their name: on
-means that each of them decides. So its title says "let", and the text says who sees it.
+means that each of them decides. So its title says "let". Off doesn’t touch the organization’s own Activity page, so the
+text keeps the two apart.
 
 | Place | Now | New |
 | --- | --- | --- |
-| The switch | Share how people here use Beetle / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. | **Let people here share how they use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Only Beetle’s team sees it, and everyone can turn it off for themself. / What we see |
+| The switch | Share how people here use Beetle / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. | **Let people here share how they use Beetle** / Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. It’s for Beetle’s team, and separate from your Activity page. Everyone can turn it off for themself. / What we see |
 | Turned on, said once | Thank you. Everyone decides for themself again. | Thank you. It’s up to each person again. |
 | Turned off, said once | It’s off for everyone here. We’re deleting what we had. | the same |
 | Screen reader: the switch | – | Let people here share how they use Beetle, on / off |
@@ -162,7 +168,8 @@ they wonder about.
 >   from your internet address and don’t keep the address.
 > - **How you first found us.**
 > - **If your account belongs to an organization:** which one, your role in it, and that you changed something there, such as
->   a team. Nobody at your organization sees any of this.
+>   a team. We don’t give your organization any of this. But its owners and admins have a page of their own, which shows
+>   when you use Beetle there and how much, whether this is on or off. [What they see](#organizations)
 >
 > **What isn’t part of it:** what you and your silicons write, say and send. Not your messages, not your calls, not your
 > files, and no names from them.
