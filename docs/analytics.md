@@ -1224,13 +1224,14 @@ no on the card that asks says *It’s off. We’re deleting what we had.*
 | --- | --- |
 | At the foot of the page | Privacy choices |
 | How it stands | It’s on in this browser. · It’s off in this browser. |
-| The browser asks not to be tracked | Your browser asks sites not to do this, so it’s off here. |
+| The browser asks not to be tracked | We look at which pages people read, to improve this site. Your browser asks sites not to, so it’s off here. |
 | To close that | Close |
 
 | Settings → Privacy | |
 | --- | --- |
 | The switch | Share how I use Beetle |
 | Below it | Which parts, on what device, and what breaks, so we know what to fix. Never what’s in your chats, calls or files. |
+| After that, in a work account | This is for Beetle’s team. What {organization}’s admins see is separate, and this switch doesn’t change it. |
 | Its link | What we see |
 | Turned on, turned off | Thank you. · It’s off. We’re deleting what we had. |
 | An organization turned it off | Your organization turned this off for everyone. |
@@ -1248,11 +1249,15 @@ no on the card that asks says *It’s off. We’re deleting what we had.*
 
 | An organization’s settings, for its owners | |
 | --- | --- |
-| The switch | Share how people here use Beetle |
-| Below it | Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself. |
+| The switch | Let people here share how they use Beetle |
+| Below it | Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. It’s for Beetle’s team, and separate from your Activity page. Everyone can turn it off for themself. |
 | Its link | What we see |
-| Turned on | Thank you. Everyone decides for themself again. |
+| Turned on | Thank you. It’s up to each person again. |
 | Turned off | It’s off for everyone here. We’re deleting what we had. |
+
+Nowhere do we say that an organization "doesn't see it". We don't hand over what is counted, but its owners and admins
+have a page of their own, *Activity*, with the days, devices, silicons and numbers of each person there. No switch of
+this document changes that page.
 
 ## Privacy
 
@@ -1319,7 +1324,7 @@ computer that was opened to a silicon; health and where somebody is on the map. 
 | | |
 | --- | --- |
 | **Who handles it** | Beetle's own server, which checks it and sends it on. PostHog Inc., San Francisco, keeps and adds it up for us on servers in the US, under a data processing agreement. Nobody else. |
-| **Who sees it** | Only Beetle's team. Our server can put a name to an account's number, to help somebody or to ask how it is going. An organization's owner sees nothing of it. |
+| **Who sees it** | Only Beetle's team. Our server can put a name to an account's number, to help somebody or to ask how it is going. An organization gets none of it from us. What its owners and admins see of how Beetle is used there is a page of their own, whether this is on or off. |
 | **How long** | One year, then PostHog deletes it. Somebody who has not been here for a year is deleted whole. After a no or "Delete", it is gone there within days, and from backups within about two weeks. The answer itself (yes or no, when, to which words) is kept on our server as long as the account is here, because we have to be able to show it. So is that a silicon has answered them once, until they say no: before that they are not asked. |
 | **The internet address** | In our server's memory for as long as the session lasts, three hours at most, and never written down there. PostHog gets it with the event, looks up the country and discards it. |
 | **On the device** | For an account nothing beyond its sign-in. On our site two cookies of ours, both for a year: `beetle_count` with the answer, and `beetle_visitor` with a random id and where they came from the first time. The second only once they may be counted, and it goes with a no or when they sign in. In a browser that asks not to be tracked there is neither. |
