@@ -170,7 +170,7 @@ const account = (session) => {
   return {
     uuid, id, name, photo: photo || null, time_zone: zone || null, home: !!records.home(id),
     signed_in: auth.signIns().filter((s) => s.account.uuid === uuid || s.account.id === id).map((s) => ({ since: s.created_at || null, apps: Object.keys(s.tokens?.apps || {}) })),
-    age: t?.age ? { ...t.age, note: 'That you are 18 or over, when you told us, and how. We did not keep the year you were born.' } : null,
+    age: t?.age ? { ...t.age, note: `That you are 18 or over, when you told us, and how.${t.birthday ? ' From your birth date we kept the day and the month, and not the year.' : ''}` } : null,
     birthday: trust.birthdayOf(session.account), agreed: t?.agreed || [],
   };
 };

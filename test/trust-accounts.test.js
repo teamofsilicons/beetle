@@ -54,9 +54,26 @@ test('a birthday: it follows a correction, a work account doesn’t get it, and 
   const work = { id: 'c:bo.acme', uuid: t.uuidOf('c:bo.acme') };
   assert.ok(trust.follow(work, account));
   assert.deepEqual([trust.passed(work), trust.birthdayOf(work)], [true, null]);
-  await trust.told(account, { dob: '1987-06-05', dob_given: true });
   trust.forget(work.uuid, work.id);
   assert.equal(trust.birthdayOf(work), null);
+  // Somebody wants none: it goes, and the next sign-in doesn't bring it back. Later they say it themself.
+  trust.setBirthday(account, null);
+  await trust.told(account, { dob: '1987-06-05', dob_given: true });
+  assert.equal(trust.birthdayOf(account), null);
+  assert.ok(!/06-05/.test(everything()));
+  for (const day of ['02-30', '13-01', '1987-06-05', '', undefined, 605]) assert.throws(() => trust.setBirthday(account, day), { status: 400 }, `${day}`);
+  trust.setBirthday(account, '02-29');
+  assert.equal(trust.birthdayOf(account), '02-29');
+  assert.throws(() => trust.setBirthday({ id: 'c:nobody', uuid: t.uuidOf('c:nobody') }, '03-04'), { code: 'age_first' });
+  await trust.told(account, { dob: '1987-06-05', dob_given: true });
+});
+
+test('the step says why it asks, and to a work account nothing of silicons of its own', async () => {
+  fresh('eve');
+  const why = (id) => trust.state({ account: { id, uuid: t.uuids.eve } }, { headers: { 'beetle-knows': 'trust' } }).words.why;
+  assert.match(why('c:eve').text, /festive for you, and your own silicons know about it\. You can turn/);
+  assert.match(why('c:eve.acme').text, /festive for you\. You can turn/);
+  assert.deepEqual(Object.keys(why('c:eve')), ['link', 'text']);
 });
 
 test('a made-up date, or an older Silicon Accounts that says nothing of it: Beetle’s own step, as ever', async () => {
@@ -77,6 +94,9 @@ test('a given date under 18: turned away as by Beetle’s own step, and signed o
   const no = await signIn('ana');
   assert.deepEqual([no.status, no.body.state, no.body.must], [200, 'away', true]);
   assert.ok(no.body.keep && no.body.words.button && !/\{\w+\}/.test(JSON.stringify(no.body.words)));
+  assert.match(no.body.words.text, /in your Silicon Account\. Beetle hasn’t kept it/, 'their account has the date, so the page doesn’t say that nobody does');
+  assert.match(no.body.words.slip, /\[support\] with your id, c:ana/);
+  assert.match(no.body.words.links.support, /^mailto:.+@/);
   assert.equal((await t.call('ana', 'GET', '/api/trust')).status, 401);
   for (let i = 0; i < 40 && leave.list().length; i += 1) await new Promise((r) => { setTimeout(r, 100); });
   assert.ok(!everything().includes(years(15)));
