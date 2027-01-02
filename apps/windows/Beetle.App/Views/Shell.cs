@@ -196,6 +196,9 @@ public sealed class Shell : Window
     /// <summary>They haven't said how they will use Beetle: until then there is nothing else.</summary>
     private static bool Chooses => Here.Repo.SignedIn && Here.Repo.Me?.Start == "choose";
 
+    /// <summary>Their organization doesn't allow an app that Beetle needs: nothing else of this account can be shown until it does.</summary>
+    private static bool Blocked => Here.Repo is { SignedIn: true, Blocked: not null };
+
     /// <summary>Opens a page that fills the window: "accounts/add", "org/new", "org/join/…". False when that is another kind of place.</summary>
     /// <param name="where">Which one.</param>
     /// <param name="then">Where it leads once they have chosen.</param>
@@ -208,7 +211,7 @@ public sealed class Shell : Window
         // The one before lets go first: both may listen to the same.
         was?.Dispose();
         _begin.Children.Clear();
-        _begin.Children.Add(new Begin(where, page, !Chooses, then ?? was?.Then));
+        _begin.Children.Add(new Begin(where, page, !Chooses && where != "blocked", then ?? was?.Then));
         // Nothing under it is read out, or reached with the keyboard.
         foreach (UIElement e in _fills.Children) if (e != _begin) e.Visibility = Visibility.Hidden;
         return true;
@@ -227,7 +230,8 @@ public sealed class Shell : Window
     {
         if (Begun is null) return;
         Uncover();
-        if (Chooses) Begins("start");
+        if (Blocked) Begins("blocked");
+        else if (Chooses) Begins("start");
         else if (Chat is { } c) c.Composer.Focus_();
         else _bar?.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
@@ -235,7 +239,10 @@ public sealed class Shell : Window
     /// <summary>The first choice is asked for, or was made: here, or on another device of theirs.</summary>
     private void Choosing()
     {
-        if (Chooses) { if (Begun is null) Begins("start"); }
+        // (Over another page that fills the window it waits: they may be on their way to another account.)
+        if (Blocked) { if (Begun is null or { At: "start" }) Begins("blocked"); }
+        else if (Begun is { At: "blocked" }) EndBegin();
+        else if (Chooses) { if (Begun is null) Begins("start"); }
         else if (Begun is { At: "start" } b && Here.Repo.Me is { Start: null }) { EndBegin(); if (b.Then is { } then) Go(then); }
     }
 
@@ -245,7 +252,7 @@ public sealed class Shell : Window
 
     public void Go(string where)
     {
-        if (!Here.Repo.SignedIn || Begins(where)) return;
+        if (!Here.Repo.SignedIn || Begins(where) || Blocked) return;
         // They came by a link to one silicon. Now they want one of their own, or a Home: how they use Beetle is asked first.
         if (Here.Repo.Me?.Start == "later" && where is "new" or "home") { Begins("start", where); return; }
         if (!Chooses) Uncover();

@@ -143,7 +143,7 @@ public sealed class SecurityPart : OrgPart
         ];
         return Col(0, [Small($"Where people are signed in to Beetle as somebody from {org.Name}.").Pad(4, 14, 4, 0), .. all.SelectMany(Of),
             Can.Owners && all.Count > 1 ? Section("") : null, Can.Owners && all.Count > 1 ? Card(OrgBits.Way("Sign everyone out…", "sign-out", () => Try(Everyone), "out-everyone", null, true)) : null,
-            _read["org"].Said("apps_url") is { } apps ? Card(ListRow("Which apps people may use", "That is set at Silicon Organizations.", null, null, Btn("Open", Kind.Second, "arrow-square-out", () => Talk.ChatFiles.Start(apps)).Id("open-apps"))).Pad(0, 22, 0, 0) : OrgBits.Foot("Which apps people may use is set at Silicon Organizations.")]);
+            _read["org"].Said("apps_url") is { } apps ? Card(ListRow("Which apps people may use", "That is set at Silicon Organizations.", null, null, Btn("Open", Kind.Second, "arrow-square-out", () => Web.Open(apps)).Id("open-apps"))).Pad(0, 22, 0, 0) : OrgBits.Foot("Which apps people may use is set at Silicon Organizations.")]);
     }
 
     private async Task<Did> Everyone()

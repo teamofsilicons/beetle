@@ -358,10 +358,11 @@ public class AccountsTests
         Assert.Equal(("Individual", "c:ana", "99+", 1, "Individual, c:ana, 131 unread"), (row.Title, row.About, row.Count, row.Place, row.Says));
         Assert.Same(work, AccountMenu.At(a, 2));
         Assert.Null(AccountMenu.At(a, 3));
-        ana.Repo.Blocked = "dm";
+        ana.Repo.Blocks("dm");
         Assert.Equal("Not allowed by its organization", AccountMenu.Others(a).Single().About);
         // One who only uses an organization has an individual sign-in that is no Beetle of its own.
-        (ana.Repo.Blocked, ana.Repo.Choice) = (null, false);
+        ana.Repo.Blocks(null);
+        ana.Repo.Choice = false;
         Assert.Empty(AccountMenu.Others(a));
         Assert.False(a.Several);
         // What ended can be signed in to again, for a month.
@@ -510,6 +511,82 @@ public class AccountsTests
         await a.Read();
         Assert.Equal((true, "dm", 0), (work.Repo.Quiet.Muted, work.Repo.Blocked, a.Elsewhere));
         Assert.Equal(("Globex", "c:ana.globex"), (a.Device.Orgs.Single().Name, a.Device.Orgs.Single().Account));
+    });
+
+    // ---------- an organization that doesn't allow an app Beetle needs ----------
+
+    private static J Standing(string id, string state, string? why = null) => J.Obj(("account", J.Obj(("id", id), ("uuid", "u-" + id[2..]))), ("state", state), ("why", why), ("unread", J.Obj(("chats", 0), ("calls", 0))));
+    private static J InAcme(string state) => J.Obj(("org", J.Obj(("org_id", "acme"), ("name", "Acme"), ("role", "member"), ("state", state))));
+
+    /// <summary>The account waits, signed in, and says nothing any more. What comes for the others still comes, by a feed of one of them. Once it is allowed it goes on by itself.</summary>
+    [Fact]
+    public void An_account_whose_organization_blocks_an_app_waits_and_comes_back() => Town.With(async t =>
+    {
+        var state = "ok";
+        t.More = id => id.Contains('.') ? InAcme(state) : J.Null;
+        t.Device = J.Obj(("accounts", J.Arr(Standing("c:ana", "ok"), Standing("c:ana.acme", "ok"))));
+        var a = t.Open();
+        var ana = (await Town.In(a, "c:ana")).Hub;
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        List<Hub> stopped = [];
+        List<string> told = [];
+        List<Gone> over = [];
+        a.Blocked += stopped.Add;
+        a.Over += over.Add;
+        ana.Attention.Tell += (key, e, _) => told.Add(key + " " + e.Text);
+        await Until.True(() => work.Repo.Connected && work.Repo.Items.Count == 1);
+        var chats = work.Repo.Items.Single();
+
+        state = "blocked";
+        t.Device = J.Obj(("accounts", J.Arr(Standing("c:ana", "ok"), Standing("c:ana.acme", "blocked", "Silicon DM"))));
+        t.Feeds.Remove("c:ana");
+        await t.Feeds["c:ana.acme"].Send(J.Obj(("type", "account.gone"), ("for", "c:ana.acme"), ("why", "blocked")));
+        await Until.True(() => work.Repo.Blocked == "Silicon DM");
+        Assert.Equal((2, 0, true), (a.All.Count, over.Count, a.SignIns.All.Count == 2));
+        Assert.Same(work, stopped.Single());
+        Assert.Same(work, a.Now);
+        Assert.Equal("Acme hasn’t allowed Silicon DM, and Beetle needs it. An owner or admin can turn it on.", AccountMenu.Blocked(work).Words);
+        Assert.Equal(0, a.UnreadOf(work));
+        Assert.Contains(work.Repo.Items, i => i.Key == chats.Key);
+        // The other one's feed brings what comes from here on.
+        await Until.True(() => t.Feeds.ContainsKey("c:ana") && ana.Repo.Connected);
+        Assert.Equal((false, true), (work.Repo.Connected, work.Repo.Live));
+        await t.Feeds["c:ana"].Send(J.Obj(("type", "message"), ("key", "s:scout"), ("entry", J.Obj(("id", "m1"), ("role", "other"), ("text", "Still here"), ("at", "2026-12-25T11:00:00Z")))));
+        await Until.True(() => told.Count == 1);
+        Assert.Equal("s:scout Still here", told[0]);
+
+        // It is known at the next start, before anybody can be asked.
+        using (var next = t.Open()) Assert.NotNull(next.Find("c:ana.acme")!.Repo.Blocked);
+
+        // Nobody signs in again.
+        state = "ok";
+        t.Device = J.Obj(("accounts", J.Arr(Standing("c:ana", "ok"), Standing("c:ana.acme", "ok"))));
+        t.Feeds.Remove("c:ana.acme");
+        await t.Feeds["c:ana"].Send(J.Obj(("type", "accounts")));
+        await Until.True(() => work.Repo.Blocked is null && t.Feeds.ContainsKey("c:ana.acme") && work.Repo.Connected);
+        Assert.Equal((false, 1), (ana.Repo.Connected, stopped.Count));
+    });
+
+    [Fact]
+    public void Any_answer_of_a_blocked_account_says_so_and_asking_again_opens_it() => Town.With(async t =>
+    {
+        var state = "ok";
+        t.More = id => id.Contains('.') ? InAcme(state) : J.Null;
+        var a = t.Open();
+        var work = (await Town.In(a, "c:ana.acme")).Hub;
+        t.B.On("GET", "/api/home", _ => state == "blocked" ? FakeBeetle.Wrong(403, "organization_blocks_app", "Acme doesn’t allow Silicon DM.") : J.Obj(("name", "Home")));
+        state = "blocked";
+        await work.Repo.LoadHome();
+        await Until.True(() => work.Repo.Blocked is not null);
+        Assert.True(a.All.Count == 1);
+        // Still not: nothing else is even asked for.
+        var rails = t.Of("/api/rail").Count();
+        Assert.True(await work.Repo.Load());
+        Assert.Equal((true, rails), (work.Repo.Blocked is not null, t.Of("/api/rail").Count()));
+        state = "ok";
+        await work.Repo.Load();
+        await Until.True(() => t.Of("/api/rail").Count() > rails && work.Repo.Connected);
+        Assert.Null(work.Repo.Blocked);
     });
 
     // ---------- calls ----------

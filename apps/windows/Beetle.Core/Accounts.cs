@@ -57,6 +57,8 @@ public sealed class Accounts : IDisposable
     public event Action? Switched;
     /// <summary>One more is signed in, and is made ready; or one is over, and nothing of it is left.</summary>
     public event Action<Hub>? Came, Went;
+    /// <summary>Its organization doesn't allow what Beetle needs: what the PC shows of it goes. It is still signed in.</summary>
+    public event Action<Hub>? Blocked;
     /// <summary>It ended without them signing out here.</summary>
     public event Action<Gone>? Over;
     /// <summary>The list, or what it says of one: its name, what is unread, whether it is muted.</summary>
@@ -153,18 +155,45 @@ public sealed class Accounts : IDisposable
         Dropped();
         Switched?.Invoke();
         Changed?.Invoke();
-        if (hub == _nobody) return;
-        hub.Repo.StartFeed();
-        hub.Attention.Start();
+        if (hub == _nobody) { Hear(); return; }
+        Hear();
         if (load) _ = hub.Repo.Load();
+    }
+
+    /// <summary>
+    /// Whose feed brings what comes for all of them: that of the one in use. While its organization doesn't allow what Beetle
+    /// needs it has none, and another one's brings it.
+    /// </summary>
+    internal Hub Hears => Now.Repo.Blocked is null ? Now : Others.FirstOrDefault(h => h.Repo.Blocked is null) ?? Now;
+    private Hub? _hearing;
+    /// <summary>Exactly one of them listens.</summary>
+    private void Hear()
+    {
+        var one = Hears;
+        if (_hearing is { } was && was != one) was.Repo.Rest();
+        _hearing = one == _nobody ? null : one;
+        if (_hearing is null) return;
+        one.Repo.StartFeed();
+        one.Attention.Start();
+    }
+
+    /// <summary>An organization doesn't allow what Beetle needs, and nothing of that account works; or it does again, and all of it is read.</summary>
+    internal void Stopped(Hub hub)
+    {
+        if (!_all.Contains(hub)) return;
+        var on = hub.Repo.Blocked is null;
+        if (!on) Blocked?.Invoke(hub);
+        // (Before the first window there is no line yet.)
+        if (_hearing is not null) Hear();
+        if (on) _ = hub == Now ? hub.Repo.Load() : hub.Repo.LoadAside();
+        Changed?.Invoke();
     }
 
     /// <summary>The one in use begins: its feed, and who is here. The others bring what they have read since they were last open.</summary>
     public void Begin()
     {
         if (Now == _nobody) return;
-        Now.Repo.StartFeed();
-        Now.Attention.Start();
+        Hear();
         foreach (var h in Others.ToList()) _ = h.Repo.LoadAside();
     }
 
@@ -172,7 +201,10 @@ public sealed class Accounts : IDisposable
     internal void Dropped() { foreach (var h in _all) h.Attention.Dropped(); }
 
     /// <summary>It is there again: what came for the others meanwhile is read, and told of once.</summary>
-    internal void Greeted() { foreach (var h in Others.ToList()) _ = h.Repo.LoadAside(); _ = Read(); }
+    internal void Greeted() { foreach (var h in _all.Where(h => h != Hears).ToList()) _ = h.Repo.LoadAside(); _ = Read(); }
+    /// <summary>The PC slept: the line from before is gone, though nobody has said so yet.</summary>
+    public void Asleep() => Hears.Repo.StopFeed();
+    public void Awake() => Hears.Repo.Reconnect();
 
     // ---------- what the feed brings for the others ----------
 
@@ -182,7 +214,7 @@ public sealed class Accounts : IDisposable
         if (Find(whose) is not { } hub) return;
         switch (ev.Type)
         {
-            case "account.gone" when ev.S("why") == "blocked": _ = Read(); if (hub == Now) _ = hub.Repo.Load(); break;
+            case "account.gone" when ev.S("why") == "blocked": hub.Repo.Blocks(""); _ = Read(true); break;
             case "account.gone": End(hub, ev.Said("why") ?? "ended", ev.Said("name")); break;
             case "rail.unread": hub.Repo.Count(ev.I("chats") + ev.I("calls")); break;
             case "notify": hub.Repo.Took(new Quiet(ev)); break;
@@ -227,7 +259,8 @@ public sealed class Accounts : IDisposable
     private void Left(Hub hub)
     {
         if (!_all.Remove(hub)) return;
-        if (hub == Now) Open(Of(SignIns.Now) ?? _nobody, true);
+        if (_hearing == hub) _hearing = null;
+        if (hub == Now) Open(Of(SignIns.Now) ?? _nobody, true); else Hear();
         Went?.Invoke(hub);
         Changed?.Invoke();
     }
@@ -347,7 +380,7 @@ public sealed class Accounts : IDisposable
                     if (hub != Now && row.State == "ok") hub.Repo.Count(row.Unread);
                     hub.Repo.Took(row.Quiet);
                     hub.Repo.Choice = row.Chosen;
-                    hub.Repo.Blocked = row.State == "blocked" ? row.Why ?? "" : null;
+                    hub.Repo.Blocks(row.State == "blocked" ? row.Why ?? "" : null);
                 }
             Changed?.Invoke();
         }
@@ -357,7 +390,7 @@ public sealed class Accounts : IDisposable
     }
 
     /// <summary>What waits in one of them, as its number says it.</summary>
-    public int UnreadOf(Hub hub) => hub == Now ? hub.Repo.Unread : hub.Repo.Counted ?? hub.Repo.Unread;
+    public int UnreadOf(Hub hub) => hub.Repo.Blocked is not null ? 0 : hub == Now ? hub.Repo.Unread : hub.Repo.Counted ?? hub.Repo.Unread;
     /// <summary>What waits in the others that aren't muted.</summary>
     public int Elsewhere => Others.Where(h => !h.Repo.Quiet.Muted).Sum(UnreadOf);
     /// <summary>The app's own number: all accounts that aren't muted.</summary>

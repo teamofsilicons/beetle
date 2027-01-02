@@ -45,7 +45,7 @@ public sealed class Begin : Grid, IDisposable
         var p = where.Split('/', 3);
         return (p[0], p.ElementAtOrDefault(1), p.ElementAtOrDefault(2)) switch
         {
-            ("start", null, _) => new ChoosePage(), ("start", "org", _) => new OrgsPage(), ("accounts", "add", _) => new AddPage(),
+            ("start", null, _) => new ChoosePage(), ("start", "org", _) => new OrgsPage(), ("blocked", null, _) => new BlockedPage(), ("accounts", "add", _) => new AddPage(),
             ("org", "new", _) => new MakePage(), ("org", "welcome", _) => new WhoElsePage(),
             ("org", "join", { Length: > 0 } link) => new JoinPage(where, Uri.UnescapeDataString(link), null),
             ("org", "invite", { Length: > 0 } id) => new JoinPage(where, null, Uri.UnescapeDataString(id)), _ => null,

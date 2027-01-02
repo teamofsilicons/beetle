@@ -85,7 +85,7 @@ public class OrgPageTests : InTown
         Assert.Contains("Acme’s silicons share one Home and can read each other’s files.", words);
         await Until(() => Says(a, "1 model account connected"), "its Home");
         // Its parts stand together under its name, and nobody's "Your silicons" is among them.
-        Assert.Equal(["general", "notifications", "calls", "storage", "org", "org-silicons", "org-home", "widgets", "computer", "account", "devices", "updates", "help"], Sections(a));
+        Assert.Equal(["general", "notifications", "calls", "storage", "org", "org-profile", "org-members", "org-teams", "org-invites", "org-silicons", "org-home", "org-guests", "org-activity", "org-security", "org-owners", "org-leave", "widgets", "computer", "account", "privacy", "devices", "updates", "help"], Sections(a));
         Proof.Keep(a.Shell, "org-overview");
         await Small(a, "org-overview-small");
     });

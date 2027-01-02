@@ -326,10 +326,10 @@ public class OrgInsideTests
         Assert.Equal(own, SettingsAt.For(Of(J.Obj())).Select(s => s.Id));
         Assert.Equal(own, SettingsAt.For(null).Select(s => s.Id));
         var owner = SettingsAt.For(Of(Mine()));
-        Assert.Equal(["general", "notifications", "calls", "storage", "org", "org-silicons", "org-home", "home", "widgets", "computer", "account", "devices", "updates", "help"], owner.Select(s => s.Id));
+        Assert.Equal(["general", "notifications", "calls", "storage", "org", "org-profile", "org-members", "org-teams", "org-invites", "org-silicons", "org-home", "org-guests", "org-owners", "org-leave", "home", "widgets", "computer", "account", "privacy", "devices", "updates", "help"], owner.Select(s => s.Id));
         Assert.Equal(["Acme"], owner.Where(s => s.Id.StartsWith("org", StringComparison.Ordinal)).Select(s => s.Group).Distinct());
         var member = Of(Mine("member", "ask"));
-        Assert.Equal(["org", "org-silicons"], SettingsAt.For(member).Select(s => s.Id).Where(i => i.StartsWith("org", StringComparison.Ordinal)));
+        Assert.Equal(["org", "org-profile", "org-members", "org-teams", "org-silicons", "org-leave"], SettingsAt.For(member).Select(s => s.Id).Where(i => i.StartsWith("org", StringComparison.Ordinal)));
         Assert.DoesNotContain("home", SettingsAt.For(member).Select(s => s.Id));
         Assert.Equal(("org-home", null), (SettingsAt.Under("home", Of(Mine())), SettingsAt.Under("home", Of(Mine("member", "home")))));
         Assert.Equal(("org-silicons", "silicons"), (SettingsAt.Silicons(member), SettingsAt.Silicons(Of(J.Obj()))));

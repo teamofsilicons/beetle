@@ -13,6 +13,9 @@ public sealed class ApiError(int status, string code, string message, string? hi
     public string? Hint { get; } = hint;
     public J Body { get; } = body ?? J.Null;
 
+    /// <summary>Their organization doesn't allow an app that Beetle needs. Every address of that account says so until it does.</summary>
+    public const string NotAllowed = "organization_blocks_app";
+
     public bool Offline => Status == 0;
     /// <summary>No connection, or Beetle busy: worth another try by itself.</summary>
     public bool Soft => Status == 0 || Status >= 500;
@@ -43,6 +46,8 @@ public sealed class Api : IDisposable
 
     /// <summary>Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts).</summary>
     public event Action? SignedOut;
+    /// <summary>Their organization doesn't allow an app that Beetle needs: its name, if it was said. The sign-in goes on.</summary>
+    public event Action<string>? Blocked;
     // Only the sign-in in use can end: an answer to the one before it says nothing about this one.
     private void Ended(HttpRequestMessage asked)
     {
@@ -125,6 +130,8 @@ public sealed class Api : IDisposable
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { throw ApiError.Unreachable(); }
     }
 
+    private void Refuses(J? err) { if (err?.S("code") == ApiError.NotAllowed) Blocked?.Invoke(err["details"].Said("app") ?? ""); }
+
     private J Read(HttpRequestMessage req, HttpResponseMessage res, byte[] data)
     {
         if (res.Headers.TryGetValues("x-beetle-build", out var b)) Build = b.FirstOrDefault() ?? Build;
@@ -133,6 +140,7 @@ public sealed class Api : IDisposable
         if (status is >= 200 and < 300) return json ?? J.Null;
         if (status == 401) Ended(req);
         var err = json?["error"] ?? J.Null;
+        if (status == 403) Refuses(err);
         throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? $"Beetle answered {status}.", err.So("hint"), json);
     }
 
@@ -231,7 +239,12 @@ public sealed class Api : IDisposable
                 if (res.StatusCode == HttpStatusCode.Unauthorized) { Ended(req); res.Dispose(); yield break; }
                 if (res.StatusCode == HttpStatusCode.NotFound && stopAt404) { res.Dispose(); yield break; }
                 if (res.IsSuccessStatusCode) reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), Encoding.UTF8);
-                else { res.Dispose(); res = null; }
+                else
+                {
+                    if (res.StatusCode == HttpStatusCode.Forbidden) Refuses(J.Parse(await res.Content.ReadAsByteArrayAsync(opening.Token).ConfigureAwait(false))?["error"]);
+                    res.Dispose();
+                    res = null;
+                }
             }
             catch (Exception e) when (e is HttpRequestException or IOException || e is OperationCanceledException && !ct.IsCancellationRequested) { res?.Dispose(); res = null; }
             catch (OperationCanceledException) { res?.Dispose(); yield break; }

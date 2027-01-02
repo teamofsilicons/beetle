@@ -68,7 +68,7 @@ public sealed class Owners : IDisposable
     public List<Offer> Offers => Offer.All(Read["all"]);
     public List<Vote> Votes => Vote.All(Read["all"]);
     /// <summary>Who could own it too: nobody who does, or was asked already.</summary>
-    public List<Member> Others { get { var asked = Offers.Select(o => o.To?.Uuid).ToHashSet(); return [.. Member.All(Read["members"]).Where(m => m.Role != "owner" && !asked.Contains(m.Uuid))]; } }
+    public List<Member> Others { get { var asked = Offers.Select(o => o.To?.Uuid).Concat(All.Select(o => o.Uuid)).ToHashSet(); return [.. Member.All(Read["members"]).Where(m => m.Role != "owner" && !asked.Contains(m.Uuid))]; } }
     public int But(Member m) => All.Count(o => o.Uuid != m.Uuid);
 
     private async Task<Did> Do(J body, string said) { var got = await _hub.Api.Post("/api/org/owners", body); Read.Set("all", got); return new(said); }

@@ -122,6 +122,7 @@ public sealed class App(Places places, string[] args) : Application
         all.Came += Joins;
         all.Went += Ended;
         all.Over += AccountsHere.Over;
+        all.Blocked += h => { Toasts.ClearAll(h); Here.Calls.Silence(h); };
         all.Leaving += _ => Here.Shell.Leave();
         all.Switched += Switched;
         SigningIn.Renewed += Talk.OpenWindow.Renewed;
@@ -278,11 +279,11 @@ public sealed class App(Places places, string[] args) : Application
         Dispatcher.BeginInvoke(async () =>
         {
             // The line from before the night is gone, though nobody has said so yet.
-            Here.Repo.StopFeed();
+            Here.Accounts.Asleep();
             await Task.Delay(2000);
             Online();
             if (!Here.Repo.SignedIn) return;
-            Here.Repo.Reconnect();
+            Here.Accounts.Awake();
             await Here.Repo.Load();
         });
     }

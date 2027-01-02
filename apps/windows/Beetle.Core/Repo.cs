@@ -63,6 +63,12 @@ public sealed class Hub : IDisposable
             void Go() { if (ended is null || !ended.Is(Session.Current)) return; if (accounts is null) Repo.Forget(); else accounts.Refused(this); }
             if (home is null) Go(); else home.Post(_ => Go(), null);
         };
+        Api.Blocked += app =>
+        {
+            var said = Session.Current;
+            void Go() { if (said is not null && said.Is(Session.Current)) Repo.Blocks(app); }
+            if (home is null) Go(); else home.Post(_ => Go(), null);
+        };
     }
 
     public void Say(string text) => Said?.Invoke(text);
@@ -119,6 +125,7 @@ public sealed class Repo(Hub hub)
         if (hub.Session.Current is null) return;
         if (hub.Prefs["me"] is { IsObject: true } m) Me = new Me(m);
         if (hub.Prefs["features"] is { IsObject: true } f) Features = new Features(f);
+        _blocked = hub.Prefs["blocked"].Text;
         if (hub.Prefs["rail"] is { IsObject: true } r)
         {
             var rail = new Rail(r);
@@ -163,7 +170,7 @@ public sealed class Repo(Hub hub)
         OwnEmoji = [];
         hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
-        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear(); Counted = null; Quiet = Quiet.None; Blocked = null;
+        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear(); Counted = null; Quiet = Quiet.None; _blocked = null;
         SignedOut?.Invoke();
         Places.Empty(hub.Places.Cache);
     }
@@ -186,6 +193,8 @@ public sealed class Repo(Hub hub)
     public async Task<bool> Load()
     {
         if (!await LoadMe()) return false;
+        // Nothing else of it is answered until its organization allows what Beetle needs.
+        if (Blocked is not null) return true;
         await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.SeesHome ? LoadHome() : Task.CompletedTask);
         return true;
     }
@@ -214,6 +223,12 @@ public sealed class Repo(Hub hub)
         Read("me");
         if (!me.SeesHome) Read("home");
         hub.Prefs["me"] = j;
+        if (me.Org is { } o)
+        {
+            Blocks(o.State == "blocked" ? "" : null);
+            // Which app it is, the list of this PC's accounts says.
+            if (_blocked is "") _ = hub.Accounts?.Read();
+        }
         MeChanged?.Invoke();
         return true;
     }
@@ -286,7 +301,7 @@ public sealed class Repo(Hub hub)
     private static List<RailItem> Sorted(IEnumerable<RailItem> items) { var l = items.ToList(); return l.OrderBy(x => x, Comparer<RailItem>.Create(RailItem.Compare)).ToList(); }
 
     /// <summary>For an account that isn't in use: what its list and its number say. The rest is read as it is opened.</summary>
-    internal async Task LoadAside() { if (await LoadMe()) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
+    internal async Task LoadAside() { if (await LoadMe() && Blocked is null) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
 
     /// <summary>What waits here as Beetle counts it, while another account is in use. Null: nobody said.</summary>
     public int? Counted { get; internal set; }
@@ -310,7 +325,18 @@ public sealed class Repo(Hub hub)
     /// <summary>False: somebody who only uses an organization, and never said that they want a Beetle of their own.</summary>
     public bool Chosen => Choice ?? Me?.Start != "choose";
     /// <summary>Its organization doesn't allow an app that Beetle needs: which one, if it is known. Null: nothing is in the way.</summary>
-    public string? Blocked { get; internal set; }
+    public string? Blocked => _blocked;
+    private string? _blocked;
+    /// <summary>It is in the way, or isn't any more. The sign-in stays either way, and so does what they were writing.</summary>
+    /// <param name="app">Which one. Empty: it wasn't said. Null: nothing is in the way.</param>
+    internal void Blocks(string? app)
+    {
+        if (app == _blocked || app is "" && _blocked is not null) return;
+        var turned = app is null != _blocked is null;
+        hub.Prefs["blocked"] = (_blocked = app) is { } a ? a : J.Null;
+        if (turned) hub.Accounts?.Stopped(hub);
+        MeChanged?.Invoke();
+    }
 
     public async Task LoadInvitations()
     {
@@ -439,8 +465,8 @@ public sealed class Repo(Hub hub)
         hub.Attention.Rest();
         (Focused, _onScreenCid) = (null, null);
     }
-    /// <summary>What comes for this account reaches it: by its own feed, or by that of the one in use.</summary>
-    internal bool Live => Connected || hub.Accounts is { } all && all.Now != hub && all.Now.Repo.Connected;
+    /// <summary>What comes for this account reaches it: by its own feed, or by the one that brings it for all.</summary>
+    internal bool Live => Connected || hub.Accounts is { } all && all.Hears != hub && all.Hears.Repo.Connected;
 
     /// <summary>The PC slept: the line from before is gone, though nobody has said so yet.</summary>
     public void Reconnect() { StopFeed(); _dropped = true; StartFeed(); }

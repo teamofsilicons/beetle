@@ -162,12 +162,18 @@ public sealed class Calls
             _of.Remove(hub);
             if (_waits == hub) NotNow();
             if (Busy && _hub == hub) { HangUp(); Places = []; }
-            foreach (var r in Rings.Where(r => r.By == hub).ToList()) RingGone(r.RingId);
-            foreach (var o in Offers.Where(o => o.By == hub).ToList()) OfferGone(o.RingId, null);
+            Silence(hub);
             foreach (var k in _films.Keys.Where(k => k.Of == hub).ToList()) _films.Remove(k);
-            (_going, _on) = ([.. _going.Where(c => c.By != hub)], [.. _on.Where(c => c.By != hub)]);
-            Changed?.Invoke();
         };
+    }
+
+    /// <summary>Nothing of that account rings or is offered here any more. A call they are in goes on.</summary>
+    public void Silence(Hub hub)
+    {
+        foreach (var r in Rings.Where(r => r.By == hub).ToList()) RingGone(r.RingId);
+        foreach (var o in Offers.Where(o => o.By == hub).ToList()) OfferGone(o.RingId, null);
+        (_going, _on) = ([.. _going.Where(c => c.By != hub)], [.. _on.Where(c => c.By != hub)]);
+        Changed?.Invoke();
     }
 
     /// <summary>Another account is in use: calls placed from here on are its own. One that is on goes on as what it is.</summary>

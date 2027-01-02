@@ -67,11 +67,19 @@ public static class AccountsHere
         ISheet s = null!;
         s = Here.Shell.Sheet(title, Col(18, Text(words, 14.5, Skin.Second), Row(8, Btn("Close", Kind.Second, null, () => s.Close()), Btn("Try again", Kind.Primary).Does(async () =>
         {
-            await All.Read();
-            if (a.Hub.Repo.Blocked is not null) { Say.Line($"{a.Title} still hasn’t allowed it."); return; }
+            if (!await Allowed(a.Hub)) return;
             s.Close();
             All.Use(a.Hub);
-        })).Right()), 420);
+        }).Id("blocked-again")).Right()), 420);
+    }
+
+    /// <summary>Whether its organization allows by now what Beetle needs. If not, it is said.</summary>
+    public static async Task<bool> Allowed(Hub hub)
+    {
+        if (!await hub.Repo.Load()) { Say.Line(hub.Repo.Problem ?? "Can’t reach Beetle right now."); return false; }
+        if (hub.Repo.Blocked is null) return true;
+        Say.Line($"{hub.Repo.Space.Name} still hasn’t allowed it.");
+        return false;
     }
 
     // ---------- one that is over ----------
