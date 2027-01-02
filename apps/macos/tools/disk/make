@@ -12,8 +12,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/beetle-disk.XXXXXX"); disk=
 away() { [ -z "$disk" ] || hdiutil detach -quiet "$disk" 2>/dev/null || hdiutil detach -quiet -force "$disk" 2>/dev/null || true; disk=; }
 trap 'away; rm -rf "$tmp"' EXIT
 
-xcrun swiftc -O -o "$tmp/disk" apps/macos/tools/disk/*.swift apps/macos/Sources/Look/{Press,Type}.swift \
-  apps/apple/Shared/Look/{Creature,Native,Shapes,Theme,Ph,Symbols}.swift
+xcrun swiftc -O -o "$tmp/disk" apps/macos/tools/disk/*.swift apps/macos/Sources/Look/Press.swift apps/apple/Shared/Look/{Creature,Native}.swift
 "$tmp/disk" picture "$tmp/Beetle.tiff"
 "$tmp/disk" icon "$tmp/Beetle.iconset"; iconutil -c icns -o "$tmp/Beetle.icns" "$tmp/Beetle.iconset"
 

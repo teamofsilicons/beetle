@@ -7,9 +7,6 @@ import AppKit
 // Finder writes the names under the icons itself, black or white as the Mac is light or dark, over the same picture.
 // So the ground under them is a green both can be read on (contrast 4.5 and more with either).
 
-/// What the creatures' code names (Creature.swift), and this has no use for.
-struct Who { var creature: String? }
-
 enum Scene {
     /// The window's inside, in points. The picture goes on a little below it: how tall a window's bar is differs by macOS,
     /// and so nothing stands in the last few points.
@@ -101,7 +98,7 @@ enum Scene {
 
     private static func words(_ g: CGContext) {
         func line(_ s: String, _ size: CGFloat, _ weight: CGFloat, _ color: NSColor, _ y: CGFloat) {
-            let set = NSAttributedString(string: s, attributes: [.font: Fonts.allo(size, weight), .foregroundColor: color, .kern: -size * 0.035])
+            let set = NSAttributedString(string: s, attributes: [.font: allo(size, weight), .foregroundColor: color, .kern: -size * 0.035])
             let l = CTLineCreateWithAttributedString(set), w = CTLineGetTypographicBounds(l, nil, nil, nil)
             g.saveGState(); g.translateBy(x: 36, y: y); g.scaleBy(x: 1, y: -1); g.textPosition = .zero
             CTLineDraw(l, g); _ = w
@@ -118,7 +115,7 @@ enum DiskIcon {
         guard let g = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         // As macOS has its icons: a tile of 824 in 1024.
         let s = CGFloat(side), tile = CGRect(x: s * 100 / 1024, y: s * 100 / 1024, width: s * 824 / 1024, height: s * 824 / 1024)
-        g.addPath(Squircle(s * 0.235).path(in: tile).cgPath); g.clip()
+        g.addPath(squircle(tile, s * 0.235)); g.clip()
         // Fewer and larger cells the smaller it is shown.
         let cells = side >= 512 ? 103 : side >= 256 ? 64 : side >= 128 ? 46 : side >= 64 ? 32 : 0
         if cells == 0 {
