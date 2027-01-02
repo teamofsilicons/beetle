@@ -952,9 +952,10 @@ Files: `test/standins/organizations.js`; `test/may.test.js`, `orgs.test.js`, `or
 | Who opens a silicon's work log? | Who manages it. Each opening is in the log, and the joining page says so |
 | May members invite others to the organization? | No, as at Silicon Organizations. They can be given a link by an admin |
 
-**To be checked in phase 2**
+**Only seen with the real services** (the stand-ins can't show it)
 
 - What the Organizations app requires at sign-in (section 12).
 - Organizations lists an invitation sent to an email when the sign-in carries that same email. Whether Beetle's sign-in does for everyone; otherwise it is found at `#/org/invite/<id>`.
 - Units and folders with a dot on a real Linux machine.
 - That a phone's push service and its call screen take three accounts with one token.
+- The door (section 6): a stranger writes to an organization's silicon and calls it, once each.
