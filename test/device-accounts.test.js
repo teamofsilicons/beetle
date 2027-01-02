@@ -163,6 +163,21 @@ test('a message of another account says which chat it is of, also where that one
   assert.deepEqual([asked.request, 'chat' in asked], [true, false]);
   p.close();
 });
+test('nothing is said of what somebody they blocked writes, also where another account is in use', async () => {
+  const p = await page(['c:dev.globex', 'c:dev'], { beside: true });
+  await p.heard('rail.unread', from('c:dev'));
+  await ok('c:dev', 'PUT', '/api/blocks/c%3Aana');
+  await say('c:dev', 'Why don’t you answer?', 'c:ana');
+  await say('c:dev', 'The plants are in', 'si:scout');
+  await p.heard('message', (e) => e.entry?.text === 'The plants are in');
+  await ok('c:dev', 'GET', '/api/rail');
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.ok(!p.events.some((e) => /Why don’t you answer/.test(JSON.stringify(e))));
+  await ok('c:dev', 'DELETE', '/api/blocks/c%3Aana');
+  await say('c:dev', 'Thank you', 'c:ana');
+  await p.heard('message', (e) => e.for === 'c:dev' && e.entry?.text === 'Thank you');
+  p.close();
+});
 test('without asking for the others a page hears of one account, as before', async () => {
   const p = await page(['c:dev', 'c:dev.acme']);
   await say('c:dev.acme', 'Nobody here listens');

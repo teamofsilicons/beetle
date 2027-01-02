@@ -13,14 +13,16 @@ Element.prototype.replaceChildren = function replaceChildren(...kids) {
   return replaceKids.apply(this, kids.flat(Infinity).filter((k) => k != null && k !== false));
 };
 
+// The account can't go on for now, until something is settled first (trust.js shows what).
+const WAITS = new Set(['agree_first', 'too_young', 'account_paused', 'account_closed', 'account_leaving']);
 // What a failed request says: Beetle's own words when it gave some, else a plain sentence. Never a
 // bare status code: a deploy answers 502 for a moment, and that is not the carbon's problem.
 // Status 0 is a request that never got an answer.
 export class ApiError extends Error {
   constructor(status, body) {
-    super(body?.error?.message || (!status ? 'Can’t reach Beetle. Check your connection.'
-      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. Try again in a moment.'
-        : `Something went wrong (${status}). Try again.`));
+    super(body?.error?.message || (!status ? 'We can’t reach Beetle. Is your internet on?'
+      : status >= 502 && status <= 504 ? 'Beetle isn’t answering right now. That’s on our side. Please try again in a moment.'
+        : `That didn’t work${status >= 500 ? ', and it’s on our side' : ''}. Please try again. (${status})`));
     this.status = status;
     this.code = body?.error?.code;
     this.hint = body?.error?.hint;
@@ -70,6 +72,9 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
       if (await approving) return api(path, { method, body, again: true, as });
     }
     if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
+    // Its organization doesn't allow an app Beetle needs: the account waits, as when the live stream says it.
+    if (res.status === 403 && path !== '/api/me' && !as && !device && data?.error?.code === 'organization_blocks_app') window.dispatchEvent(new Event('beetle:signed-out'));
+    if (res.status === 403 && !as && !device && WAITS.has(data?.error?.code)) window.dispatchEvent(new Event('beetle:waits'));
     throw new ApiError(res.status, data);
   }
   return data;
@@ -399,7 +404,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const box = h('div', { class: `modal${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       h('header', {}, h('h2', {}, title), h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Close', onclick: () => done(undefined) }, icon('x'))),
       body == null ? null : h('div', { class: 'modal-body' }, typeof body === 'function' ? body(done) : body),
-      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', onclick: async (e) => {
+      actions.length ? h('footer', {}, actions.map((a) => h('button', { class: `btn ${a.kind || ''}`.trim(), type: 'button', 'aria-label': a.spoken || null, onclick: async (e) => {
         if (!a.run) { done(a.value); return; }
         // The button is kept now: once the click has been handled, the event no longer knows it.
         const btn = e.currentTarget;
@@ -453,8 +458,9 @@ whose.onSwitch(() => {
   approving = null;
 });
 
-export function confirmBox({ title, text = '', action = 'Continue', danger = false }) {
-  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: 'Cancel' }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
+// `keep`: what the other button says, where "Cancel" could mean two things: "Keep it", "Stay".
+export function confirmBox({ title, text = '', action = 'Continue', keep = 'Cancel', danger = false }) {
+  return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: keep }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });
 }
 
 export function debounce(fn, ms = 300) {

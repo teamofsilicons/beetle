@@ -333,14 +333,14 @@ function reviewPage(ctx, main, { spec, back, reuse = false }) {
   }
   go.addEventListener('click', async () => {
     if (key?.rotate.checked && !await confirmBox({
-      title: `Create a new STK for ${id}?`,
-      text: 'This revokes all previous STKs and signs this silicon out everywhere. Other copies will need the new key, even if deployment fails.',
-      action: 'Create STK and deploy', danger: true,
+      title: `Give ${id} a new key?`,
+      text: 'Its old keys stop working at once, and it’s signed out everywhere. Wherever else it runs, it needs the new one.',
+      keep: 'Keep the old one', action: 'Make a new key', danger: true,
     })) return;
     chips.shut();
     busy(true);
     if (key) {
-      area.replaceChildren(spinner(key.rotate.checked ? 'Creating a new STK…' : 'Checking the STK…'));
+      area.replaceChildren(spinner(key.rotate.checked ? 'Making a new key…' : 'Checking the STK…'));
       try {
         spec = await api('/api/silicons/adopt', { method: 'POST', body: { handle: spec.handle, uuid: spec.uuid, here: !!spec.stage, confirm: id, ...key.choice() } });
       } catch (e) {
@@ -723,8 +723,8 @@ function stkChoice(spec, go) {
     saved.checked ? h('label', { class: 'check-row' }, saved, 'Use the STK saved in Beetle') : null,
     h('label', { class: 'check-row' }, have, 'I have the current STK'),
     input,
-    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Create a new STK',
-      h('span', { class: 'field-hint' }, 'Revokes all previous STKs and signs this silicon out everywhere.'))));
+    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Make a new key',
+      h('span', { class: 'field-hint' }, 'Its old keys stop working at once, and it’s signed out everywhere.'))));
   function update() {
     input.hidden = !have.checked;
     if (input.hidden) input.value = '';

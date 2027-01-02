@@ -58,7 +58,7 @@ export function callVideo({ refresh, small, list, press }) {
     if (share.getAttribute('aria-label') === text) return;
     share.replaceChildren(icon(screen.on ? 'x-square' : 'screencast'), h('span', { class: 'lbl' }, text));
     share.setAttribute('aria-label', text);
-    share.title = text;
+    share.title = screen.on ? text : 'Everyone on the call sees what’s on your screen, notifications too.';
   }
   const button = h('button', { class: 'btn lg call-cam', type: 'button', hidden: true, onclick: () => film(!cam.on) });
   function showButton() {

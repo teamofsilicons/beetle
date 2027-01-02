@@ -21,6 +21,7 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
   let index = null;
   let at = 0;                                               // the row of what was found that Enter opens
   let last = 'general';
+  let listed = null;                                        // the open section its list was last scrolled to
   const leave = [];
 
   const me = {
@@ -103,6 +104,8 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
       }, icon(s.icon), h('span', { class: 'grow' }, s.label), s.count?.(ctx) ? h('span', { class: 'hub-count' }, String(s.count(ctx))) : null, narrow() ? icon('caret-right', 'tail') : null))] : [];
     }));
     if (had) refs.list.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
+    // A section just opened is seen whole in the list; where somebody scrolled it to since is left alone.
+    if (open !== listed) { listed = open; refs.list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }
   }
   function mark() {
     refs.list.querySelectorAll('.hub-found').forEach((n, i) => { n.classList.toggle('at', i === at); if (i === at) n.scrollIntoView({ block: 'nearest' }); });
@@ -229,7 +232,7 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
     quit();
     token += 1;
     node.remove();
-    node = refs = route = current = null;
+    node = refs = route = current = listed = null;
     for (const n of root.children) n.inert = false;
   }
   function search() { if (!node) return; if (narrow() && node.dataset.pane !== 'list') replace('#/settings'); refs.box.focus(); refs.box.select(); }

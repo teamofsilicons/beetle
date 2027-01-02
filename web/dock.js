@@ -117,6 +117,15 @@ function nameIt(item) {
 }
 // Full size keeps the list of chats and lies over the chat, which stays as it was under it.
 function setFull(to) { full = to && !alone(); draw(); }
+// Whether it lies over the chat. Esc: from there it goes beside it again, and from beside it the one in front closes as its × does.
+export const covers = () => !!box && !box.hidden && (full || alone());
+export function escape() {
+  if (!box || box.hidden) return false;
+  if (full) setFull(false);
+  else if (alone()) { state.closed = true; draw(); }
+  else close(state.active);
+  return true;
+}
 
 // A document is itself whatever part of it a link points at.
 const docOf = (hash) => { const c = /^u=/.test(hash) ? classify(new URLSearchParams(hash).get('u') || '', sites) : null; return c && ['write', 'calc'].includes(c.kind) && c.what === 'doc' ? `${c.kind} ${c.id} ${c.copy || ''}` : hash; };
@@ -339,7 +348,7 @@ function heard(e) {
   else if (m.type === 'rename') { state.active = item.id; draw(); nameIt(item); }
   else if (m.type === 'ask') askFor(String(m.link || ''), String(m.title || ''), m.what);
   else if (m.type === 'unsaved') { if (m.on) unsaved.add(item.id); else unsaved.delete(item.id); }
-  else if (m.type === 'escape') { if (full) setFull(false); }
+  else if (m.type === 'escape') on.escape();
   else if (m.type === 'picked' && picking?.id === item.id) { const p = picking; picking = null; p.done(String(m.link || '') || null); close(item.id); }
   else if (m.type === 'close') {
     close(item.id);

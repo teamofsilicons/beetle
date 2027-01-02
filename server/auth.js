@@ -391,6 +391,11 @@ export async function managePoll(session, handle) {
 export const canManage = (session) => session.mode !== 'interface' || !!sessions[session.sid]?.manage;
 
 // Whether a sign-in is still there: not signed out, and not ended by Silicon Accounts.
+// Whether the sign-in with this id stands, for what was written down with it (phone.js). Also yes while the list of sign-ins says
+// nothing at all: it couldn't be read, or there never was one. A blocked one stands.
+let listed = false;
+export const stands = (sid) => { listed ||= Object.keys(sessions).length > 0; return config.dev || !listed || (typeof sid === 'string' && Object.hasOwn(sessions, sid)); };
+stands();
 export const signedIn = (session) => session.mode === 'dev' || !!sessions[session.sid];
 // The ids of the carbons signed in here now (carbons.js: who uses this Beetle).
 export const carbonsSignedIn = () => [...new Set([...(config.dev ? [DEV.id] : []), ...Object.values(sessions).map((s) => s?.account?.id).filter((x) => typeof x === 'string' && x)])];

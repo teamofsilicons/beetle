@@ -1,4 +1,4 @@
-// Every look there is, from art/: { id, wash, opening, alt, pressedAlt, pieces: { garland, charm, scene, pressed } }.
+// Every look there is, from art/: { id, opening, alt, pressedAlt, pieces: { garland, charm, scene, pressed } }.
 import fs from 'node:fs';
 
 const SINGLE = fs.readdirSync(new URL('./art/', import.meta.url)).map((f) => f.replace('.mjs', '')).filter((f) => !['pen', 'things'].includes(f));

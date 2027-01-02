@@ -333,8 +333,9 @@ and the same with `remind`, `reports`, `acts`, once it was read.
 
 ### Paused, closed, leaving
 
-`paused` and `closed` have `act` (the decision, below) and `on`: when a pause ends by itself, or when what they have here is
-deleted. Words: `title, text, why, object, copy, out`. Show the decision with its reason, the field to object, a copy, signing out.
+`paused` and `closed` have `act`, the **id** of the decision (`"a_…"`), and `on`: when a pause ends by itself, or when what they have here is
+deleted. The decision itself, with its reason and the field to object, is the one with that id in `GET /api/trust/acts`, below. Words:
+`title, text, why, object, copy, out`. Show the decision, the field to object, a copy, signing out.
 
 `closed` also has `waits` and `gone`. `waits: true`: they objected and have no answer yet, so nothing is deleted and `on` is null.
 `gone: true`: it was deleted. Then there is no copy any more (`words.copy` is null), and they can still object.
@@ -505,7 +506,7 @@ Where the rest of Beetle asks. `server/trust-guard.js` has the questions and rea
 | `server/compose.js` | `beetlePrompt` | `SILICON` of `trust-words.js`, at the end of Beetle’s own rules |
 | `server/supervisor.js` | `start` | `guard.mayRun`: nothing runs that our team stopped, or that belongs to an account that rests |
 | `server/phone.js` | `select` · `onFeed` · `tellOf` | a blocked silicon uses no phone · nobody’s phone rings for whom they blocked · nor while their account rests |
-| `server/feed.js` | `join` | an account that rests doesn’t join the stream of the one in use |
+| `server/feed.js` | `join` · `send` · `followRings` | an account that rests doesn’t join the stream of the one in use · what blocked accounts write isn’t announced where another account is in use · a call of theirs rings nowhere, also before Silicon Ring was told |
 | `server/rail.js` | `view`, `unreadOf`, `countsOf` | `guard.dress`: the chats of blocked accounts are marked, quiet and not counted |
 | `server/social.js` | `startChat`, `callable`, `shareLink`, `inviteCarbon`, `inviteEmail` | blocks and limits |
 | `server/group-links.js`, `server/groups.js`, `server/org-links.js` | making a link, coming in by one, asking people in | the same |

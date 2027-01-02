@@ -60,8 +60,8 @@ export function openPast(ringid, { callBack = null, title = '' } = {}) {
         back.disabled = true;
         try { recorded(place, past, (await api(`${at}/recording/restore?${q()}`, { method: 'POST' })).recording); } catch (e) { back.disabled = false; oops(e); }
       } }, 'Get it back');
-      line('The recording is in Silicon Ring’s archive. Getting it back takes up to 12 hours.', back);
-    } else line('This call could not be recorded.');
+      line('It’s in the archive by now. Getting it back takes up to 12 hours.', back);
+    } else line('This call wasn’t recorded. That’s on our side.');
   }
 
   function said(past) {

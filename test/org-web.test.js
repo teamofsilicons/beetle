@@ -82,6 +82,21 @@ test('who may only ask, asks; an owner says yes, and it is there for who asked',
   } finally { await Promise.all([theo.close(), win.close()]); }
 });
 
+test('who asked reads the wait and a no as said to them, with the reason', T, async () => {
+  const theo = await open('c:theo.acme', '/#/new');
+  try {
+    await type(theo, '.main input.input', 'Heron');
+    await type(theo, '.main textarea', 'Watches the water.');
+    await press(theo, 'Ask');
+    await press(theo, 'See what you asked for');
+    await shows(theo, '.hub-row', 'You asked for Heron It waits for one of Acme’s owners and admins.');
+    const r = (await world.ok('c:dev.acme', 'GET', '/api/silicon-requests')).items.find((x) => x.wish.name === 'Heron');
+    await world.ok('c:dev.acme', 'POST', `/api/silicon-requests/${r.id}/decline`, { reason: 'We have one already.' });
+    await shows(theo, '.toast', 'declined Heron. They told you: “We have one already.”');
+    await shows(theo, '.hub-row', 'declined Heron They told you: “We have one already.”');
+  } finally { await theo.close(); }
+});
+
 test('one made for a team says so from the start, and its maker always keeps it', T, async () => {
   const win = await open('c:mila.acme', '/#/new', { width: 320, height: 640 });
   try {

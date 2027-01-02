@@ -37,7 +37,7 @@ export function makingWith(ask, { said = () => {}, wait = (ms) => new Promise((r
         open.add(what);
         const t = now();
         if (e.code === 'busy') { silent = null; said(''); } else { silent ??= t; said(TRYING); }
-        if (silent != null && t - silent >= ALONE) { said(''); throw ended('Can’t reach Beetle right now.', 'Check your connection, then try again. It goes on from where it stopped.'); }
+        if (silent != null && t - silent >= ALONE) { said(''); throw ended('We can’t reach Beetle right now.', 'Is your internet on? Then try again: it goes on from where it stopped.'); }
         if (t - began >= MOST) throw ended('This is taking longer than usual.', 'Try again in a while. It goes on from where it stopped.');
       }
       await wait(EVERY);

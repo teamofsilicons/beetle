@@ -896,6 +896,23 @@ app?*
 - "End its sign-in" has to be there: without it "for nothing else" isn’t true.
 - "At the latest 60 days" counts on the entry being deleted then, and not only left out of the list.
 
+**What stays on the device,** `/privacy`, in "Do you use cookies?", before the mark. **Wonder:** *Can somebody who takes my
+computer read my chats? What do I do before I give it away?*
+
+> Beside them, Beetle keeps things in your browser or app that never leave it by themselves: your list of chats with the newest
+> messages, which accounts are signed in there, the files you had open, pictures already loaded, and small choices, such as your
+> camera and that you agreed to calls being recorded. On a phone, iPad or Mac also your chats and calls, or the newest part of
+> them, so that they open without a connection. Signing out removes the chats and calls. Clearing the browser’s data, or removing
+> the app, removes the rest. But Apple devices keep your sign-in when you remove the app, and a Mac keeps all of it, so sign out
+> there first.
+>
+> What you start to write does leave it: [Silicon DM](#services) keeps it with your messages until you send or delete it, so that
+> you can go on on another device.
+
+- "A phone", not "an iPhone": Android keeps the newest messages of each chat that was opened, and its calls.
+- **To change in the app:** on an iPhone and iPad somebody who deletes Beetle expects to be signed out. At the first start after
+  that, the app could let go of a sign-in from before. Then the sentence is about the Mac alone.
+
 On `/child-safety` no warmth, no wit and no promises about ourselves. Facts, numbers to call, and who answers.
 
 ## 11. What I’d change in the thing itself

@@ -21,7 +21,6 @@ const all = (lit) => scene(
   put(52, 62, 1, -6, balloon(23, C.teal)), put(28, 88, 1, -10, balloon(17, C.gold)), put(268, 60, 1, 7, balloon(23, C.coral)), put(293, 90, 1, 11, balloon(17, C.purple)),
   scatter('birthday', confetti([C.gold, C.pink, C.teal, C.coral, C.sky, C.purple]), { count: 22, out: [88, 134], tall: 0.6, y: 78 }), cake(lit));
 
-export const wash = { light: '#fdf7f6', dark: '#211a1b' };
 export const opening = { moves: 'fall', shapes: ['paper', 'streamer', 'dot'], colours };
 export const alt = 'A birthday cake with three burning candles, and balloons';
 export const pressedAlt = 'The cake, with its candles blown out';

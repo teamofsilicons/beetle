@@ -49,6 +49,8 @@ test('switching shows the other account at once, with nothing of the one before,
     await win.until(() => [...document.querySelectorAll('.chat-name')].some((n) => n.textContent === 'Scout'));
     const own = await rows(win);
     assert.ok(!own.includes('Pebble') && !own.includes('Ana Ruiz'), 'nothing of Acme');
+    assert.equal(await win.run(() => !!document.querySelector('.main[data-showing="tabs"]')), false, 'its list, and no chat');
+    await win.run(() => { document.querySelector('.chat-row[data-key="s:scout"]').click(); });
     assert.ok(await win.inFrame('#app', () => new Promise((ok) => { const at = setInterval(() => { if (/balcony/.test(document.body.innerText)) { clearInterval(at); ok(true); } }, 40); })));
     // The second time it is there in the same moment, from what the browser remembers.
     await menu(win);
