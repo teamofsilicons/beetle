@@ -803,6 +803,8 @@ For every account, not only an organization's:
 
 `PUT /api/phone/devices/:device` is a **device** request: for each account, with its own sign-in in `beetle_sid` and the others in `beetle_also`. Only so do accounts side by side keep the same token. An app that knows this page says `can.orgs:true` there.
 
+It also says `machine`, 64 hex digits that are the same for every install on one machine and another for each account; left out when the app can't read it. Under another id it is the same device, put on or signed in to anew: the new entry takes the old one's place, what silicons were allowed there is not taken over, and the old sign-in ends if nothing else is on it. Two copies open at once stay two. Beetle never says `machine` to anybody. A sign-in that ends takes its computers off the list; a phone's entry is hidden until the same install signs in again.
+
 No new fields: `for` is there already, and an app knows the names of its accounts. Two new types, only to devices with `can.orgs:true`, so an older app never shows one it doesn't understand:
 
 | `type` | Fields | What the app does |

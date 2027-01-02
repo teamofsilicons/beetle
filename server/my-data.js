@@ -158,7 +158,7 @@ async function localChatsInto(z, session) {
   }
   return '';
 }
-const SECRET = /^(sid|install)$|push|voip|live_start|token|key|secret|^stk/i;
+const SECRET = /^(sid|install|machine)$|push|voip|live_start|token|key|secret|^stk/i;
 const open = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !SECRET.test(k)));
 function devices(carbon) {
   const { devices: list, heard, ...rest } = phone.read(carbon);
