@@ -174,7 +174,7 @@ public sealed class Attention(Hub hub, Func<DateTimeOffset>? clock = null)
     }
 
     /// <summary>A chat that is muted, or not theirs yet, says nothing.</summary>
-    internal static bool Worth(Entry e, RailItem? item, bool muted) => e.Bubbly && !e.Mine && !e.Changed && !muted && item?.Request != true;
+    internal static bool Worth(Entry e, RailItem? item, bool muted) => e.Bubbly && !e.Mine && !e.Changed && !muted && item is not { Request: true } and not { Blocked: true };
 
     public bool OnScreen(string key) => InFront && hub.Repo.Focused == key;
 

@@ -24,6 +24,10 @@ public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, b
     public bool SeesHome => Member && Can.Home;
     /// <summary>False: there is no Home yet, and the first silicon begins with it.</summary>
     public bool HomeMade { get; init; } = true;
+    /// <summary>Something has to be settled before Beetle opens, or it can't be used now (<see cref="Trust"/>). Nothing else is answered until then.</summary>
+    public bool Must { get; init; }
+    /// <summary>This Beetle has terms. One from before has nothing to say about them.</summary>
+    public bool Terms { get; init; }
 
     public Me(J j) : this(j.Opt("account", x => new Account(x)), j.So("mode"), j.B("member"),
         j["host"].B("dev"), j["host"].B("interface"), j["host"].So("ringUrl"), j["host"].So("dmUrl"))
@@ -34,6 +38,7 @@ public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, b
         // A Beetle from before organizations says only whether they have a Home.
         Can = j["can"].IsObject ? new(j["can"]) : Member ? Can.Alone : Can.None;
         HomeMade = j["home_made"].Flag ?? true;
+        (Terms, Must) = (j["trust"].IsObject, j["trust"].B("must"));
     }
 }
 
@@ -133,6 +138,8 @@ public sealed record RailItem
     public bool Request { get; init; }
     public int? Pin { get; init; }
     public bool Muted { get; init; }
+    /// <summary>They blocked whom it is with: it shows no count, and nothing in it rings or is announced.</summary>
+    public bool Blocked { get; init; }
 
     public RailItem() { }
 
@@ -141,7 +148,7 @@ public sealed record RailItem
         Key = j.S("key"); Kind = j.So("kind") ?? "carbon"; Cid = j.So("cid"); Title = j.S("title"); AccountId = j.So("id");
         Uuid = j.So("uuid"); Seed = j.So("seed"); Pfp = j.So("pfp"); Handle = j.So("handle"); Role = j.So("role");
         Stage = j.So("stage"); State = j.So("state"); Last = j.Opt("last", x => new Last(x)); Unread = j.I("unread"); At = j.So("at");
-        DraftPreview = j.Said("draftPreview"); DraftVersion = j.S("draftVersion"); Request = j.B("request"); Pin = j.Io("pin"); Muted = j.B("muted");
+        DraftPreview = j.Said("draftPreview"); DraftVersion = j.S("draftVersion"); Request = j.B("request"); Pin = j.Io("pin"); Muted = j.B("muted"); Blocked = j.B("blocked");
     }
 
     public bool IsSilicon => Kind == "silicon";

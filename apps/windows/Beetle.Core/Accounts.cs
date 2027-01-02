@@ -164,7 +164,8 @@ public sealed class Accounts : IDisposable
     /// Whose feed brings what comes for all of them: that of the one in use. While its organization doesn't allow what Beetle
     /// needs it has none, and another one's brings it.
     /// </summary>
-    internal Hub Hears => Now.Repo.Blocked is null ? Now : Others.FirstOrDefault(h => h.Repo.Blocked is null) ?? Now;
+    internal Hub Hears => Hearing(Now) ? Now : Others.FirstOrDefault(Hearing) ?? Now;
+    private static bool Hearing(Hub h) => h.Repo is { Blocked: null, Deaf: false } && !h.Trust.Out;
     private Hub? _hearing;
     /// <summary>Exactly one of them listens.</summary>
     private void Hear()
@@ -186,6 +187,17 @@ public sealed class Accounts : IDisposable
         // (Before the first window there is no line yet.)
         if (_hearing is not null) Hear();
         if (on) _ = hub == Now ? hub.Repo.Load() : hub.Repo.LoadAside();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Beetle closed its feed to it: it is paused or leaving, or has something to settle.</summary>
+    internal void Deaf(Hub hub) { if (_hearing is not null && _all.Contains(hub)) Hear(); }
+    /// <summary>That is settled.</summary>
+    internal void Freed(Hub hub)
+    {
+        if (!_all.Contains(hub)) return;
+        if (_hearing is not null) { Hear(); if (_hearing == hub) hub.Repo.Reconnect(); }
+        _ = hub == Now ? hub.Repo.Load() : hub.Repo.LoadAside();
         Changed?.Invoke();
     }
 
@@ -238,7 +250,7 @@ public sealed class Accounts : IDisposable
     /// <summary>It ended somewhere else, or Silicon Accounts ended it.</summary>
     internal void End(Hub hub, string why, string? name = null)
     {
-        if (!_all.Contains(hub) || hub == _leaving || hub.Session.Current is not { } s) return;
+        if (!_all.Contains(hub) || hub == _leaving || hub.Trust.Out || hub.Session.Current is not { } s) return;
         var gone = new Gone(s.AccountId, name ?? hub.Repo.Me?.Account?.Name ?? s.AccountId, hub.Repo.Space, why) { At = (_clock ?? (() => DateTimeOffset.UtcNow))() };
         // Chats of an organization they aren't in any more are not theirs to keep. Signed out from elsewhere, what they were writing waits for them.
         if (gone.Out) hub.Drafts.Clear();

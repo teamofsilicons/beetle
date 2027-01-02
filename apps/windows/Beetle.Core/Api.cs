@@ -54,9 +54,13 @@ public sealed class Api : IDisposable
         if (_store.Current is { } s && asked.Options.TryGetValue(By, out var sid) && sid == s.Sid) SignedOut?.Invoke();
     }
     private static readonly HttpRequestOptionsKey<string> By = new("by");
+    /// <summary>What Beetle gave this PC to keep when somebody here was turned away (<see cref="Trust.Kept"/>).</summary>
+    internal Func<string?>? Age { get; init; }
+    /// <summary>This account has something to settle first, or can't use Beetle now. True: even the feed says so.</summary>
+    public event Action<bool>? Stands;
     /// <summary>The accounts signed in here beside this one. Only what is about the whole PC says them.</summary>
     internal Func<IEnumerable<SignIn>>? Beside { get; init; }
-    private static readonly string[] OfTheDevice = ["/api/feed", "/api/device/", "/api/auth/", "/api/phone/devices/"];
+    private static readonly string[] OfTheDevice = ["/api/feed", "/api/device/", "/api/trust", "/api/auth/", "/api/phone/devices/"];
     /// <summary>The build Beetle says it is, when an answer carries it.</summary>
     public string? Build { get; private set; }
 
@@ -87,8 +91,9 @@ public sealed class Api : IDisposable
         req.Headers.TryAddWithoutValidation("User-Agent", _agent);
         // The sign-in goes to Beetle itself and nowhere else: same scheme, host and port.
         if (Uri.Compare(req.RequestUri, new Uri(Base), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0) return req;
-        // This app knows organizations: Beetle tells it of them.
-        req.Headers.TryAddWithoutValidation("Beetle-Knows", "orgs");
+        // This app knows organizations, and the steps before Beetle opens: Beetle tells it of them.
+        req.Headers.TryAddWithoutValidation("Beetle-Knows", "orgs, trust");
+        if (Age?.Invoke() is { Length: > 0 } keep) req.Headers.TryAddWithoutValidation("Beetle-Age", keep);
         if ((by ?? _store.Current) is not { } s) return req;
         req.Options.Set(By, s.Sid);
         var also = by is null && Beside is { } all && OfTheDevice.Any(d => req.RequestUri!.AbsolutePath.StartsWith(d, StringComparison.Ordinal)) ? string.Join('.', all().Where(o => o.Base == s.Base && !o.Same(s)).Select(o => o.Sid).Take(SignIns.Most - 1)) : "";
@@ -130,7 +135,11 @@ public sealed class Api : IDisposable
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException) { throw ApiError.Unreachable(); }
     }
 
-    private void Refuses(J? err) { if (err?.S("code") == ApiError.NotAllowed) Blocked?.Invoke(err["details"].Said("app") ?? ""); }
+    private void Refuses(HttpRequestMessage asked, J? err, bool feed = false)
+    {
+        if (err?.S("code") == ApiError.NotAllowed) Blocked?.Invoke(err["details"].Said("app") ?? "");
+        else if (Trust.Stops(err?.Said("code")) && _store.Current is { } s && asked.Options.TryGetValue(By, out var sid) && sid == s.Sid) Stands?.Invoke(feed);
+    }
 
     private J Read(HttpRequestMessage req, HttpResponseMessage res, byte[] data)
     {
@@ -140,7 +149,7 @@ public sealed class Api : IDisposable
         if (status is >= 200 and < 300) return json ?? J.Null;
         if (status == 401) Ended(req);
         var err = json?["error"] ?? J.Null;
-        if (status == 403) Refuses(err);
+        if (status == 403) Refuses(req, err);
         throw new ApiError(status, err.Said("code") ?? $"http_{status}", err.Said("message") ?? $"Beetle answered {status}.", err.So("hint"), json);
     }
 
@@ -241,7 +250,7 @@ public sealed class Api : IDisposable
                 if (res.IsSuccessStatusCode) reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct).ConfigureAwait(false), Encoding.UTF8);
                 else
                 {
-                    if (res.StatusCode == HttpStatusCode.Forbidden) Refuses(J.Parse(await res.Content.ReadAsByteArrayAsync(opening.Token).ConfigureAwait(false))?["error"]);
+                    if (res.StatusCode == HttpStatusCode.Forbidden) Refuses(req, J.Parse(await res.Content.ReadAsByteArrayAsync(opening.Token).ConfigureAwait(false))?["error"], path.StartsWith("/api/feed", StringComparison.Ordinal));
                     res.Dispose();
                     res = null;
                 }

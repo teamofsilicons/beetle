@@ -35,6 +35,9 @@ public sealed class Hub : IDisposable
     /// <summary>Whether it may be counted how this account uses Beetle, and what is.</summary>
     public Measure Measure { get; }
 
+    /// <summary>What has to be settled before Beetle opens, and whom they blocked.</summary>
+    public Trust Trust { get; }
+
     /// <summary>All that are signed in on this PC, this one among them. Null: it stands alone.</summary>
     public Accounts? Accounts { get; }
 
@@ -48,7 +51,7 @@ public sealed class Hub : IDisposable
         Accounts = accounts;
         Session = session;
         Prefs = prefs;
-        Api = new Api(Session, server, version, handler) { Beside = accounts is null ? null : () => accounts.SignIns.All };
+        Api = new Api(Session, server, version, handler) { Beside = accounts is null ? null : () => accounts.SignIns.All, Age = () => prefs[Trust.Kept].Text };
         Drafts = new Drafts(places, Session);
         Attention = new Attention(this, clock);
         Loudness = new Loudness(this);
@@ -60,6 +63,7 @@ public sealed class Hub : IDisposable
         Openings = new Openings(this);
         Asks = new SiliconAsks(this);
         Org = new Org.OrgData(this);
+        Trust = new Trust(this);
         Repo.Fed += Asks.Heard;
         Repo.SignedOut += Asks.Forget;
         Repo.SignedOut += Loudness.Forget;
@@ -68,7 +72,14 @@ public sealed class Hub : IDisposable
         Api.SignedOut += () =>
         {
             var ended = Session.Current;
-            void Go() { if (ended is null || !ended.Is(Session.Current)) return; if (accounts is null) Repo.Forget(); else accounts.Refused(this); }
+            // (Turned away, it is over already: they read why, and then it goes.)
+            void Go() { if (ended is null || !ended.Is(Session.Current) || Trust.Out) return; if (accounts is null) Repo.Forget(); else accounts.Refused(this); }
+            if (home is null) Go(); else home.Post(_ => Go(), null);
+        };
+        Api.Stands += feed =>
+        {
+            var said = Session.Current;
+            void Go() { if (said is not null && said.Is(Session.Current)) Repo.Stopped(feed); }
             if (home is null) Go(); else home.Post(_ => Go(), null);
         };
         Api.Blocked += app =>
@@ -178,7 +189,7 @@ public sealed class Repo(Hub hub)
         OwnEmoji = [];
         hub.Attention.Forget();
         Me = null; _railRead++; Items = []; Hidden = []; _pendingPreviews.Clear(); Loaded = false; Problem = null;
-        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear(); Counted = null; Quiet = Quiet.None; _blocked = null;
+        Invitations = []; Home = null; Silicons = []; Features = Features.None; Focused = null; _onScreenCid = null; _doings.Clear(); Counted = null; Quiet = Quiet.None; _blocked = null; Deaf = false;
         SignedOut?.Invoke();
         Places.Empty(hub.Places.Cache);
     }
@@ -201,9 +212,9 @@ public sealed class Repo(Hub hub)
     public async Task<bool> Load()
     {
         if (!await LoadMe()) return false;
-        // Nothing else of it is answered until its organization allows what Beetle needs.
-        if (Blocked is not null) return true;
-        await Task.WhenAll(LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.SeesHome ? LoadHome() : Task.CompletedTask);
+        // Nothing else of it is answered until its organization allows what Beetle needs, or until what has to be settled is.
+        if (Blocked is not null || Me!.Must) return true;
+        await Task.WhenAll(Me.Terms ? hub.Trust.Ask() : Task.CompletedTask, Me.Terms ? hub.Trust.Blocks.Read() : Task.CompletedTask, LoadRail(), LoadInvitations(), LoadSilicons(), LoadFeatures(), LoadNames(), Me!.SeesHome ? LoadHome() : Task.CompletedTask);
         return true;
     }
 
@@ -226,6 +237,7 @@ public sealed class Repo(Hub hub)
     {
         var me = new Me(j);
         if (me.Account is null) { if (SignedIn) Forget(); return false; }
+        var must = Me?.Must == true;
         Me = me with { Offered = Me?.Offered == true };
         hub.Session.Called(me.Account.Id, me.Account.Uuid);
         Read("me");
@@ -237,9 +249,39 @@ public sealed class Repo(Hub hub)
             // Which app it is, the list of this PC's accounts says.
             if (_blocked is "") _ = hub.Accounts?.Read();
         }
+        if (me.Must && (!must || hub.Trust.Now is null)) _ = hub.Trust.Ask();
         MeChanged?.Invoke();
+        if (must && !me.Must) Freed();
         return true;
     }
+
+    // ---------- what has to be settled first (Trust) ----------
+
+    /// <summary>Not even its feed is answered: another account's brings what comes for the rest.</summary>
+    internal bool Deaf { get; private set; }
+    /// <summary>An answer said that this account has something to settle, or can't be used now.</summary>
+    internal void Stopped(bool feed)
+    {
+        if (feed && !Deaf) { Deaf = true; hub.Accounts?.Deaf(hub); }
+        if (Me is { Must: false }) _ = LoadMe();
+    }
+    /// <summary>As its own address says it, which is newer than what is known of them.</summary>
+    internal void Stands(J t)
+    {
+        if (Me is not { } me || me.Must == t.B("must")) return;
+        Took(hub.Prefs["me"].With("trust", J.Obj(("state", t["state"]), ("next", t["next"]), ("must", t.B("must")))));
+    }
+    /// <summary>It is settled: everything is read, which was refused until now.</summary>
+    private void Freed()
+    {
+        Deaf = false;
+        if (hub.Accounts is { } all) { all.Freed(hub); return; }
+        if (_feed is not null) Reconnect();
+        _ = Load();
+    }
+
+    /// <summary>A silicon this account looks after: they know what it is, and it can't be blocked or reported.</summary>
+    public bool Mine(Who w) => w.IsSilicon && (Silicons.Any(s => s.Id == w.Id && s.Role == "custodian") || Items.Concat(Hidden).Any(i => i.IsSilicon && i.Role == "custodian" && (i.AccountId == w.Id || i.Uuid is not null && i.Uuid == w.Uuid)));
 
     /// <summary>How they use Beetle with this account: "individual", a Home and silicons of their own.</summary>
     public async Task Begin(string way)
@@ -309,7 +351,7 @@ public sealed class Repo(Hub hub)
     private static List<RailItem> Sorted(IEnumerable<RailItem> items) { var l = items.ToList(); return l.OrderBy(x => x, Comparer<RailItem>.Create(RailItem.Compare)).ToList(); }
 
     /// <summary>For an account that isn't in use: what its list and its number say. The rest is read as it is opened.</summary>
-    internal async Task LoadAside() { if (await LoadMe() && Blocked is null) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
+    internal async Task LoadAside() { if (await LoadMe() && Blocked is null && !Me!.Must) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
 
     /// <summary>What waits here as Beetle counts it, while another account is in use. Null: nobody said.</summary>
     public int? Counted { get; internal set; }
@@ -417,7 +459,7 @@ public sealed class Repo(Hub hub)
         Change(key, i => i with { DraftPreview = s.Draft?.Preview, DraftVersion = s.Version });
     }
 
-    public int Unread => Items.Where(i => !i.Muted).Sum(i => i.Unread) + Invitations.Count + hub.Asks.Waiting.Count();
+    public int Unread => Items.Where(i => i is { Muted: false, Blocked: false }).Sum(i => i.Unread) + Invitations.Count + hub.Asks.Waiting.Count();
 
     private void Change(string key, Func<RailItem, RailItem> how)
     {
@@ -440,7 +482,7 @@ public sealed class Repo(Hub hub)
 
     public void StartFeed()
     {
-        if (_feed is not null || hub.Session.Current is not { } owner) return;
+        if (_feed is not null || hub.Trust.Out || hub.Session.Current is not { } owner) return;
         var stop = _feed = new CancellationTokenSource();
         _ = Follow();
         async Task Follow()

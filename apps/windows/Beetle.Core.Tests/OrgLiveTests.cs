@@ -24,7 +24,7 @@ public class OrgLiveTests
     }
 
     /// <summary>A PC where these are signed in, the last one in use.</summary>
-    private static void With(string[] who, Func<Accounts, Task> what) => Pump.Run(async () =>
+    internal static void With(string[] who, Func<Accounts, Task> what) => Pump.Run(async () =>
     {
         using var t = new Temp();
         var places = new Places(t["beetle"]);
