@@ -1,7 +1,9 @@
-// Only in dev mode, where one made-up account is signed in: puts it where an app has something to show. POST /api/dev/trust
-// { to }, and GET /api/trust then answers as it would for somebody like that.
+// Only in dev mode and beside the stand-ins (npm run dev, dev:orgs): puts an account where an app has something to show. POST
+// /api/dev/trust { to }, and GET /api/trust then answers as it would for somebody like that.
+import * as may from './may.js';
 import * as myData from './my-data.js';
 import * as reports from './reports.js';
+import * as silicons from './silicons.js';
 import * as acts from './trust-acts.js';
 import * as docs from './trust-docs.js';
 import * as leave from './trust-leave.js';
@@ -27,12 +29,30 @@ export const TO = {
   paused: 'our team paused the account',
   closed: 'our team closed it',
   leaving: 'they asked to delete it',
-  settled: 'a report of theirs was settled, and a silicon’s link was removed: two things to look at',
+  settled: 'a report of theirs was settled, and they got a word about the rules: two things to look at',
+  'org-silicon': 'our team paused a silicon of their organization: its owners and admins read it (silicon: its id, else the first)',
+  'org-paused': 'our team stopped all silicons of their organization',
+  answered: 'our team answered what they objected to: kept: true, or we were wrong',
 };
 export async function put({ session, req, res, body }) {
   const { to } = body;
   if (!Object.hasOwn(TO, to)) throw bad(`Where to? ${Object.entries(TO).map(([k, v]) => `${k} (${v})`).join('; ')}.`);
   const { account } = session;
+  if (to === 'answered') {
+    const a = acts.objections().find((x) => x.object.by?.id === account.id);
+    if (!a) throw bad('They objected to nothing. First one of paused, closed, org-silicon or org-paused, then POST /api/trust/acts/<id>/object.');
+    await acts.answer(a.id, { kept: body.kept === true, words: body.kept === true ? 'We read it all again, and it is as we said.' : 'You are right: they had asked for it.', by: { id: 'c:other', name: 'Somebody else of the team' } });
+    return trust.state(session, req);
+  }
+  if (to.startsWith('org-')) {
+    const key = may.keyOf(session);
+    if (!may.isOrg(key)) throw bad('That is for a work account, like c:dev.acme.');
+    acts.forgetForTests({ id: key });
+    const one = body.silicon || silicons.all().find((s) => may.isIn(s, key))?.id;
+    if (to === 'org-silicon') await acts.act('silicon_paused', { silicon: one, rule: 'scam', words: 'On 2 January it wrote the same message to 400 people. Our rule is “No scams, no spam”. That’s why we paused it.', by: TEAM });
+    else await acts.act('account_paused', { whom: { id: key, name: may.nameOfHome(key) }, rule: 'scam', words: 'Several of its silicons wrote the same message to many people.', by: TEAM });
+    return trust.state(session, req);
+  }
   await clear(session);
   res.setHeader('Set-Cookie', 'beetle_age=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
   delete req.headers.cookie;

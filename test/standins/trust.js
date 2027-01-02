@@ -16,10 +16,12 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-trust-'));
   const dm = createDm({ me: { id: `c:${people[0]}`, display_name: people[0] } });
   const ring = { blocks: new Map(), calls: [], said: {}, asked: [], down: false };
+  const accounts = { answer: null };      // what Silicon Accounts answers a sign-in with: fn(body)
   const server = http.createServer(async (req, res) => {
     const text = await body(req);
     const u = new URL(req.url, 'http://x');
     const answer = (status, x) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(x === undefined ? '' : JSON.stringify(x)); };
+    if (u.pathname === '/v1/interface-auth/token' && accounts.answer) { const got = accounts.answer(JSON.parse(text || '{}')); return got ? answer(200, got) : answer(400, { error: { code: 'invalid_grant', message: 'No.' } }); }
     if (!u.pathname.startsWith('/ring/')) { const got = await dm.answer(req.method, u.pathname, u.searchParams, text ? JSON.parse(text) : null, req.headers); return answer(got.status, got.body); }
     const at = u.pathname.slice(5);
     ring.asked.push(`${req.method} ${at}`);
@@ -60,7 +62,7 @@ export async function startTrust({ people = ['ana', 'bo'], settings = {}, knows 
   const base = `http://127.0.0.1:${beetle.address().port}`;
   const mod = (name) => import(`../../server/${name}.js`);
   const t = {
-    data, dm, ring, sids, uuids, base, mod, uuidOf,
+    data, dm, ring, accounts, sids, uuids, base, mod, uuidOf,
     async call(who, method, at, json, headers = {}) {
       const cookie = [who && `beetle_sid=${sids[who]}`, headers.cookie].filter(Boolean).join('; ');
       const r = await fetch(base + at, { method, headers: { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(knows ? { 'Beetle-Knows': knows } : {}), ...headers, ...(cookie ? { cookie } : {}) }, body: json ? (Buffer.isBuffer(json) || typeof json === 'string' ? json : JSON.stringify(json)) : undefined });
