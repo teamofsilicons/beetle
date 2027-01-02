@@ -44,8 +44,12 @@ on the loopback address, for that one page and its `state`, until the sign-in is
 lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
 that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
 silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
-`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. The foot of the chat list
-(`Views/FootPanel.cs`) opens Settings where they were last, or where something waits.
+`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. So do Ctrl+comma, the button
+beside the plus over the chat list, and the menu at its foot.
+
+The foot of the chat list (`Views/FootPanel.cs`) is two buttons. Who you are opens a menu, upwards: the accounts on this PC with a tick at the
+one in use, Settings, Sign out, and over them what silicons ask about this PC. The accounts come from one list, `Views/AccountsHere.cs`, with
+one in it today: switching between several is done there. The rings beside it are your Home, and open it; a guest has none.
 
 ## What floats
 

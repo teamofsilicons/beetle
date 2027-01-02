@@ -70,8 +70,9 @@ public sealed class SideBar : Grid
     {
         _head.Children.Clear();
         Press add = null!;
-        add = IconBtn("note-pencil", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
+        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
         _head.Children.Add(Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
+        _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
         _head.Children.Add(add);
     }
 

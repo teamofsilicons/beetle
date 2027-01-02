@@ -218,6 +218,7 @@
               </ContentPresenter>
               <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{x:Static ui:Skin.Faint}" Margin="18,0,0,0" VerticalAlignment="Center" />
               <Path x:Name="More" Grid.Column="2" Data="M0,0 L4,4 L0,8" Stroke="{x:Static ui:Skin.Faint}" StrokeThickness="1.4" VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed" />
+              <Path x:Name="Chosen" Grid.Column="2" Data="M0,4.5 L3.8,8.2 L10.5,0.8" Stroke="{x:Static ui:Skin.Ink}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="18,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" Visibility="Collapsed" />
               <Popup x:Name="PART_Popup" ui:Float.Submenu="True" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" AllowsTransparency="True" Focusable="False" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
                 <Border Background="{x:Static ui:Skin.White}" BorderBrush="{x:Static ui:Skin.Line}" BorderThickness="1" CornerRadius="13" Padding="5" Margin="6,6,14,16">
                   <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.13" /></Border.Effect>
@@ -228,6 +229,7 @@
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="HasItems" Value="True"><Setter TargetName="More" Property="Visibility" Value="Visible" /></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chosen" Property="Visibility" Value="Visible" /></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Ground" Property="Background" Value="{x:Static ui:Skin.Muted}" /></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Ground" Property="Opacity" Value="0.45" /></Trigger>
           </ControlTemplate.Triggers>
