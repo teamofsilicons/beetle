@@ -134,7 +134,7 @@ export async function joinPage(box, t) {
   function asked() {
     t.title('You asked to join');
     waitFor(async () => { const now = await api(`/api/org-links/${enc(token)}`, { as }).catch(() => null); return !!now && now.me?.state !== 'asked'; }, t.still, () => joinPage(box, t));
-    box.replaceChildren(sheet(orgAvatar(org, 'xl'), h('p', { class: 'lead' }, `We’ve asked ${org.name}’s admins. You’ll hear here and by email.`)));
+    box.replaceChildren(sheet(orgAvatar(org, 'xl'), h('p', { class: 'lead' }, `We’ve asked ${org.name}’s admins. You’ll hear here when there’s an answer.`)));
     t.foot(big('OK', () => t.go('#/')), big('Take it back', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
