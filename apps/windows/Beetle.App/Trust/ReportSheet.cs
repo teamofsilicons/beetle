@@ -56,9 +56,11 @@ public static class ReportSheet
                 fields[id] = b;
                 return Col(5, Small(label, Skin.Second), b);
             }
-            var more = TrustParts.Writes(m.Words.S("words"), "report-more");
+            var send = Btn(m.Words.S("send"), Kind.Primary).Id("report-send").Does(m.Send);
+            var more = TrustParts.Writes(m.Over, "report-more");
             more.Text = m.More;
-            more.Changes(v => m.More = v);
+            more.Changes(v => { m.More = v; send.IsEnabled = m.Ready; });
+            send.IsEnabled = m.Ready;
             FrameworkElement Line(J x)
             {
                 var value = x.S("kind") == "time" && When.Exact(x.S("value")) is { } at ? at : x.S("value");
@@ -67,8 +69,8 @@ public static class ReportSheet
             box.Child = Col(14, [m.Kind?.Said("help") is { } help ? Help(help) : null, Text(m.Look.Said("text") ?? m.Words["sent"].S("text"), 14.5, Skin.Second),
                 Round(Col(11, [.. m.Look["sends"].Items.Select(Line)]), Skin.Muted, 13, new(14, 11, 14, 12)).Id("report-sends"),
                 m.Look["can"].B("without") && m.Whole ? Btn(m.Words["sent"].S("without"), Kind.Second, null, () => _ = Look(() => m.With(false))).Left().Id("report-without") : null,
-                .. (m.Kind?["asks"].Items ?? []).Select(Asked), Col(5, Small(m.Words.S("words"), Skin.Second), more), wrong,
-                Foot(Btn(m.Words.S("cancel"), Kind.Second, null, () => s.Close()).Id("report-cancel"), Btn(m.Words.S("send"), Kind.Primary).Id("report-send").Does(m.Send))]);
+                .. (m.Kind?["asks"].Items ?? []).Select(Asked), Col(5, Small(m.Over, Skin.Second), more), wrong,
+                Foot(Btn(m.Words.S("cancel"), Kind.Second, null, () => s.Close()).Id("report-cancel"), send)]);
             if (m.Problem is not null) wrong.Say(m.Problem.Saying);
             if (m.Missing is { } miss && fields.GetValueOrDefault(miss) is { } field) box.Later(() => { field.BringIntoView(); field.Focus(); }, DispatcherPriority.Input); else if (m.Problem is not null) box.Later(wrong.BringIntoView); else First();
         }

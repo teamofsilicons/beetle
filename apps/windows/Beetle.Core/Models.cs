@@ -423,6 +423,7 @@ public sealed record SiliconSpec(J Raw)
     public string? OrgName => Raw["org"].Said("name");
     /// <summary>Who made it, in an organization.</summary>
     public string? Maker => Raw["maker"].Said("name");
+    public string? MakerId => Raw["maker"].Said("id");
     /// <summary>It was made and is running, or could be.</summary>
     public bool Deployed => Stage is null or "deployed";
     public bool Runs => State is "running" or "starting";

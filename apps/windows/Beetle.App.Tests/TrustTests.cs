@@ -181,15 +181,27 @@ public class TrustTests : InAcme
         a.Shell.OpenChat("c:bo");
         await Until(() => a.Shell.Chat?.Chat.Entries.Count == 1, "the message");
         ((IThread)a.Shell.Chat!).Do(Act.Report, a.Shell.Chat!.Chat.Entries[0]);
-        var scam = await Comes<Press>(a, "kind:scam");
+        await Comes<Press>(a, "kind:scam");
         Proof.Keep(a.Shell, "trust-report-kinds");
         await Small(a, "trust-report-kinds-small");
-        Press(scam);
+        // "Something else" has a line of its own, and goes only with words.
+        Press(Find<Press>(a.Shell, "kind:other")!);
         var send = await Comes<Press>(a, "report-send");
+        Assert.Contains("Tell us what’s wrong. A few words are enough.", Words(a.Shell));
+        Assert.False(send.IsEnabled);
+        Proof.Keep(a.Shell, "trust-report-words");
+        Find<Box>(a.Shell, "report-more")!.Text = "They write in my name.";
+        Assert.True(send.IsEnabled);
+        a.Shell.CloseSheets();
+        var n = a.Town.Of("/api/reports/look").Count();
+        ((IThread)a.Shell.Chat!).Do(Act.Report, a.Shell.Chat!.Chat.Entries[0]);
+        Press(await Comes<Press>(a, "kind:scam"));
+        send = await Comes<Press>(a, "report-send");
+        Assert.True(send.IsEnabled);
         // Exactly what goes stands there, and nothing went yet.
         Assert.Contains(Said["look"]["sends"][0].S("value"), Make.Under(a.Shell).OfType<Selectable>().Select(s => s.Text));
         Assert.DoesNotContain(a.Town.B.Heard, x => x is { Method: "POST", Path: "/api/reports" });
-        Assert.Equal("m1", a.Town.Of("/api/reports/look").Single().Body["about"].S("message"));
+        Assert.Equal("m1", a.Town.Of("/api/reports/look").Skip(n).Single().Body["about"].S("message"));
         Proof.Keep(a.Shell, "trust-report-sees");
         await Small(a, "trust-report-sees-small");
         Press(send);

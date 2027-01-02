@@ -290,6 +290,20 @@ public sealed class Repo(Hub hub)
     /// <summary>A silicon this account looks after: they know what it is, and it can't be blocked or reported.</summary>
     public bool Mine(Who w) => w.IsSilicon && (Silicons.Any(s => s.Id == w.Id && s.Role == "custodian") || Items.Concat(Hidden).Any(i => i.IsSilicon && i.Role == "custodian" && (i.AccountId == w.Id || i.Uuid is not null && i.Uuid == w.Uuid)));
 
+    /// <summary>
+    /// A silicon this account made: nobody needs to tell them what it is. In an organization that is its maker alone, not everybody who
+    /// may use it. Not known: it isn't taken for theirs. (What they may do with one is <see cref="Mine"/>.)
+    /// </summary>
+    public bool Made(Who w)
+    {
+        if (!w.IsSilicon) return false;
+        // (A chat that has no id yet goes by its key.)
+        var s = Silicons.FirstOrDefault(s => s.Id == w.Id || w.Id == $"si:{s.Handle}" || w.Id == $"s:{s.Handle}" || w.Uuid is not null && s.Who.Uuid == w.Uuid);
+        // One's own Home has only one's own, and the list of chats may be there before the silicons are.
+        if (s is null) return !Space.IsOrg && Mine(w);
+        return s.Role != "guest" && (!s.Raw["org"].IsObject || s.MakerId is { } by && by == MyId);
+    }
+
     /// <summary>How they use Beetle with this account: "individual", a Home and silicons of their own.</summary>
     public async Task Begin(string way)
     {
@@ -358,7 +372,7 @@ public sealed class Repo(Hub hub)
     private static List<RailItem> Sorted(IEnumerable<RailItem> items) { var l = items.ToList(); return l.OrderBy(x => x, Comparer<RailItem>.Create(RailItem.Compare)).ToList(); }
 
     /// <summary>For an account that isn't in use: what its list and its number say. The rest is read as it is opened.</summary>
-    internal async Task LoadAside() { if (await LoadMe() && Blocked is null && !Me!.Must) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load()); }
+    internal async Task LoadAside() { if (await LoadMe() && Blocked is null && !Me!.Must) await Task.WhenAll(LoadRail(), LoadInvitations(), hub.Asks.Load(), Space.IsOrg && Silicons.Count == 0 ? LoadSilicons() : Task.CompletedTask); }
 
     /// <summary>What waits here as Beetle counts it, while another account is in use. Null: nobody said.</summary>
     public int? Counted { get; internal set; }

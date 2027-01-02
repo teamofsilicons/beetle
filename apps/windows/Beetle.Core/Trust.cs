@@ -277,6 +277,9 @@ public sealed class Reporting(Hub hub, J about)
     public J Words { get; private set; } = J.Null;
     public IReadOnlyList<J> Kinds => Words["kinds"].Items;
     public J? Kind { get; private set; }
+    /// <summary>What stands over the field for their words. A kind that has a line of its own can't go without them.</summary>
+    public string Over => Kind?.Said("words") ?? Words.S("words");
+    public bool Ready => Kind?.Said("words") is null || More.Trim().Length > 0;
     /// <summary>What will be sent, as the server showed it.</summary>
     public J Look { get; private set; } = J.Null;
     /// <summary>What a message says goes along.</summary>
@@ -313,6 +316,7 @@ public sealed class Reporting(Hub hub, J about)
 
     public async Task Send()
     {
+        if (!Ready) return;
         Missing = null;
         try
         {
