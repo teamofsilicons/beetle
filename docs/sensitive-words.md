@@ -834,14 +834,15 @@ app says so in half a sentence, and the pages in full:
 | Place | Words |
 | --- | --- |
 | `/delete-account`, "What stays" | What you wrote to silicons that aren’t yours / In their memory and work log, with whoever runs them / Until that person or organization deletes it |
-| The same table, after "Messages you wrote to others" | What you started to write and didn’t send / Silicon DM / Beetle clears it on the day your account is deleted. If you sign out everywhere before that, it’s cleared then, and doesn’t come back if you keep your account. If that fails, you can delete it there, or write to us |
+| The same table, after "Messages you wrote to others" | What you started to write and didn’t send / Silicon DM / Beetle clears it on the day your account is deleted. If you sign out everywhere before that, it’s cleared then, and doesn’t come back if you keep your account. If that fails, you can delete it there, and it goes when you delete your sign-in |
 | `/privacy`, under 18, after "they get two weeks to take a copy" | and then their account here is deleted. What they wrote to others, and to silicons that aren’t theirs, stays there, as with any letter. [What else can stay, and for how long](/delete-account#stays) |
 
 Not "*only* what they wrote to others stays": files and calls stay in the other services, and the server’s copies and logs for
 their time, whatever somebody’s age. And "can stay", because of somebody under 18 we keep less than that page lists.
 
 "Doesn’t come back" has to be there: the page promises that "Keep my account" brings everything back, and this doesn’t come
-back. "Or write to us", because whoever deleted their Silicon Account first can’t get into Silicon DM any more.
+back. "It goes when you delete your sign-in", because whoever did that first can’t get into Silicon DM any more: Silicon DM
+then deletes it itself.
 
 ### News of the terms, and the reminder
 
