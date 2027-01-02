@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -311,11 +312,15 @@ fun SeenOfMe() {
     val org = me.org ?: return
     val uuid = me.account?.uuid ?: return
     val seen = Orgs.book.activity("?from=${since(Looking.days)}&person=${Api.enc(uuid)}")
+    val query = "&person=${Api.enc(uuid)}"
+    val log = Orgs.book.log(query)
     Heading("What ${org.title}’s admins see about you")
-    Hint("The same page they see, with only you on it. We keep it for 90 days.", first = true)
+    LaunchedEffect(log) { log.read() }
+    Hint("${if (log.value != null) "The same page they see, with only you on it." else "The same numbers they see, only yours."} We keep it for 90 days.", first = true)
     Days()
     Live(seen) {
         OnePerson(seen.value!!, seen.value!!.people.firstOrNull())
+        if (log.value != null) LogPart(log, query) else Hint("They also have a list of what was changed in ${org.title}, by you or about you.")
         Hint("They don’t see your messages. A silicon keeps a log of its work, and what you wrote to it can be in there: whoever looks after that silicon can open it, and that is noted.")
         Spacer(Modifier.height(24.dp))
     }

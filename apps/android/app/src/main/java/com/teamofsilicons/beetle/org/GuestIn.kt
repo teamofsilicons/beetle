@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Input
 import com.teamofsilicons.beetle.ui.Labeled
 import com.teamofsilicons.beetle.ui.Look
+import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Shapes
 import com.teamofsilicons.beetle.ui.Type
@@ -70,7 +72,7 @@ object GuestWords {
 }
 
 class GuestIn(private val token: String) : SeatModel() {
-    enum class At { Opening, Asking, Asked, In, Over, Theirs, Failed }
+    enum class At { Opening, Asking, Asked, No, In, Over, Theirs, Failed }
     private val api = seat.api
     private val path = "/api/invites/${Api.enc(token)}"
     var at by mutableStateOf(At.Opening)
@@ -83,11 +85,10 @@ class GuestIn(private val token: String) : SeatModel() {
         private set
     var note by mutableStateOf("")
 
-    init { open() }
 
     private suspend fun look(): At {
         invite = api.get(path).decode<GuestInvite>()
-        return if (invite.me?.role != null) { seat.repo.loadRail(); At.In } else if (invite.me?.state == "asked") At.Asked else At.Asking
+        return if (invite.me?.role != null) { seat.repo.loadRail(); At.In } else if (invite.me?.state == "asked") At.Asked else if (invite.me?.state == "no") At.No else At.Asking
     }
 
     fun open() {
@@ -96,11 +97,11 @@ class GuestIn(private val token: String) : SeatModel() {
         scope.launch { try { at = look() } catch (e: ApiError) { problem = e; at = if (e.code in OVER || e.status == 404) At.Over else At.Failed } }
     }
 
-    /** While they wait on this page, whether somebody said yes. */
+    /** While they wait on this page, what the answer is. */
     suspend fun wait() {
         while (at == At.Asked) {
             delay(5000)
-            try { val now = look(); if (now == At.In) { Feel.receive(); at = now } } catch (e: ApiError) { /* asked again in a moment */ }
+            try { val now = look(); if (now == At.In) Feel.receive(); if (now == At.In || now == At.No) at = now } catch (e: ApiError) { /* asked again in a moment */ }
         }
     }
 
@@ -125,12 +126,26 @@ class GuestIn(private val token: String) : SeatModel() {
         }
     }
 
+    /** Takes the question back, or closes a no, which Beetle shows until then. */
+    fun close(then: () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val asked = at == At.Asked
+            try { api.delete("$path/accept"); if (asked) Told.say("Taken back."); then() } catch (e: ApiError) { if (asked) Told.say(e.saying) else then() }
+            busy = false
+        }
+    }
+
     private companion object { val OVER = setOf("link_over", "invite_gone") }
 }
 
 @Composable
 fun GuestInScreen(token: String, nav: Nav) {
     val m = viewModel(key = "guest:$token:${Beetle.seat.slot}") { GuestIn(token) }
+    // Opened once more later, it is asked again how it stands; turning the phone isn’t that.
+    var come by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(m) { if (!come || m.at == GuestIn.At.Opening) m.open(); come = true }
     val i = m.invite
     val name = i.silicon.title
     val org = i.org?.title.orEmpty()
@@ -146,8 +161,13 @@ fun GuestInScreen(token: String, nav: Nav) {
         GuestIn.At.Asked -> {
             val here = LocalLifecycleOwner.current
             LaunchedEffect(m) { here.repeatOnLifecycle(Lifecycle.State.RESUMED) { m.wait() } }
-            BeginPage("You asked to talk to $name", ::leave, face = i.silicon.who, foot = { Button("OK", ::leave, wide, big = true) }) { Of(i); Lead("You’ll hear here as soon as you’re let in.") }
+            BeginPage("You asked to talk to $name", ::leave, face = i.silicon.who, foot = {
+                Button("OK", ::leave, wide, big = true)
+                Button("Take it back", { m.close(::leave) }, wide, look = Look.Ghost, busy = m.busy)
+            }) { Of(i); Lead("You’ll hear here when there’s an answer.") }
         }
+        // Not who said no, nor why.
+        GuestIn.At.No -> BeginPage("You can’t talk to $name", ::leave, face = i.silicon.who, foot = { Button("OK", { m.close(::leave) }, wide, big = true, busy = m.busy) }) { Of(i); Lead("We asked, and the answer was no. ${NOT_IN}") }
         GuestIn.At.Asking -> BeginPage(GuestWords.title(i), ::leave, face = i.silicon.who, foot = {
             Button(if (i.ask) "Ask to be let in" else "Accept", { Feel.tap(); m.accept(::open) }, wide, big = true, busy = m.busy)
             Button("Not now", ::leave, wide, look = Look.Ghost, enabled = !m.busy)

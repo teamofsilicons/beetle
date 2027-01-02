@@ -43,6 +43,8 @@ class ComingInTest : RealApp() {
 
     @Test fun `a link whose admins are asked first`() {
         val urls = links()
+        // (What an earlier run asked and left is taken back first.)
+        ask("DELETE", "/api/org-links/${urls.getValue("asks").substringAfterLast('/')}/join", sid = signIns("c:sam").first().sid)
         open("c:sam")
         paste(urls.getValue("asks"))
         see("sam is free"); rest()
@@ -50,6 +52,7 @@ class ComingInTest : RealApp() {
         see(hasText("Ask to join", substring = true).and(isEnabled())).performClick()
         see("Take it back"); rest()
         picture("g2-asked")
+        see("Take it back").performClick(); gone("You asked to join")
     }
 
     @Test fun `a link that has ended says so`() {

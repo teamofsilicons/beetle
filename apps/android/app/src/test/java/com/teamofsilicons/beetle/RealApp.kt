@@ -55,6 +55,7 @@ abstract class RealApp {
     protected fun ask(method: String, path: String, body: String? = null, sid: String? = null): JsonObject {
         val r = Request.Builder().url(at + path).method(method, body?.toRequestBody("application/json".toMediaType()))
         if (sid != null) r.header("Cookie", "beetle_sid=$sid")
+        r.header("Beetle-Knows", "orgs, trust")
         return http.newCall(r.build()).execute().use { Json.parseToJsonElement(it.body!!.string().ifBlank { "{}" }).jsonObject }
     }
 

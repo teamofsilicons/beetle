@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,6 +59,7 @@ import com.teamofsilicons.beetle.ui.Shapes
 import com.teamofsilicons.beetle.ui.Sheet
 import com.teamofsilicons.beetle.ui.SignInFlow
 import com.teamofsilicons.beetle.ui.Told
+import kotlinx.coroutines.flow.drop
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
 import com.teamofsilicons.beetle.ui.bare
@@ -72,7 +74,7 @@ import java.time.Instant
 
 /** One of the two: [id] is the invitation's, or the link's own last part. [own]: whom it is for. */
 class Coming(private val id: String, val link: Boolean, val own: Seat?) : ViewModel() {
-    enum class At { Opening, NeedsOwn, Asking, Asked, Member, In, Over, Other, Failed }
+    enum class At { Opening, NeedsOwn, Asking, Asked, No, Member, In, Over, Other, Failed }
 
     private val scope = viewModelScope
     private val api = (own ?: Beetle.seat).api
@@ -102,7 +104,6 @@ class Coming(private val id: String, val link: Boolean, val own: Seat?) : ViewMo
     var note by mutableStateOf("")
     val handle = IdBox(scope, free = if (link) ({ v -> ask { api.get("$path/handle?handle=${Api.enc(v)}") }.decode<Available>() }) else null)
 
-    init { open() }
 
     private suspend fun <T> ask(run: suspend () -> T): T = own?.within(run) ?: run()
 
@@ -119,6 +120,7 @@ class Coming(private val id: String, val link: Boolean, val own: Seat?) : ViewMo
                         me?.state == "member" -> { account = "c:${me.handle}.${d.org.orgId}"; At.Member }
                         me == null || own == null || me.state == "individual_only" -> At.NeedsOwn
                         me.state == "asked" -> At.Asked
+                        me.state == "no" -> At.No
                         else -> { again = me.signIn != null; handle.set(me.handle); At.Asking }
                     }
                 } else if (own == null) at = At.NeedsOwn
@@ -148,6 +150,15 @@ class Coming(private val id: String, val link: Boolean, val own: Seat?) : ViewMo
     }
 
     fun decline(then: () -> Unit) = send { api.post("$path/decline", json()); Beetle.accounts.read(); Told.say("You declined ${org.title}’s invitation."); then() }
+    /** While they wait for an answer: Beetle said that something about their accounts changed. */
+    suspend fun look() {
+        if (at != At.Asked) return
+        val now = try { ask { api.get(path) }.decode<LinkSeen>().me?.state } catch (e: ApiError) { return }
+        if (now != "asked" && at == At.Asked) open()
+    }
+
+    /** They read that it was a no: Beetle shows it until then. */
+    fun close(then: () -> Unit) { if (!busy) { busy = true; scope.launch { try { ask { api.delete("$path/join") } } catch (_: ApiError) { }; busy = false; then() } } }
     fun takeBack(then: () -> Unit) = send { api.delete("$path/join"); Told.say("Taken back."); then() }
 
     private fun send(run: suspend () -> Unit) {
@@ -168,6 +179,9 @@ class Coming(private val id: String, val link: Boolean, val own: Seat?) : ViewMo
     }
 }
 
+/** To somebody who asked to come in and wasn’t let in. */
+internal const val NOT_IN = "If you think that’s a mistake, talk to whoever sent you the link."
+
 @Composable
 fun InvitedScreen(id: String, nav: Nav) = ComingScreen(id, false, nav)
 @Composable
@@ -181,6 +195,9 @@ private fun ComingScreen(id: String, link: Boolean, nav: Nav) {
     val own = Beetle.accounts.individual
     val context = LocalContext.current
     val m = viewModel(key = "coming:$id:${own?.slot}") { Coming(id, link, own) }
+    // Opened once more later, it is asked again how it stands; turning the phone isn’t that.
+    var come by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(m) { if (!come || m.at == Coming.At.Opening) m.open(); come = true }
     fun leave() { nav.back() }
     var declining by remember { mutableStateOf(false) }
     val wide = Modifier.fillMaxWidth()
@@ -204,10 +221,14 @@ private fun ComingScreen(id: String, link: Boolean, nav: Nav) {
                 if (seat == null) Lead("Choose ", bare(m.account), " on the next page.")
             }
         }
+        // Not who said no, nor why.
+        Coming.At.No -> BeginPage("$name didn’t let you in", ::leave, face = m.org.who, foot = { Button("OK", { m.close(::leave) }, wide, big = true, busy = m.busy) }) { Lead(NOT_IN) }
         Coming.At.Asked -> BeginPage("You asked to join", ::leave, face = m.org.who, foot = {
             Button("OK", ::leave, wide, big = true)
             Button("Take it back", { m.takeBack(::leave) }, wide, look = Look.Ghost, busy = m.busy)
-        }) { Lead("We’ve asked $name’s admins. You’ll hear here and by email.") }
+        }) { Lead("We’ve asked $name’s admins. You’ll hear here when there’s an answer.")
+            LaunchedEffect(m) { Beetle.accounts.device.drop(1).collect { m.look() } }
+        }
         Coming.At.In -> BeginPage("You’re in $name", face = m.org.who, foot = { Button("Continue", { SignInFlow.start(context, m.account, Then.IN) }, wide, big = true) }) { Lead("Choose ", bare(m.account), " on the next page to open it.") }
         Coming.At.Asking -> BeginPage("Join $name on Beetle", ::leave, face = m.org.who, foot = {
             if (m.again) Button("Continue", { SignInFlow.start(context, own?.id, m.then) }, wide, big = true)
