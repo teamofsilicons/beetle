@@ -28,6 +28,7 @@ public static class Hold
     }
 }
 
+[Faults]
 public class HardTests
 {
     [Theory]

@@ -12,6 +12,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>The first time with an organization, in Beetle's own window: choosing, making one, inviting, joining, and the first page in it.</summary>
+[Faults]
 public class OrgTests : InTown
 {
     private static J O(params (string, J?)[] f) => J.Obj(f);

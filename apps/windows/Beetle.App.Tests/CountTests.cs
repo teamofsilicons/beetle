@@ -8,6 +8,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>The card that asks whether it may be counted how somebody uses Beetle, and its rows in Settings.</summary>
+[Faults]
 public class CountTests : InAcme
 {
     private static J How(string? card, bool on, string? settled = null) => O(("card", card), ("counting", on), ("on", on), ("settled", settled), ("words", 1), ("text", O(

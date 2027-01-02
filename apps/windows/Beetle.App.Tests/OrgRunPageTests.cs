@@ -12,6 +12,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Running an organization, in Beetle's own window: its people and teams, who is let in, who is signed in, who owns it, what was done in it, and the way out.</summary>
+[Faults]
 public class OrgRunPageTests : InAcme
 {
     private static J Ids(params string[] ids) => J.Texts(ids);

@@ -19,6 +19,7 @@ namespace Beetle.App.Tests;
 /// The window of a call, in a real room: LiveKit's own server on this machine, Beetle's own calls and drawing, a second
 /// person who is Beetle's room without a window, and a made-up camera, as build machines have none. It exists only here.
 /// </summary>
+[Faults]
 public class VideoTests
 {
     /// <summary>Two cameras that see red at their left and blue at their right.</summary>

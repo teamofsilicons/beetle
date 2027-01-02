@@ -8,6 +8,7 @@ namespace Beetle.App.Tests;
 /// Beetle's own program, started as a click on its button starts it, with its own folder and no server: one click has to bring
 /// the window, whatever Beetle was doing. Only on a build machine (BEETLE_PROOF): a start also claims Beetle's links.
 /// </summary>
+[Faults]
 public class StartTests
 {
     private delegate bool Each(IntPtr hwnd, IntPtr more);

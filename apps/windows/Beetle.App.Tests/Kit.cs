@@ -33,6 +33,8 @@ public sealed class Pc : IDisposable
         {
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Beetle;component/Ui/Styles.xaml", UriKind.Relative) });
+            // One fault in a window is the fault of the test it comes in, and the others go on.
+            app.DispatcherUnhandledException += (_, x) => { Faults.Add(x.Exception); x.Handled = true; };
             on = Dispatcher.CurrentDispatcher;
             ready.Set();
             Dispatcher.Run();
@@ -83,6 +85,24 @@ public sealed class Pc : IDisposable
         using var p = new Going(Launch(command, cwd, confine, shell, stdin, reaches));
         Assert.True(p.Done.Task.Wait(TimeSpan.FromSeconds(seconds)), "It did not end. So far: " + p.Out);
         return (p.Out, p.Done.Task.Result);
+    }
+}
+
+/// <summary>What went wrong in a window while nobody waited for it. The test it came in fails by it, with all it says.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class FaultsAttribute : Xunit.Sdk.BeforeAfterTestAttribute
+{
+    public override void After(System.Reflection.MethodInfo of) => Faults.Say(of.Name);
+}
+public static class Faults
+{
+    private static readonly List<Exception> All = [];
+    public static void Add(Exception e) { lock (All) All.Add(e); }
+    public static void Say(string where)
+    {
+        List<Exception> now;
+        lock (All) { now = [.. All]; All.Clear(); }
+        if (now.Count > 0) Assert.Fail($"In a window, during {where}:\n{string.Join("\n\n", now)}");
     }
 }
 

@@ -11,6 +11,7 @@ using Switch = Beetle.App.Ui.Switch;
 namespace Beetle.App.Tests;
 
 /// <summary>What a silicon may do on this PC, on the page where it is chosen, with a stand-in for Beetle's server.</summary>
+[Faults]
 public class PageTests
 {
     private static readonly Who Scout = new("si:scout", "Scout", Uuid: "u-1");

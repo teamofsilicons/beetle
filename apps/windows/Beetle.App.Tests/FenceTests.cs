@@ -2,6 +2,7 @@ using System.Diagnostics;
 
 namespace Beetle.App.Tests;
 
+[Faults]
 public class FenceTests
 {
     private static string Q(string path) => "'" + path.Replace("'", "''") + "'";

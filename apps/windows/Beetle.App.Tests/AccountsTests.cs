@@ -12,6 +12,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Several accounts on one PC, in Beetle's own window: which one it is, switching, and what reaches one that isn't in use.</summary>
+[Faults]
 public class AccountsTests : InTown
 {
     [Fact]

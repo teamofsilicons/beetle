@@ -8,6 +8,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Esc closes what is on top and in the end the chat, and Beetle opens with the list and no chat.</summary>
+[Faults]
 public class EscTests : InAcme
 {
     private static void Key_(UIElement at, Key key)

@@ -6,6 +6,7 @@ using Beetle.App.Ui;
 namespace Beetle.App.Tests;
 
 /// <summary>The list is the base, and what is open lies on it as a sheet of paper.</summary>
+[Faults]
 public class PaperTests : InTown
 {
     private static Rect Of(FrameworkElement e, Visual at) => e.TransformToAncestor(at).TransformBounds(new(e.RenderSize));

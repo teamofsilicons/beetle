@@ -11,6 +11,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Inside an organization, in Beetle's own window: its pages in Settings, who can use a silicon, making one or asking for one, and what is said when something isn't theirs.</summary>
+[Faults]
 public class OrgPageTests : InAcme
 {
     [Fact]

@@ -15,6 +15,7 @@ using Beetle.App.Ui;
 namespace Beetle.App.Tests;
 
 /// <summary>The message box: its measures, and what becomes of what is typed. The walk (Look.cs) uses it with a real mouse.</summary>
+[Faults]
 public class ComposerTests
 {
     private sealed class House : HttpMessageHandler

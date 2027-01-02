@@ -8,6 +8,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>Mute and quiet hours of each account in Settings → Notifications, and a call for one that isn't to ring.</summary>
+[Faults]
 public class LoudTests : InTown
 {
     private static J O(params (string, J?)[] f) => J.Obj(f);

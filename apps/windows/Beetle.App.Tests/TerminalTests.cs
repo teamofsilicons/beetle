@@ -28,6 +28,7 @@ public sealed class Term : IDisposable
     public void Dispose() => Pc.One.On.Invoke(_run.CloseAll);
 }
 
+[Faults]
 public class TerminalTests
 {
     internal static string Q(string path) => "'" + path.Replace("'", "''") + "'";

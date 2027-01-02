@@ -43,9 +43,10 @@ public sealed class SignInPage : Grid
         else _body.Children.Add(Btn("Another Beetle", Kind.Quiet, null, () => { _advanced = true; Show(problem, waiting); }).Middle().Pad(0, 10, 0, 0));
     }
 
+    /// <summary>A file of Beetle's own. Its address names Beetle: a short one is looked for in the program that runs, which in the tests is another.</summary>
     public static byte[] Asset(string path)
     {
-        using var s = Application.GetResourceStream(new Uri(path, UriKind.Relative))!.Stream;
+        using var s = Application.GetResourceStream(new Uri($"pack://application:,,,/Beetle;component/{path}"))!.Stream;
         using var m = new MemoryStream();
         s.CopyTo(m);
         return m.ToArray();

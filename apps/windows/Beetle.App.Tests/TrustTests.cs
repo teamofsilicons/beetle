@@ -10,6 +10,7 @@ using Town = Beetle.Core.Tests.Town;
 namespace Beetle.App.Tests;
 
 /// <summary>What has to be settled before Beetle opens, reports, blocking and one's data, in the words Beetle's server says (fixtures/trust.json, recorded from the stand-in).</summary>
+[Faults]
 public class TrustTests : InAcme
 {
     private static readonly J Said = J.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "trust.json")))!;

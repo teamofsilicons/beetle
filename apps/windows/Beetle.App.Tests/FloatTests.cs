@@ -15,6 +15,7 @@ namespace Beetle.App.Tests;
 /// from each corner of that window, and its whole box has to be on the screen. Then the same on a screen that is smaller
 /// than what is opened: it is made smaller, and what is in it scrolls. Where it goes is counted in Beetle.Core (PlacingTests).
 /// </summary>
+[Faults]
 public class FloatTests
 {
     /// <summary>A window with a button in each corner.</summary>
