@@ -201,6 +201,8 @@ fun TopBar(
     working: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     onTitle: (() -> Unit)? = null,
+    /** Stands right after the title. */
+    mark: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(Modifier.fillMaxWidth().background(Ui.background).windowInsetsPadding(WindowInsets.statusBars)) {
@@ -212,7 +214,8 @@ fun TopBar(
             ) {
                 if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (mark == null) Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Row(verticalAlignment = Alignment.CenterVertically) { Text(title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); Spacer(Modifier.width(6.dp)); mark() }
                     if (!subtitle.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                         if (working) { WorkDot(Modifier.size(7.dp)); Spacer(Modifier.width(5.dp)) }
                         Text(subtitle, style = Type.tiny.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)

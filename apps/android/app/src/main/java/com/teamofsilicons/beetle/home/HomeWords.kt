@@ -80,8 +80,8 @@ object HomeWords {
 
     fun removing(a: HomeAccount, h: HomeView?, silicons: Boolean, org: String? = null): String {
         val whose = org?.let { "$it’s" } ?: "Your"
-        return if (a.connected && silicons && h?.accounts?.count { it.connected } == 1) "It’s the only account in ${org?.let { "$it’s" } ?: "your"} Home. $whose silicons can’t think until you connect another."
-        else "$whose silicons stop using it. You can connect it again any time."
+        return if (a.connected && silicons && h?.accounts?.count { it.connected } == 1) "It’s the only one in ${org?.let { "$it’s" } ?: "your"} Home, so ${org?.let { "its" } ?: "your"} silicons can’t think until you connect another. The account itself stays yours."
+        else "$whose silicons stop using it. The account itself stays yours, and you can connect it again any time."
     }
 
     /** One line for the foot of the chats and the top of Settings: what matters most. */
@@ -90,7 +90,7 @@ object HomeWords {
         val all = h.accounts
         val on = all.filter { it.connected }
         if (all.isEmpty()) return "Connect an AI account"
-        if (on.size < all.size) return if (all.size - on.size == 1) "An account is signed out" else "${all.size - on.size} accounts are signed out"
+        if (on.size < all.size) return if (all.size - on.size == 1) "Sign in to your AI account" else "Sign in to ${all.size - on.size} AI accounts"
         val low = on.mapNotNull { a -> a.tightest?.let { a to it } }.minByOrNull { it.second } ?: return if (on.size == 1) "1 account connected" else "${on.size} accounts connected"
         return if (low.second <= 30) "${low.first.name}: ${low.second}% left" else if (on.size == 1) "${low.second}% left" else "${on.size} accounts, all fine"
     }
@@ -110,7 +110,7 @@ object HomeWords {
             "expire" in s || "timeout" in s -> "The time for it ran out. Start again, and $site gives you a new one."
             "denied" in s || "reject" in s -> "$site turned it down. Start again, and allow access when it asks."
             "cancel" in s -> "The sign-in was stopped before it was finished."
-            else -> "That sign-in didn’t go through."
+            else -> "That sign-in didn’t go through. Nothing was changed."
         }
     }
 }

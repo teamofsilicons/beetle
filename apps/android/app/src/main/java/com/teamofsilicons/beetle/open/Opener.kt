@@ -95,7 +95,7 @@ class Opener(
             if (url.startsWith("mailto:", true)) runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
-        if (nav != null && url.startsWith(Beetle.api.base.trimEnd('/'), ignoreCase = true)) linkIn(url)?.takeIf { it.first.startsWith("org/") }?.let { openLink(it, nav, context); return }
+        if (nav != null && url.startsWith(Beetle.api.base.trimEnd('/'), ignoreCase = true)) linkIn(url)?.takeIf { it.first != "join" }?.let { openLink(it, nav, context); return }
         if (nav != null) com.teamofsilicons.beetle.data.GroupJoin.token(url, Beetle.api.base)?.let { com.teamofsilicons.beetle.ui.Joining.token = it; return }
         if (!OpenLinks.opensHere(url, Beetle.api.base) || Apps.leaves(url)) { Links.open(context, url); return }
         scope.launch {

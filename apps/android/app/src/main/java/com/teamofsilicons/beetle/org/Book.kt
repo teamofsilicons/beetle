@@ -100,7 +100,7 @@ data class Members(val members: List<Member> = emptyList(), val all: Boolean = t
 data class Counts(val members: Int? = null, val teams: Int? = null, val silicons: Int? = null, val guests: Int? = null, val waiting: Int? = null)
 
 @Serializable
-data class OrgInside(
+data class OrgInside(@SerialName("apps_url") val appsUrl: String? = null, 
     val org: OrgIs = OrgIs(), val me: Member = Member(), val can: Can = Can(), val settings: OrgSettings? = null, val counts: Counts = Counts(),
     @SerialName("admins_manage_teams") val adminsManageTeams: Boolean = true, val state: String = "ok",
 )
@@ -152,7 +152,9 @@ data class Uses(val handle: String = "", val name: String = "", val why: String?
 data class UsesNow(val silicons: List<Uses> = emptyList())
 
 @Serializable
-data class SignedIn(val id: String = "", val device: OnDevice = OnDevice(), val since: String? = null, @SerialName("last_seen") val lastSeen: String? = null, val here: Boolean = false)
+data class SignedIn(val id: String = "", val device: OnDevice = OnDevice(), val since: String? = null, @SerialName("last_seen") val lastSeen: String? = null, val here: Boolean = false,
+    /** The one that asks: the only one that can't be signed out from here. */
+    @SerialName("this") val own: Boolean = false)
 
 @Serializable
 data class OnDevice(val kind: String = "", val app: String? = null, val name: String? = null)

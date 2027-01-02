@@ -119,7 +119,7 @@ private const val FIRST = 8       // people shown before "Show all"
 private const val MANY = 12       // more than this, and they can be searched
 
 /** What is asked before it is done. */
-private class Ask(val title: String, val text: String?, val yes: String, val danger: Boolean = true, val run: suspend () -> Unit)
+private class Ask(val title: String, val text: String?, val yes: String, val danger: Boolean = true, val no: String = "Cancel", val run: suspend () -> Unit)
 private enum class Up { Picture, Add, Heir, Search, Shared, Links, Pins }
 
 @Composable
@@ -232,7 +232,7 @@ fun GroupScreen(key: String, nav: Nav) {
                                 Button("Copy", { scope.launch { g.copyLink(context) } }, look = Look.Accent, icon = Ph.Copy)
                                 MoreMenu("More about the link") { close ->
                                     MoreItem("Share…") { close(); runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, l), null)) } }
-                                    MoreItem("Make a new link") { close(); asking = Ask("Make a new link?", "The old one stops working.", "Make a new link", danger = false) { g.newLink() } }
+                                    MoreItem("Make a new link") { close(); asking = Ask("Make a new link?", "The old one stops working. Who is in already stays in.", "Make a new link", danger = false) { g.newLink() } }
                                     MoreItem("Turn off", danger = true) { close(); scope.launch { g.noLink() } }
                                 }
                             }
@@ -297,6 +297,7 @@ fun GroupScreen(key: String, nav: Nav) {
                 }
                 Spacer(Modifier.height(22.dp))
                 val ends = info.may?.end == true
+                com.teamofsilicons.beetle.trust.ReportLink(com.teamofsilicons.beetle.trust.About.group(key.removePrefix("c:")), Modifier.align(Alignment.Start))
                 if (item != null || info.mayLeave || ends) Card {
                     if (item != null) ListRow("Hide from Beetle", detail = "It stays on Silicon DM, and comes back when you open it.", icon = Ph.EyeSlash, divider = info.mayLeave || ends) {
                         Beetle.repo.hide(key, true)
@@ -304,10 +305,10 @@ fun GroupScreen(key: String, nav: Nav) {
                         Told.say("“${info.title}” is hidden.", "Undo") { Beetle.repo.hide(key, false) }
                     }
                     if (info.mayLeave) ListRow("Leave group", icon = Ph.SignOut, danger = true, divider = ends, trailing = { if (g.busy == "leave") Dots(dot = 4.dp) }) {
-                        if (info.may?.heir == true) up = Up.Heir else asking = Ask("Leave ${info.title}?", "Someone in the group can invite you back.", "Leave") { g.leave() }
+                        if (info.may?.heir == true) up = Up.Heir else asking = Ask("Leave ${info.title}?", "You won’t see it any more, and what you wrote stays. Somebody in the group can invite you back.", "Leave", no = "Stay") { g.leave() }
                     }
                     if (ends) ListRow("Delete group", icon = Ph.Trash, danger = true, divider = false, trailing = { if (g.busy == "end") Dots(dot = 4.dp) }) {
-                        asking = Ask("Delete ${info.title}?", "Everyone is taken out, and nobody can read it any more. This can’t be undone.", "Delete") { g.end() }
+                        asking = Ask("Delete ${info.title} for everyone?", "Nobody can read it any more, you included, and it can’t be brought back.", "Delete it", no = "Keep it") { g.end() }
                     }
                 }
             }
@@ -322,7 +323,7 @@ fun GroupScreen(key: String, nav: Nav) {
                 Spacer(Modifier.height(20.dp))
                 Button(a.yes, { asking = null; scope.launch { a.run() } }, Modifier.fillMaxWidth(), look = if (a.danger) Look.Danger else Look.Accent, big = true)
                 Spacer(Modifier.height(6.dp))
-                Button("Cancel", { asking = null }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                Button(a.no, { asking = null }, Modifier.fillMaxWidth(), look = Look.Ghost)
             }
         }
     }
@@ -446,7 +447,10 @@ private fun Person(g: GroupModel, info: ChatInfo, w: Who, onAbout: (Who) -> Unit
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(buildAnnotatedString { append(w.label); if (w.me) withStyle(SpanStyle(color = Ui.textMuted)) { append(" (you)") } }, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(buildAnnotatedString { append(w.label); if (w.me) withStyle(SpanStyle(color = Ui.textMuted)) { append(" (you)") } }, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (com.teamofsilicons.beetle.trust.aiOf(w)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 6.dp))
+            }
             if (!doing.isNullOrBlank()) OneLine(doing, Type.small.copy(color = Ui.green.ink)) else if (w.label != w.id) OneLine(w.id, Type.small)
         }
         if (w.owner) { Spacer(Modifier.width(8.dp)); Badge("Owner", Ui.blue) }
@@ -456,7 +460,7 @@ private fun Person(g: GroupModel, info: ChatInfo, w: Who, onAbout: (Who) -> Unit
             if (info.mayManage && !w.deleted) {
                 if (!w.owner) MoreItem("Make an owner") { close(); onOwner(true) } else if (info.owners > 1) MoreItem("No longer an owner") { close(); onOwner(false) }
             }
-            if (info.mayTakeOut && !w.me) MoreItem("Take out of the group", danger = true) { close(); onAsk(Ask("Take ${w.label} out?", "${w.label} won’t see this group any more. What they sent stays.", "Take out") { g.takeOut(w) }) }
+            if (info.mayTakeOut && !w.me) MoreItem("Take out of the group", danger = true) { close(); onAsk(Ask("Take ${w.label} out?", "${w.label} won’t see this group any more. What ${w.label} wrote stays.", "Take ${w.label} out") { g.takeOut(w) }) }
         } else Spacer(Modifier.width(10.dp))
     }
 }
@@ -472,7 +476,7 @@ private fun Guest(g: GroupModel, info: ChatInfo, guest: GroupGuest, onAsk: (Ask)
         Badge("Invited", Ui.amber)
         if (g.busy == w.id) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Dots(dot = 4.dp) }
         else if (info.mayInvite || info.mayTakeOut) MoreMenu("More about ${w.label}") { close ->
-            MoreItem("Withdraw invitation", danger = true) { close(); onAsk(Ask("Withdraw ${w.label}’s invitation?", null, "Withdraw") { g.takeOut(w) }) }
+            MoreItem("Take back the invitation", danger = true) { close(); onAsk(Ask("Take back ${w.label}’s invitation?", "${w.label} may have seen it already, but can’t come in with it any more.", "Take it back", no = "Keep it") { g.takeOut(w) }) }
         } else Spacer(Modifier.width(10.dp))
     }
 }
@@ -581,6 +585,7 @@ private fun PersonSheet(who: Who, nav: Nav, done: () -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 Button("Message", { writing = true; scope.launch { writeTo(who, nav); writing = false; done() } }, Modifier.fillMaxWidth(), look = Look.Accent, icon = Ph.ChatCircle, big = true, busy = writing)
                 ContactPart(who)
+                com.teamofsilicons.beetle.trust.SayRows(who)
             }
         }
     }
@@ -592,11 +597,11 @@ private fun HeirSheet(g: GroupModel, done: () -> Unit) {
     val others = g.info?.heirs.orEmpty()
     var next by remember { mutableStateOf(others.firstOrNull()?.id) }
     Sheet(done, title = "Leave ${g.info?.title.orEmpty()}?", own = true) {
-        Text("You are its only owner. Choose who owns it next.", style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(horizontal = 20.dp))
+        Text("You’re its only owner. Who should look after it next?", style = Type.body.copy(color = Ui.secondary), modifier = Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 320.dp).padding(horizontal = 6.dp, vertical = 8.dp)) { items(others, key = { it.id }) { w -> PersonRow(w, w.id == next) { next = w.id } } }
         Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button("Cancel", done, Modifier.weight(1f), look = Look.Secondary)
-            Button("Leave", { scope.launch { g.leave(next); done() } }, Modifier.weight(1f), look = Look.Danger, enabled = next != null, busy = g.busy == "leave")
+            Button("Stay", done, Modifier.weight(1f), look = Look.Secondary)
+            Button("Hand on and leave", { scope.launch { g.leave(next); done() } }, Modifier.weight(1f), look = Look.Danger, enabled = next != null, busy = g.busy == "leave")
         }
     }
 }

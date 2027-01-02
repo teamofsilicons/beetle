@@ -90,6 +90,7 @@ fun GroupJoinSheet(nav: Nav) {
                         }, wide, look = Look.Accent, big = true, busy = busy)
                         Spacer(Modifier.height(6.dp))
                         Button("Not now", ::done, wide, look = Look.Ghost)
+                        com.teamofsilicons.beetle.trust.ReportLink(com.teamofsilicons.beetle.trust.About.invite(Beetle.api.base + "/#/join/" + token))
                     }
                 }
             } else if (problem != null) {

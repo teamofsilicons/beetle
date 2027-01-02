@@ -37,6 +37,7 @@ import com.teamofsilicons.beetle.ui.ListRow
 import com.teamofsilicons.beetle.ui.Look
 import com.teamofsilicons.beetle.ui.Nav
 import com.teamofsilicons.beetle.ui.Ph
+import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.SectionLabel
 import com.teamofsilicons.beetle.ui.Told
 import com.teamofsilicons.beetle.ui.Toggle
@@ -111,7 +112,7 @@ fun WhoUsesScreen(handle: String, nav: Nav) {
     val page = book.who(handle)
     var everybody by rememberSaveable { mutableStateOf(false) }
     var out by remember { mutableStateOf<Guest?>(null) }
-    var inviting by remember { mutableStateOf(false) }
+    val share = if (spec?.letsIn == true) book.share(handle) else null
     val name = spec?.name ?: Beetle.repo.item("s:$handle")?.title ?: handle
 
     /** At once, and for ten seconds the way back. */
@@ -154,8 +155,9 @@ fun WhoUsesScreen(handle: String, nav: Nav) {
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     SectionLabel("Guests", Modifier.weight(1f))
-                    if (spec?.can?.guests == true) Act("Invite", look = Look.Ghost, icon = Ph.UserPlus) { inviting = true }
+                    if (spec?.can?.guests == true) Act("Invite", look = Look.Ghost, icon = Ph.UserPlus) { nav.go(Screen.LetIn(handle)) }
                 }
+                share?.value?.asked?.takeIf { it.isNotEmpty() }?.let { asked -> AskedCard(handle, name, asked, { "asks to talk to $name" }) { share.set(it); page.read() }; Spacer(Modifier.height(10.dp)) }
                 if (who.guests.isEmpty()) Hint("Nobody from outside ${org.title} talks to $name.", first = true)
                 else Card { who.guests.forEach { g -> GuestRow(g, g != who.guests.last()) { out = g } } }
 
@@ -173,8 +175,8 @@ fun WhoUsesScreen(handle: String, nav: Nav) {
             }
         }
     }
-    val scope = rememberCoroutineScope()
-    if (inviting) ShareSheet(handle, name) { inviting = false; scope.launch { page.read() } }
+    // Who waits is beside the page: without it the rest is still there.
+    LaunchedEffect(share) { share?.read(); if (share != null) book.news.collect { share.read() } }
     LaunchedEffect(page.value?.use) { if (spec != null && page.value != null && spec.use != page.value!!.use) took(spec.copy(use = page.value!!.use)) }
 }
 

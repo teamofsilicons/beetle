@@ -141,6 +141,8 @@ class Repo(
     suspend fun load(): Boolean {
         val me = readMe() ?: return false
         if (!seat.open) return true
+        // Everything else says no until the steps are passed; then it is read (trust/Trust.kt, took).
+        if (me.trust?.must == true) return true
         scope.launch { loadRail() }
         scope.launch { loadSilicons() }
         scope.launch { com.teamofsilicons.beetle.open.Apps.read() }
@@ -196,6 +198,7 @@ class Repo(
      * who may be saved as a contact now; declined, it is gone. Refused, it waits where it was.
      */
     suspend fun answerRequest(asked: Invitation, yes: Boolean): Who? {
+        com.teamofsilicons.beetle.count.Count.control(if (yes) "list.accept" else "list.refuse")
         settled(asked)
         try {
             val got = api.post("/api/chat-invitations/request/${Api.enc(asked.id)}/${if (yes) "accept" else "decline"}").jsonObject
@@ -261,10 +264,12 @@ class Repo(
 
     private suspend fun take(ev: JsonObject) {
         val whose = ev.str("for")
+        // What comes for somebody this phone doesn't know yet waits here until it does: what came after it stays after it.
+        val of = com.teamofsilicons.beetle.Beetle.accounts.whose(whose)
         when {
-            ev.type == "account.gone" -> com.teamofsilicons.beetle.Beetle.accounts.of(whose)?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.ended(s, ev.str("why") ?: "ended") }
-            whose == null || com.teamofsilicons.beetle.Beetle.accounts.of(whose) === seat -> { onFeed(ev); com.teamofsilicons.beetle.Beetle.accounts.heard(seat, ev) }
-            else -> com.teamofsilicons.beetle.Beetle.accounts.of(whose)?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.beside(s, ev) }
+            ev.type == "account.gone" -> of?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.ended(s, ev.str("why") ?: "ended") }
+            whose == null || of === seat -> { onFeed(ev); com.teamofsilicons.beetle.Beetle.accounts.heard(seat, ev) }
+            else -> of?.let { s -> com.teamofsilicons.beetle.Beetle.accounts.beside(s, ev) }
         }
     }
 
@@ -368,9 +373,9 @@ class Repo(
     private fun upsert(item: RailItem) = list { s -> s.copy(items = s.items.with(item)) }
 
     // Shown the moment they are pressed, and sent behind that, connection or not (data/Changes.kt).
-    fun pin(key: String, pinned: Boolean, target: String? = null) = Changes.add(Change(key = key, kind = Change.CHAT_PIN, on = pinned, text = target))
+    fun pin(key: String, pinned: Boolean, target: String? = null) = com.teamofsilicons.beetle.count.Count.control(if (target == null) "list.pin" else "list.move").let { Changes.add(Change(key = key, kind = Change.CHAT_PIN, on = pinned, text = target)) }
 
-    fun hide(key: String, hidden: Boolean) = Changes.add(Change(key = key, kind = Change.CHAT_HIDE, on = hidden))
+    fun hide(key: String, hidden: Boolean) { if (hidden) com.teamofsilicons.beetle.count.Count.control("list.hide"); Changes.add(Change(key = key, kind = Change.CHAT_HIDE, on = hidden)) }
 
     // ---------- legacy chat requests (data/Requests.kt) ----------
 
@@ -397,7 +402,7 @@ class Repo(
     }
 
     /** Mute or unmute a chat. The feed's `rail` event is the truth after. */
-    fun mute(key: String, on: Boolean) { if (item(key)?.muted != on) Changes.add(Change(key = key, kind = Change.CHAT_MUTE, on = on)) }
+    fun mute(key: String, on: Boolean) { if (item(key)?.muted != on) com.teamofsilicons.beetle.count.Count.control("list.mute"); if (item(key)?.muted != on) Changes.add(Change(key = key, kind = Change.CHAT_MUTE, on = on)) }
 
     /** The carbon wrote in the chat: Beetle takes that as the answer to a request, with no call of its own. */
     fun answered(key: String) = list { s -> s.items.answered(key).let { if (it === s.items) s else s.copy(items = it) } }

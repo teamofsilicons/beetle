@@ -137,7 +137,7 @@ internal val USUAL_EMOJI = listOf(
 /** The one question before the system's own: whether to be told when someone writes. */
 @Composable
 fun NotifyAskSheet(onYes: () -> Unit, onNo: () -> Unit) =
-    AskSheet(PhFill.BellRinging, "Get notified?", "When silicons or carbons message or call you, even with Beetle closed.", "Notify me", onYes, onNo, fill = true)
+    AskSheet(PhFill.BellRinging, "Want to know when somebody answers?", "We’ll notify you about messages and calls. What shows on a locked screen is up to you, in Android’s settings.", "Turn on", onYes, onNo, fill = true)
 
 /** Beetle's own question before Android's: what it is for, then yes or not now. */
 @Composable

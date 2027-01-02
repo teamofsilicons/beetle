@@ -33,6 +33,8 @@ import com.teamofsilicons.beetle.accounts.SignOutSheet
 import com.teamofsilicons.beetle.accounts.rememberAccounts
 import com.teamofsilicons.beetle.accounts.rememberSigningOut
 import com.teamofsilicons.beetle.conv.Shortcuts
+import com.teamofsilicons.beetle.count.Count
+import androidx.lifecycle.repeatOnLifecycle
 import com.teamofsilicons.beetle.org.ChooseScreen
 import com.teamofsilicons.beetle.org.InNote
 import com.teamofsilicons.beetle.org.InvitedScreen
@@ -227,6 +229,14 @@ class RootModel : ViewModel() {
     }
     val now: Pages get() = of(Beetle.accounts.now.value)
 
+    init {
+        // An account that leaves the screen keeps its pages, but no open chat: coming back to it shows its list, and reads nothing.
+        viewModelScope.launch {
+            var was = Beetle.accounts.now.value
+            Beetle.accounts.now.collect { seat -> if (seat !== was) { pages[was]?.nav?.toList(); was = seat } }
+        }
+    }
+
     /** The newer Beetle worth a banner. Put away, the next version shows again. */
     var update by mutableStateOf<Release?>(null)
         private set
@@ -292,6 +302,7 @@ class MainActivity : FrontWindow() {
         // The beetle stays up while the list loads (a moment at most), then hops off.
         val splash = installSplashScreen()
         val shownAt = SystemClock.uptimeMillis()
+        if (savedInstanceState == null) Count.opening()
         splash.setKeepOnScreenCondition {
             Beetle.accounts.now.value.let { it.signedIn && it.repo.me.value == null } && model.now.failed == null && SystemClock.uptimeMillis() - shownAt < 1_500
         }
@@ -450,6 +461,17 @@ class MainActivity : FrontWindow() {
     }
 }
 
+/** Counting goes on while this account is in front of them (count/Count.kt). */
+@Composable
+private fun Counted() {
+    val rail by Beetle.repo.rail.collectAsState()
+    LaunchedEffect(rail.loaded) { if (rail.loaded) Count.ready() }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        Count.came()
+        onPauseOrDispose { Count.left() }
+    }
+}
+
 /** Beside the chats while none is open: what to begin with, when there are none. */
 @Composable
 private fun BesideChats(nav: Nav) = Box(Modifier.fillMaxSize().background(Ui.canvas), contentAlignment = Alignment.Center) {
@@ -497,7 +519,11 @@ private fun Account(root: RootModel, m: Pages) {
         }
         return
     }
+    // The birth date and the terms, or an account that is stopped: in place of its pages.
+    if (me?.trust?.must == true) { com.teamofsilicons.beetle.trust.TrustPage(m.seat); return }
     val nav = m.nav
+    LaunchedEffect(nav.top) { Count.screen(Count.nameOf(nav.top)) }
+    Counted()
     // Who is new says first how they use Beetle: until then there is nothing under the pages that ask.
     val choosing = me?.start == "choose"
     // The pages as one seekable transition: buttons and links move the stack and the pages follow;
@@ -584,6 +610,8 @@ private fun Account(root: RootModel, m: Pages) {
                         Screen.OrgWelcome -> OrgWelcomeScreen(nav)
                         is Screen.Invited -> InvitedScreen(screen.id, nav)
                         is Screen.JoinOrg -> JoinOrgScreen(screen.token, nav)
+                        is Screen.GuestIn -> com.teamofsilicons.beetle.org.GuestInScreen(screen.token, nav)
+                        is Screen.LetIn -> com.teamofsilicons.beetle.org.LetInScreen(screen.handle, nav)
                         is Screen.WhoUses -> com.teamofsilicons.beetle.org.WhoUsesScreen(screen.handle, nav)
                         is Screen.OrgMember -> com.teamofsilicons.beetle.org.MemberScreen(screen.uuid, nav)
                         is Screen.OrgTeam -> com.teamofsilicons.beetle.org.TeamScreen(screen.id, nav)

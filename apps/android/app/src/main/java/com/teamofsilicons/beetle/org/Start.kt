@@ -247,7 +247,7 @@ fun FirstThing(nav: Nav, dm: Boolean, modifier: Modifier = Modifier) {
             Text(if (!me.member) "Start a chat" else if (org != null) "start a chat with someone in ${org.title}" else "start a chat with someone you know", style = Type.body.copy(color = Ui.accent), textAlign = TextAlign.Center)
         }
     }
-    if (inviting) InviteSheet { inviting = false }
+    if (inviting) InviteTo(nav) { inviting = false }
 }
 
 // ---------- links that let somebody in ----------
@@ -258,6 +258,7 @@ fun openLink(link: Pair<String, String>, nav: Nav, context: android.content.Cont
     when (kind) {
         "org/join" -> nav.go(Screen.JoinOrg(what))
         "org/invite" -> nav.go(Screen.Invited(what))
+        "invite" -> nav.go(Screen.GuestIn(what))
         "join" -> com.teamofsilicons.beetle.ui.Joining.token = what
         else -> com.teamofsilicons.beetle.ui.chat.Links.open(context, "${Beetle.api.base}/#/$kind/$what")
     }

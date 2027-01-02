@@ -116,9 +116,9 @@ data class CallRecording(
     val words: String? get() = when (state) {
         "ready" -> null
         "making" -> "The recording is being made. It is here in a moment."
-        "archived" -> "The recording is in Silicon Ring’s archive. Getting it back takes up to 12 hours."
+        "archived" -> "It’s in the archive by now. Getting it back takes up to 12 hours."
         "restoring" -> "The recording is on its way from Silicon Ring’s archive." + When.weekday(readyBy).let { if (it.isEmpty()) "" else " It is here by $it." }
-        else -> "This call could not be recorded."
+        else -> "This call wasn’t recorded. That’s on our side."
     }
 }
 

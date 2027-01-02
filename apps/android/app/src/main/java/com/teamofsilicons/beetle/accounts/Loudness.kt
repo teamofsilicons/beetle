@@ -253,7 +253,8 @@ fun AccountsLoud() {
     }
     open?.let { (a, s) ->
         Sheet({ open = null }, title = a.title) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
+            // (The sheet scrolls by itself.)
+            Column(Modifier.padding(horizontal = 14.dp)) {
                 Text("${bare(a.who.id)}, on every device you use it on.", style = Type.small, modifier = Modifier.padding(start = 6.dp, bottom = 12.dp))
                 LoudRows(s, a.org?.name ?: "your individual account")
                 Button("Done", { open = null }, Modifier.fillMaxWidth().padding(top = 16.dp), big = true)

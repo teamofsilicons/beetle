@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 // part that can be tried without a phone.
 
 /** What a message's menu offers, in its order. */
-enum class Act { Reply, Copy, Forward, Pin, Edit, Select, Info, Inspect, Delete }
+enum class Act { Reply, Copy, Forward, Pin, Edit, Select, Info, Inspect, Report, Delete }
 
 /** Whose words are Markdown: a silicon's, and a silicon's passed on by someone (a forwarded message). */
 fun marked(e: Entry): Boolean = e.role == "silicon" || e.from?.isSilicon == true || e.forwarded?.silicon == true
@@ -177,6 +177,7 @@ fun actsFor(e: Entry, dm: Boolean, pins: Boolean = false): List<Act> = buildList
     add(Act.Select)
     add(Act.Info)
     add(Act.Inspect)
+    if (held(e, dm) && !e.mine) add(Act.Report)
     if (held(e, dm) && e.deletable) add(Act.Delete)
 }
 

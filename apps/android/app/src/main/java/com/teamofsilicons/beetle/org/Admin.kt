@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,7 +137,7 @@ private val ENDED = mapOf("off" to "Switched off", "ended" to "Ended", "used_up"
 private val SAID = mapOf("expired" to "It ended.", "declined" to "They said no.")
 
 @Composable
-fun InvitesPart() {
+fun InvitesPart(nav: Nav) {
     val me = Beetle.repo.me.collectAsState().value ?: return
     val org = me.org ?: return
     val can = me.can
@@ -251,7 +252,7 @@ fun InvitesPart() {
             }
         }
     }
-    if (inviting) InviteSheet { inviting = false }
+    if (inviting) InviteTo(nav) { inviting = false }
 }
 
 // ---------- guests ----------
@@ -312,6 +313,11 @@ fun SecurityPart(nav: Nav) {
         }
         if (me.can.owners && people.size > 1) { Spacer(Modifier.height(22.dp)); Card { ListRow("Sign everyone out…", icon = Ph.SignOut, danger = true, divider = false) { everyone = true } } }
         Hint("Which apps people may use is set at Silicon Organizations.")
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val apps = Orgs.book.inside
+        LaunchedEffect(Unit) { if (apps.value == null) apps.read() }
+        apps.value?.appsUrl?.let { url -> Button("Open", { com.teamofsilicons.beetle.trust.openIt(context, url) }, look = Look.Secondary, icon = Ph.ArrowSquareOut) }
+        if (me.org.role == "owner") com.teamofsilicons.beetle.count.OrgCounting()
         Spacer(Modifier.height(24.dp))
     }
     out?.let { p -> SignOutEverywhere(p.uuid, p.name, { out = null }) { page.read() } }

@@ -158,7 +158,7 @@ fun OverviewPart(nav: Nav) {
         }
         Spacer(Modifier.height(24.dp))
     }
-    if (inviting) InviteSheet { inviting = false }
+    if (inviting) InviteTo(nav) { inviting = false }
 }
 
 /** Somebody's face, with a green dot while they are in Beetle. */

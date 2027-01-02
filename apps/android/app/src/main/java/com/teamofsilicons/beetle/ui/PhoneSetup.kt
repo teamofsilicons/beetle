@@ -179,13 +179,13 @@ fun PhoneSetupHost(setup: PhoneSetup) {
     }
     when (setup.asking) {
         Step.Always -> AskSheet(
-            Ph.MapPin, "Allow all the time?",
+            Ph.MapPin, "Also when Beetle is closed?",
             // Wi-Fi alone: to Android, the name of the network is where the phone is.
-            if ("wifi" in setup.caps && "location" !in setup.caps) "So rules know when this phone joins or leaves a Wi-Fi network, even with Beetle closed. Android asks next: choose Allow all the time."
-            else "So silicons can remind you when you reach or leave a place, even with Beetle closed. Android asks next: choose Allow all the time.",
+            if ("wifi" in setup.caps && "location" !in setup.caps) "So rules know when this phone joins or leaves a Wi-Fi network. Android asks next: choose Allow all the time."
+            else "So a silicon can remind you when you reach or leave a place. Android asks next: choose Allow all the time.",
             "Continue",
             onYes = { setup.asking = null; setup.host?.start(Step.Always) },
-            onNo = { setup.asking = null; setup.next() },
+            onNo = { setup.asking = null; setup.next(); if ("location" in setup.caps) Told.say("OK. Reminders at a place come only while Beetle is open.") },
         )
         Step.ExactAlarms -> AskSheet(
             Ph.Alarm, "Reminders to the minute?",

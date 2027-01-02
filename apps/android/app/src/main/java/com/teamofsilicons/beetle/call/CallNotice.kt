@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * What everybody agrees to before a first call, the same words in every Beetle. A silicon's voice is
  * OpenAI's, so somebody's camera may reach it only once they said yes to these words, in this app: the yes is
- * kept with its number, for the account that gave it. New words get a new number, and everybody is asked again.
+ * kept with its number, for the account that gave it. What they say gets a new number when it changes, and everybody is asked again; better words for the same don't.
  */
 class CallNotice(private val kept: Agreements, private val account: () -> String?) {
     /** Whoever is signed in now agreed to today's notice. Read at each request, never remembered. */
@@ -20,9 +20,9 @@ class CallNotice(private val kept: Agreements, private val account: () -> String
 
     companion object {
         const val NOW = 3
-        const val CHANGED = "This has changed: silicons can now see video and shared screens on calls."
-        const val RECORDED = "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded."
-        const val HEARD = "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share."
+        const val CHANGED = "New since you agreed: silicons can now see your camera and your screen while you share them."
+        const val RECORDED = "Every call is recorded and written down, so you can look up later what was said. Everyone who was on it can do that too. Video isn’t recorded."
+        const val HEARD = "Silicon Ring keeps the recording, and Deepgram writes down what’s said. When a silicon is on the call, OpenAI hears it, and sees your camera or your screen while you share them."
     }
 }
 

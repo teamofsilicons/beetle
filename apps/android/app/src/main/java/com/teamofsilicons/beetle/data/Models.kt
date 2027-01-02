@@ -46,6 +46,8 @@ data class Me(
     val can: Can = Can(),
     /** False until there is a Home: the first silicon starts with making it. */
     @SerialName("home_made") val homeMade: Boolean? = null,
+    /** Whether the terms and the birth date are settled, or the account is stopped (docs/trust.md). */
+    val trust: com.teamofsilicons.beetle.trust.TrustBrief? = null,
 ) {
     /** Somebody with a Beetle of their own or in an organization, who may make silicons, ask for one, see the Home. A guest may none of it. */
     val makes: Boolean get() = member && can.make
@@ -115,6 +117,8 @@ data class RailItem(
     val request: Boolean = false,
     /** Muted by the carbon: no notification for it, and its unread count is not part of the total. */
     val muted: Boolean = false,
+    /** They blocked who this chat is with: no count, and nothing of it is announced. */
+    val blocked: Boolean = false,
     /** One-based position in the pinned chats, shared across devices. */
     val pin: Int? = null,
     val draftPreview: String? = null,
@@ -251,6 +255,9 @@ data class Entry(
     val nonce: String? = null,
     val ms: Long? = null,
     val error: JsonElement? = null,
+    /** Why it failed, where Beetle worded it: "stopped" halfway, or it couldn't "start", and then what was said about that. */
+    val cause: String? = null,
+    val detail: String? = null,
     /** How the turn ended: "cancelled" when it was stopped before it was done. */
     val stopReason: String? = null,
     val changed: Boolean = false,
@@ -728,6 +735,8 @@ data class AccessRequest(
     val id: String = "", val handle: String = "", val silicon: Who? = null, val caps: List<String> = emptyList(), val why: String = "", val at: String? = null,
     /** The request as one sentence, Beetle's own. */
     val says: String? = null,
+    /** The same in two: who would like to use what, and where and why. */
+    val title: String? = null, val text: String? = null,
     /** The parts that can only be allowed at the computer they are of. */
     @SerialName("only_there") val onlyThere: List<String> = emptyList(),
     /** The phone or computer it is about. */

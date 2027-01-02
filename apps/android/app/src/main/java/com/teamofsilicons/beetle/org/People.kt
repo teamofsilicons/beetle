@@ -115,7 +115,7 @@ fun MembersPart(nav: Nav) {
         if (!people.all) Hint("You see the people in your teams, and who runs ${org.title}.")
         Spacer(Modifier.height(24.dp))
     }
-    if (inviting) InviteSheet(team.ifEmpty { null }) { inviting = false }
+    if (inviting) if (team.isEmpty()) InviteTo(nav) { inviting = false } else InviteSheet(team) { inviting = false }
 }
 
 // ---------- where somebody is signed in ----------
@@ -126,11 +126,10 @@ fun kindName(kind: String): String = KIND[kind]?.first ?: "Device"
 /** One of somebody's sign-ins. The one that is in use now by themself may be this very one: that is ended from the account menu. */
 @Composable
 fun SignInRow(i: SignedIn, uuid: String, name: String, may: Boolean, divider: Boolean, done: suspend () -> Unit) {
-    val mine = uuid == Beetle.repo.me.collectAsState().value?.account?.uuid
     ListRow(
         i.device.name?.ifBlank { null } ?: kindName(i.device.kind), icon = KIND[i.device.kind]?.second ?: Ph.Globe, divider = divider,
         detail = listOfNotNull(i.device.app?.let { "Beetle $it" }, lastHere(i.here, i.lastSeen), instant(i.since)?.let { "signed in ${day(it)}" }).joinToString(" · "),
-        trailing = if (may && !(mine && i.here)) ({
+        trailing = if (may && !i.own) ({
             Act("Sign out") { Beetle.api.delete("/api/org/members/${Api.enc(uuid)}/sign-ins/${Api.enc(i.id)}"); Told.say("$name is signed out there."); done() }
         }) else null,
     )

@@ -88,8 +88,9 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
-        // Each push names the account it is for: one for an account that is not here any more is dropped.
-        val seat: Seat = (if (d["for"] == null) Beetle.accounts.now.value else Beetle.accounts.of(d["for"]))?.takeIf { it.signedIn } ?: return
+        // Each push names the account it is for. One this phone doesn't know by that id is asked about first (this is Firebase's
+        // own thread, which may wait); one that is really not here any more is dropped.
+        val seat: Seat = (if (d["for"] == null) Beetle.accounts.now.value else runBlocking { Beetle.accounts.whose(d["for"]) })?.takeIf { it.signedIn } ?: return
         if (d["type"] == "account.gone") return runBlocking(Dispatchers.Main) { Beetle.accounts.ended(seat, d["why"] ?: "ended") }
         // Its organization let Beetle in no more, as far as this phone knew. Beetle says how it is now.
         if (!seat.open) { runBlocking(seat.bound) { withTimeoutOrNull(8_000) { seat.repo.readMe() } }; if (!seat.open) return }

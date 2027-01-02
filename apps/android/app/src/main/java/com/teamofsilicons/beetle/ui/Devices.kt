@@ -152,9 +152,9 @@ private fun WorkList(all: List<Work>, nav: Nav, where: Boolean, computer: Device
         }
     }
     if (sure && computer != null) AskSheet(
-        Ph.StopCircle, "Stop everything on ${computer.name}?", "Every terminal and command silicons have there ends, with what it started.", "Stop all",
+        Ph.StopCircle, "Stop everything on ${computer.name}?", "Everything silicons are doing there ends right away. What isn’t finished may be lost.", "Stop all",
         onYes = { sure = false; Beetle.scope.launch { Beetle.computers.stopAll(computer.id)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } },
-        onNo = { sure = false },
+        onNo = { sure = false }, no = "Let them work",
     )
 }
 

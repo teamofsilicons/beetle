@@ -37,6 +37,7 @@ object Opens {
                 "teams" -> way.getOrNull(2)?.let(Screen::OrgTeam) ?: Screen.Section(SettingsPart.OrgTeams)
                 else -> (SettingsPart.named("org-$second") ?: SettingsPart.Org).screen
             }
+            "invite" -> second?.let(Screen::GuestIn)
             "accounts" -> if (second == "add") Screen.AddAccount else null
             "requests" -> second?.let(Screen::SiliconAsk)
             "settings" -> SettingsPart.named(second)?.screen ?: Screen.Settings

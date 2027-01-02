@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 class SwitchingTest : RealApp() {
     private fun to(account: String) { see("Accounts, settings, sign out").performClick(); see(account, last = true).performClick() }
 
-    @Test fun `each account is as it was left`() {
+    @Test fun `an account comes back with its list, and what was written is kept`() {
         val all = open("c:dev.acme", "c:dev")
         see("Acme")
         see("Pebble").performClick()
@@ -35,13 +35,14 @@ class SwitchingTest : RealApp() {
         see("Scout")
         picture("2-own")
         to("Acme")
-        see("Half a thought"); rest(300)
+        see("Ana Ruiz"); rest(300)
         picture("3-back")
+        // No chat is open: coming back reads nothing.
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         val key = all.now.value.drafts.draftKeys().single()
         assertEquals("Half a thought", all.now.value.drafts.draft(key)?.text)
         assertNull(all.of("c:dev")!!.drafts.draft(key)?.text)
-        compose.runOnUiThread { window.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
-        see("Ana Ruiz"); rest()
+        see("Pebble").performClick(); see("Half a thought")
     }
 
     @Test fun `news of the other account is heard, and it signs out alone`() {

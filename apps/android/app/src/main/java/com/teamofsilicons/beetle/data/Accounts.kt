@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
@@ -182,6 +184,8 @@ class Accounts(private val app: Application, val sessions: Sessions) {
     private fun slotOf(s: SignIn) = MessageDigest.getInstance("SHA-256").digest("${s.base}|${s.accountId}".toByteArray()).take(5).joinToString("") { "%02x".format(it) }
 
     private fun follow(seat: Seat) {
+        // Said once: with the step on screen nothing else asks.
+        seat.scope.launch { seat.api.stops.collect { if (seat.repo.me.value?.trust?.must != true) seat.repo.readMe() } }
         seat.scope.launch { seat.api.shut.collect { shut(seat, it) } }
         seat.scope.launch {
             seat.api.signedOut.collect { over ->
@@ -331,6 +335,31 @@ class Accounts(private val app: Application, val sessions: Sessions) {
                 }
             } while (again)
         }.also { reading = it }
+    }
+
+    /**
+     * Whose [id] is, for something that came from Beetle. Somebody this phone doesn't know by it can have another id since, or
+     * have signed in a moment ago: Beetle is asked first, and what came waits for the answer. Null: really nobody here.
+     */
+    suspend fun whose(id: String?): Seat? {
+        of(id)?.let { return it }
+        if (id.isNullOrBlank()) return null
+        val asked = strangers[id]
+        return if (asked != null && System.nanoTime() - asked < 60_000_000_000) null else ask(id)
+    }
+
+    /** Who was asked for and isn't here, and when: what still comes for them asks Beetle once a minute at most. */
+    private val strangers = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private suspend fun ask(id: String): Seat? {
+        withTimeoutOrNull(6_000) {
+            repeat(3) { n ->
+                if (n > 0) delay(400L * n)
+                read().join()
+                if (of(id) != null) return@withTimeoutOrNull
+            }
+        }
+        return of(id).also { if (it == null) strangers[id] = System.nanoTime() else strangers.remove(id) }
     }
 
     private fun DeviceAccount.says(me: Me?): Boolean = me == null || ((me.org?.role ?: role) != role || (me.org != null && space.name.isNotBlank() && me.org.name != space.name))

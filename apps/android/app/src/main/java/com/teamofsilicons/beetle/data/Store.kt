@@ -210,6 +210,11 @@ class Prefs(context: Context, slot: String = "") : Agreements {
         get() = p.getBoolean("notify_asked", false)
         set(v) = p.edit { putBoolean("notify_asked", v) }
 
+    /** Beetle's own word about the birth date step, for this phone and every account on it. */
+    var ageKept: String?
+        get() = p.getString("age_kept", null)
+        set(v) = p.edit { putString("age_kept", v) }
+
     /** The build of Beetle whose banner was put away. */
     var updateAway: Long
         get() = p.getLong("update_away", 0)

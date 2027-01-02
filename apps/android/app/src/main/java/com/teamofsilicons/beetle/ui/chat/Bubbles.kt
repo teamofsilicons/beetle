@@ -222,7 +222,10 @@ private fun MessageBody(
     val held = { where()?.let { onLong(e, it) } ?: Unit }
     Column(modifier, horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         if (group && !mine && first) {
-            Text(sender?.label ?: "Someone", style = Type.tiny.copy(fontSize = 12.sp), modifier = Modifier.padding(start = if (showAvatar) 46.dp else 12.dp, bottom = 2.dp))
+            Row(Modifier.padding(start = if (showAvatar) 46.dp else 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(sender?.label ?: "Someone", style = Type.tiny.copy(fontSize = 12.sp), modifier = Modifier.weight(1f, fill = false))
+                if (com.teamofsilicons.beetle.trust.aiOf(sender)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 5.dp))
+            }
         }
         Row(verticalAlignment = Alignment.Bottom) {
             if (showAvatar) {
@@ -370,8 +373,8 @@ fun PendingRow(o: Outgoing, names: (String) -> Who?, onRetry: () -> Unit, onDisc
         if (o.failed) {
             Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 PhIcon(Ph.WarningCircle, size = 12.dp, tint = Ui.danger)
-                Text(" Not delivered", style = Type.tiny.copy(color = Ui.danger))
-                Text("  ·  Retry", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)), modifier = Modifier.clickable(onClickLabel = "Send it again", onClick = onRetry))
+                Text(" Not sent yet", style = Type.tiny.copy(color = Ui.danger))
+                Text("  ·  Try again", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)), modifier = Modifier.clickable(onClickLabel = "Send it again", onClick = onRetry))
                 Text("  ·  Delete", style = Type.tiny.copy(color = Ui.textMuted), modifier = Modifier.clickable(onClick = onDiscard))
             }
         } else if (o.waiting) {
@@ -393,7 +396,7 @@ private fun TroubleLine(c: Change, modifier: Modifier, onRetry: () -> Unit, onUn
         Row(verticalAlignment = Alignment.CenterVertically) {
             PhIcon(Ph.WarningCircle, size = 12.dp, tint = Ui.danger)
             Text(" " + Pending.words(c), style = Type.tiny.copy(color = Ui.danger))
-            Text("  ·  Retry", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)), modifier = Modifier.clickable(onClickLabel = "Try again", onClick = onRetry).padding(vertical = 4.dp))
+            Text("  ·  Try again", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)), modifier = Modifier.clickable(onClickLabel = "Try again", onClick = onRetry).padding(vertical = 4.dp))
             Text("  ·  " + if (c.kind == Change.EDIT) "Undo" else "Dismiss", style = Type.tiny.copy(color = Ui.textMuted), modifier = Modifier.clickable(onClick = onUndo).padding(vertical = 4.dp))
         }
         c.error?.let { Text(it, style = Type.tiny, maxLines = 3, overflow = TextOverflow.Ellipsis) }
@@ -405,8 +408,8 @@ private fun TroubleLine(c: Change, modifier: Modifier, onRetry: () -> Unit, onUn
  * is unanswered: said where it would be working, quietly, with at most one small way out ([onFix]: the Home).
  */
 @Composable
-fun StuckRow(b: com.teamofsilicons.beetle.data.Blocked, onFix: () -> Unit) {
-    val words = Stuck.words(b)
+fun StuckRow(b: com.teamofsilicons.beetle.data.Blocked, name: String, onFix: () -> Unit) {
+    val words = Stuck.words(b, name)
     val go = Stuck.button(b)
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp, start = 6.dp, end = 6.dp).semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },

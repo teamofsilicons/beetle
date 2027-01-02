@@ -43,11 +43,14 @@ import org.robolectric.Shadows.shadowOf
  */
 abstract class RealApp {
     @get:Rule val compose = createEmptyComposeRule()
-    private val at: String? = System.getenv("BEETLE_STAND_IN")
+    @get:Rule val test = org.junit.rules.TestName()
+    protected open val at: String? = System.getenv("BEETLE_STAND_IN")
     private val http = OkHttpClient()
     protected lateinit var window: ActivityScenario<MainActivity>
 
     @Before fun there() = assumeTrue("no stand-in", at != null)
+    /** The next test has the screen to itself, and nothing of this one goes on. */
+    @org.junit.After fun shut() { if (::window.isInitialized) window.close(); runCatching { Beetle.accounts.all.value.forEach { it.scope.coroutineContext[kotlinx.coroutines.Job]?.cancel() } } }
 
     protected fun ask(method: String, path: String, body: String? = null, sid: String? = null): JsonObject {
         val r = Request.Builder().url(at + path).method(method, body?.toRequestBody("application/json".toMediaType()))
@@ -116,13 +119,14 @@ abstract class RealApp {
 
     /** Waits until [what] is on screen, and gives it. */
     protected fun see(what: SemanticsMatcher, secs: Long = 15, last: Boolean = false): SemanticsNodeInteraction {
-        try { compose.waitUntil(secs * 1000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } } catch (e: Throwable) { picture("missing"); throw AssertionError("never came: ${what.description}", e) }
+        try { compose.waitUntil(secs * 1000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } } catch (e: Throwable) { picture("missing-${test.methodName.take(40).replace(Regex("[^A-Za-z]+"), "-")}"); throw AssertionError("never came: ${what.description}", e) }
         return compose.onAllNodes(what).let { if (last) it.onLast() else it.onFirst() }
     }
     protected fun see(words: String, last: Boolean = false) = see(hasText(words, substring = true).or(hasContentDescription(words, substring = true)), last = last)
     protected fun gone(words: String) = until { compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isEmpty() }
     /** Waits for [so], with everything that came meanwhile done. */
-    protected fun until(secs: Long = 15, so: () -> Boolean) = compose.waitUntil(secs * 1000) { compose.waitForIdle(); so() }
+    protected fun until(secs: Long = 15, so: () -> Boolean) =
+        try { compose.waitUntil(secs * 1000) { compose.waitForIdle(); so() } } catch (e: Throwable) { picture("missing-${test.methodName.take(40).replace(Regex("[^A-Za-z]+"), "-")}"); throw e }
     /** Lets pictures come and moving things stand. */
     protected fun rest(ms: Long = 900) { val until = System.currentTimeMillis() + ms; until(ms / 1000 + 5) { System.currentTimeMillis() > until }; compose.waitForIdle() }
 

@@ -167,7 +167,7 @@ class Here(private val app: Application, private val scope: CoroutineScope) {
     private suspend fun post(s: Said): Boolean {
         val t = tab ?: return true
         return try {
-            Beetle.accounts.now.value.api.post("/api/feed/$t/here", json("here" to s.here, "idle" to s.idle, "speaks" to s.speaks, "front" to s.front, "items" to true))
+            Beetle.accounts.now.value.api.post("/api/feed/$t/here", json("here" to s.here, "idle" to s.idle, "speaks" to s.speaks, "front" to s.front, "items" to true, "notices" to if (Notifier.allowed(app)) "on" else "off"))
             true
         } catch (e: CancellationException) {
             throw e

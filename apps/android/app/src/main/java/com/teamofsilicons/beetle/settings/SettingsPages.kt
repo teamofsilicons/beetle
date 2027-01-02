@@ -102,7 +102,7 @@ internal fun SectionBody(part: SettingsPart, nav: Nav) {
         SettingsPart.OrgProfile -> ProfilePart()
         SettingsPart.OrgMembers -> MembersPart(nav)
         SettingsPart.OrgTeams -> TeamsPart(nav)
-        SettingsPart.OrgInvites -> InvitesPart()
+        SettingsPart.OrgInvites -> InvitesPart(nav)
         SettingsPart.OrgSilicons -> OrgSiliconsPart(nav)
         SettingsPart.OrgHome -> OrgRightsPart(nav)
         SettingsPart.OrgGuests -> GuestsPart()
@@ -110,7 +110,10 @@ internal fun SectionBody(part: SettingsPart, nav: Nav) {
         SettingsPart.OrgSecurity -> SecurityPart(nav)
         SettingsPart.OrgOwners -> OwnersPart(nav)
         SettingsPart.OrgLeave -> LeavePart(nav)
-        SettingsPart.Privacy -> SeenOfMe()
+        SettingsPart.Privacy -> { val me by Beetle.repo.me.collectAsState(); com.teamofsilicons.beetle.count.CountRows(); if (me?.org != null) SeenOfMe() }
+        SettingsPart.Data -> com.teamofsilicons.beetle.trust.DataRows()
+        SettingsPart.Blocked -> com.teamofsilicons.beetle.trust.BlockedPart()
+        SettingsPart.Rules -> com.teamofsilicons.beetle.trust.RulesPart()
         else -> HelpPart()
     }
 }
@@ -156,7 +159,7 @@ private fun NotificationsPart() {
 
     SectionLabel("Messages and calls")
     Card {
-        ListRow("Notifications", detail = if (on) "On for messages and calls" else "Off", icon = Ph.Bell, divider = on, trailing = {
+        ListRow("Notifications", detail = "So you don’t miss a message or a call while you’re elsewhere", icon = Ph.Bell, divider = on, trailing = {
             Switched("Notifications", on) { want ->
                 // The first time Android asks; after that the answer is changed in its own settings.
                 if (want && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !Beetle.prefs.notifyAsked) ask.launch(Manifest.permission.POST_NOTIFICATIONS)

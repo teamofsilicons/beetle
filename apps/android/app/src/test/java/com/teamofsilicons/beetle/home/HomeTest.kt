@@ -44,8 +44,8 @@ class HomeTest {
     @Test fun theFootSaysWhatMattersMost() {
         assertNull(HomeWords.short(null))
         assertEquals("Connect an AI account", HomeWords.short(home()))
-        assertEquals("An account is signed out", HomeWords.short(home(account("Work", false), account("Mine"))))
-        assertEquals("2 accounts are signed out", HomeWords.short(home(account("Work", false), account("Mine", false))))
+        assertEquals("Sign in to your AI account", HomeWords.short(home(account("Work", false), account("Mine"))))
+        assertEquals("Sign in to 2 AI accounts", HomeWords.short(home(account("Work", false), account("Mine", false))))
         assertEquals("Mine: 10% left", HomeWords.short(home(account("Mine", true, meter("Weekly", 0.9)), account("Work", true, meter("Weekly", 0.1)))))
         assertEquals("70% left", HomeWords.short(home(account("Mine", true, meter("Weekly", 0.3)))))
         assertEquals("2 accounts, all fine", HomeWords.short(home(account("Mine"), account("Work", true, meter("Weekly", 0.1)))))
@@ -53,9 +53,9 @@ class HomeTest {
 
     @Test fun removingTheLastAccountSaysWhatItMeans() {
         val h = home(account("Mine"), account("Work", false))
-        assertTrue("only account" in HomeWords.removing(h.accounts[0], h, true))
-        assertFalse("only account" in HomeWords.removing(h.accounts[0], h, false))
-        assertFalse("only account" in HomeWords.removing(h.accounts[1], h, true))
+        assertTrue("the only one" in HomeWords.removing(h.accounts[0], h, true))
+        assertFalse("the only one" in HomeWords.removing(h.accounts[0], h, false))
+        assertFalse("the only one" in HomeWords.removing(h.accounts[1], h, true))
     }
 
     @Test fun theHomeSaysWhatIsWrongWithIt() {
@@ -164,7 +164,7 @@ class HomeTest {
         assertEquals("That code was used.", HomeWords.why("That code was used.", "failed", "Claude"))
         assertTrue("ran out" in HomeWords.why(null, "expired", "Claude"))
         assertTrue("Claude turned it down" in HomeWords.why("", "access_denied", "Claude"))
-        assertEquals("That sign-in didn’t go through.", HomeWords.why(null, "odd", "Claude"))
+        assertEquals("That sign-in didn’t go through. Nothing was changed.", HomeWords.why(null, "odd", "Claude"))
     }
 
     // ---------- which model does what ----------

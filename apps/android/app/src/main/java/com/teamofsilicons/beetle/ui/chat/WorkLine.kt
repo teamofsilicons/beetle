@@ -73,7 +73,7 @@ private object WorkOpen {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun WorkLine(turns: List<Entry>, inside: Boolean = false) {
+fun WorkLine(turns: List<Entry>, inside: Boolean = false, again: (() -> Unit)? = null) {
     val one = turns.singleOrNull()
     val err = one?.errorText
     val opens = turns.any { it.steps.isNotEmpty() }
@@ -95,6 +95,15 @@ fun WorkLine(turns: List<Entry>, inside: Boolean = false) {
             }
             Text(err ?: WorkRuns.words(turns), style = Type.tiny.copy(fontSize = 12.sp, color = Ui.textMuted), maxLines = if (err != null) 4 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (opens) PhIcon(if (open) Ph.CaretUp else Ph.CaretDown, size = 12.dp, tint = Ui.faint, modifier = Modifier.padding(start = 4.dp))
+        }
+        if (err != null && !inside) {
+            var told by remember(one.id) { mutableStateOf(false) }
+            val detail = one.detail?.takeIf { one.cause == "start" && it.isNotBlank() }
+            Row(Modifier.padding(start = 20.dp)) {
+                if (again != null) com.teamofsilicons.beetle.ui.Button("Ask again", again, look = com.teamofsilicons.beetle.ui.Look.Ghost)
+                if (detail != null) com.teamofsilicons.beetle.ui.Button("What happened", { told = !told }, look = com.teamofsilicons.beetle.ui.Look.Ghost)
+            }
+            if (told && detail != null) androidx.compose.foundation.text.selection.SelectionContainer { Text(detail, style = Type.small, modifier = Modifier.padding(start = 26.dp, bottom = 4.dp)) }
         }
         if (open) {
             if (one != null) Steps(one, inside)

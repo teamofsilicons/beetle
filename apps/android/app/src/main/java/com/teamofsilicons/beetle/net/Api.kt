@@ -6,6 +6,7 @@ import okhttp3.Callback
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.SessionStore
@@ -80,6 +81,9 @@ private object Beside
 /** An account's organization doesn't allow an app that Beetle needs. */
 private const val SHUT = "organization_blocks_app"
 
+/** Beetle waits for a step, or the account is stopped (docs/trust.md). */
+private val STOPS = setOf("agree_first", "too_young", "account_paused", "account_closed", "account_leaving")
+
 /** Beetle answered 401. [code] is its word for why. */
 data class SignInOver(val sid: String, val code: String?)
 
@@ -94,6 +98,11 @@ class Api(private val store: SessionStore) {
     private val agent = "BeetleAndroid/${BuildConfig.VERSION_NAME} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
     private val heard get() = Line.heard
 
+    /** What Beetle gave this phone to keep about the step with the birth date (docs/trust.md): sent back as it came, whoever is signed in. */
+    var ageKept: String?
+        get() = Beetle.prefs.ageKept
+        set(v) { Beetle.prefs.ageKept = v }
+
     private val _signedOut = MutableSharedFlow<SignInOver>(extraBufferCapacity = 4)
     /** Beetle answered 401: the sign-in ended (signed out elsewhere, or by Silicon Accounts). */
     val signedOut: SharedFlow<SignInOver> = _signedOut.asSharedFlow()
@@ -101,6 +110,10 @@ class Api(private val store: SessionStore) {
     private val _shut = MutableSharedFlow<String?>(extraBufferCapacity = 4)
     /** Beetle answered that this account's organization doesn't let it in: the app that isn't allowed, where it says. */
     val shut: SharedFlow<String?> = _shut.asSharedFlow()
+
+    private val _stops = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Beetle answered that this account may not go on before a step is passed, or at all. */
+    val stops: SharedFlow<Unit> = _stops.asSharedFlow()
 
     /** Which build of Beetle answers: another one may bring a newer app too. */
     val build: StateFlow<String?> = Line.build.asStateFlow()
@@ -116,6 +129,7 @@ class Api(private val store: SessionStore) {
             val sid = store.current?.sid
             if (ours(req.url)) {
                 b.header("Beetle-Knows", KNOWS)
+                ageKept?.let { b.header("Beetle-Age", it) }
                 if (sid != null) {
                     val beside = if (req.tag(Beside::class.java) != null) store.beside else emptyList()
                     b.header("Cookie", if (beside.isEmpty()) "beetle_sid=$sid" else "beetle_sid=$sid; beetle_also=${beside.joinToString(".")}")
@@ -205,7 +219,7 @@ class Api(private val store: SessionStore) {
                 override fun onFailure(call: Call, e: IOException) {
                     if (!cont.isActive) return
                     if (unreadable) cont.resumeWithException(ApiError(400, "unreadable", "$name can’t be read any more.", "Attach it again."))
-                    else cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+                    else cont.resumeWithException(ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?"))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val got = runCatching { response.use { read(it) } }
@@ -224,7 +238,7 @@ class Api(private val store: SessionStore) {
         val target = url(path).toHttpUrlOrNull() ?: throw ApiError(400, "invalid_file", "That file can’t be downloaded.")
         val call = patient.newCall(Request.Builder().url(target).build())
         val res = try { call.execute() } catch (e: IOException) {
-            throw ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.")
+            throw ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?")
         }
         res.use { r ->
             if (!r.isSuccessful) {
@@ -273,12 +287,12 @@ class Api(private val store: SessionStore) {
         if (req.method == "GET") cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                if (cont.isActive) cont.resumeWithException(ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection."))
+                if (cont.isActive) cont.resumeWithException(ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?"))
             }
             override fun onResponse(call: Call, response: Response) {
                 val got = runCatching { response.use { read(it) } }
                     // The line dropped part of the way through the answer: that is no answer.
-                    .recoverCatching { e -> throw if (e is IOException && e !is ApiError) ApiError(0, "offline", "Can’t reach Beetle right now.", "Check your connection.") else e }
+                    .recoverCatching { e -> throw if (e is IOException && e !is ApiError) ApiError(0, "offline", "We can’t reach Beetle.", "Is your internet on?") else e }
                 if (cont.isActive) cont.resumeWith(got)
             }
         })
@@ -297,6 +311,7 @@ class Api(private val store: SessionStore) {
         val err = (json as? JsonObject)?.get("error")?.let { runCatching { it.jsonObject }.getOrNull() }
         if (res.code == 401) over(res, err?.get("code")?.jsonPrimitive?.contentOrNull)
         if (res.code == 403 && err?.get("code")?.jsonPrimitive?.contentOrNull == SHUT) _shut.tryEmit((err?.get("details") as? JsonObject)?.get("app")?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() })
+        if (res.code == 403 && err?.get("code")?.jsonPrimitive?.contentOrNull in STOPS) _stops.tryEmit(Unit)
         throw ApiError(
             res.code,
             err?.get("code")?.jsonPrimitive?.contentOrNull ?: "http_${res.code}",
@@ -325,7 +340,7 @@ class Api(private val store: SessionStore) {
                     call.execute().use { res ->
                         if (res.code == 401) { over(res, null); return@launch }
                         // (It is opened again once the organization lets Beetle in: data/Accounts.kt, opened.)
-                        if (res.code == 403 && (runCatching { read(res) }.exceptionOrNull() as? ApiError)?.code == SHUT) return@launch
+                        if (res.code == 403 && (runCatching { read(res) }.exceptionOrNull() as? ApiError)?.code.let { it == SHUT || it in STOPS }) return@launch
                         if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
                         heard.open(call)
                         attempt = 0
@@ -362,7 +377,7 @@ class Api(private val store: SessionStore) {
 
     companion object {
         /** What this app understands beyond what the first ones did (docs/organizations.md). */
-        const val KNOWS = "orgs"
+        const val KNOWS = "orgs, trust"
         private val SID = Regex("beetle_sid=([^;]+)")
         private val JSON = "application/json; charset=utf-8".toMediaType()
         val OPEN = JsonObject(mapOf("type" to kotlinx.serialization.json.JsonPrimitive("_open")))

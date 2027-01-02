@@ -56,7 +56,7 @@ fun List<RailItem>.answered(key: String): List<RailItem> = if (none { it.key == 
 fun List<RailItem>.muted(key: String, on: Boolean): List<RailItem> = if (none { it.key == key && it.muted != on }) this else map { if (it.key == key) it.copy(muted = on) else it }
 
 /** What a badge should say: everything unread, but for the muted chats (as Beetle's own total leaves them out). */
-fun List<RailItem>.unreadHeard(): Int = sumOf { if (it.muted) 0 else it.unread }
+fun List<RailItem>.unreadHeard(): Int = sumOf { if (it.muted || it.blocked) 0 else it.unread }
 
 /** Whether the open chat shows the request bar: only a chat with one person ever does. */
 fun RailItem?.asksAnswer(): Boolean = this != null && request && kind == "carbon"

@@ -373,6 +373,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             Avatar(who, size = 112.dp, group = group)
             Spacer(Modifier.height(18.dp))
             Text(title.ifBlank { who.label }, style = Type.display, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!group && com.teamofsilicons.beetle.trust.aiOf(who)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(6.dp))
             Text(words, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
             extra()
@@ -510,7 +511,10 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                     Column(
                         Modifier.weight(1f).then(acts.onPeople?.let { Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = "Who is on the call") { touched++; it() } } ?: Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
                     ) {
-                        Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (!ui.group && com.teamofsilicons.beetle.trust.aiOf(ui.who)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 6.dp), onDark = true)
+                        }
                         Text(words, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.8f)))
                     }
                     if (sends && sent == null) IconButton(Ph.PhoneTransfer, acts.onSend, tint = Color.White, size = 44.dp, label = "Send to…")

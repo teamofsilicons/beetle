@@ -82,7 +82,7 @@ enum class PermitAnswer(val id: String, val words: String, val yes: Boolean) {
     Always(ALWAYS, "Always allow", true),
     Each("each", "Ask each time", true),
     Deny(DENY, "Deny", false),
-    Once("once", "Allow", true),
+    Once("once", "Allow this one", true),
     No("no", "Don’t allow", false);
 
     companion object {
@@ -90,15 +90,19 @@ enum class PermitAnswer(val id: String, val words: String, val yes: Boolean) {
     }
 }
 
+/** What a silicon can do most harm with: asking each time stands first there. */
+private val HARD = setOf("terminal", "files", "control", "automation")
+
 /** The buttons, in their order: the first time the choice itself, later Allow or not for this one. */
 fun permitAnswers(part: String?, choice: String?): List<PermitAnswer> = when {
     choice == EACH -> listOf(PermitAnswer.Once, PermitAnswer.No, PermitAnswer.Always)
     part == "notify" -> listOf(PermitAnswer.Always, PermitAnswer.Deny)
+    part in HARD -> listOf(PermitAnswer.Each, PermitAnswer.Always, PermitAnswer.Deny)
     else -> listOf(PermitAnswer.Always, PermitAnswer.Each, PermitAnswer.Deny)
 }
 
 /** The same buttons for a silicon that asks to use parts ([caps]) before it does anything. */
-fun requestAnswers(caps: List<String>): List<PermitAnswer> = permitAnswers(caps.singleOrNull(), null)
+fun requestAnswers(caps: List<String>): List<PermitAnswer> = permitAnswers(caps.firstOrNull { it in HARD } ?: caps.singleOrNull(), null)
 
 /** What shows once a change of who may use what didn't get there: all of that as Beetle last said it ([confirmed]), the rest as it is. */
 fun undone(shown: PhoneState, confirmed: PhoneState): PhoneState =

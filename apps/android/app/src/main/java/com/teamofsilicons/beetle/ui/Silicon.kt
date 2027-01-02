@@ -227,7 +227,7 @@ fun ColumnScope.SiliconSettings(handle: String, spec: SiliconSpec, nav: Nav, too
         removing = false
         while (nav.back()) { /* to the list: the chat is gone with it */ }
         scope.launch { runCatching { Beetle.repo.loadRail() }; runCatching { Beetle.repo.loadSilicons() } }
-        Toast.makeText(context, "${spec.name} was removed.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "${spec.name} is gone.", Toast.LENGTH_SHORT).show()
     }
     issues?.let { list ->
         Sheet({ issues = null }, title = "It wasn’t restarted") {
@@ -274,17 +274,17 @@ private fun RemoveSheet(spec: SiliconSpec, onDismiss: () -> Unit, onGone: () -> 
     var busy by remember { mutableStateOf(false) }
     Sheet(onDismiss, title = "Remove ${spec.name}?") {
         Column(Modifier.padding(horizontal = 20.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("It’s stopped and taken out of your Home. Its conversations in Beetle go with it.", style = Type.body.copy(color = Ui.secondary))
+            Text(if (spec.org != null) "It stops, and its memory, its files and your chat with it go too, for everyone who uses it. Nobody can get them back." else "It stops, and its memory, its files and your chat with it go too. You can’t get them back.", style = Type.body.copy(color = Ui.secondary))
             if (me?.host?.dev != true) Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Also delete the account ${spec.id}", style = Type.label)
-                    Text("Gone for good. Leave this off to bring it back later.", style = Type.small)
+                    Text("Give up its id, ${spec.id}, too", style = Type.label)
+                    Text("Leave this off if you may want to make a silicon with this id again. It would start with an empty memory.", style = Type.small)
                 }
                 Toggle(also, { also = it })
             }
             Text("Type ${spec.id} to confirm", style = Type.small)
             TextBox(typed, { typed = it }, spec.id, mono = true)
-            Button("Remove", {
+            Button("Remove ${spec.name}", {
                 busy = true
                 scope.launch {
                     try {
@@ -294,6 +294,7 @@ private fun RemoveSheet(spec: SiliconSpec, onDismiss: () -> Unit, onGone: () -> 
                     busy = false
                 }
             }, Modifier.fillMaxWidth(), look = Look.Danger, enabled = typed.trim() == spec.id, busy = busy)
+            Button("Keep it", onDismiss, Modifier.fillMaxWidth(), look = Look.Ghost, enabled = !busy)
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -674,6 +675,23 @@ private fun rowsOf(lines: List<LogLine>): List<LogRow> {
  */
 @Composable
 fun LogsScreen(handle: String, nav: Nav) {
+    // In an organization others write to it too, and every opening is noted there: that is said before its log opens.
+    val org = Beetle.repo.me.collectAsState().value?.org
+    var open by androidx.compose.runtime.saveable.rememberSaveable(handle) { mutableStateOf(org == null) }
+    if (open) { LogLines(handle, nav); return }
+    val name = Beetle.repo.item("s:$handle")?.title?.ifBlank { null } ?: handle
+    Column(Modifier.fillMaxSize().background(Ui.canvas)) {
+        TopBar("Logs", onBack = { nav.back() })
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("What people wrote to $name can be in here. That you opened it is noted in ${org?.title ?: "the organization"}’s activity.", style = Type.body)
+            Button("Go back", { nav.back() }, Modifier.fillMaxWidth(), look = Look.Secondary)
+            Button("Open the log", { open = true }, Modifier.fillMaxWidth(), look = Look.Secondary)
+        }
+    }
+}
+
+@Composable
+private fun LogLines(handle: String, nav: Nav) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val base = "${path(handle)}/logs"

@@ -202,6 +202,8 @@ fun InfoScreen(key: String, nav: Nav) {
             } else Avatar(who, size = 88.dp)
             Spacer(Modifier.height(12.dp))
             Text(who.label, style = Type.heading, textAlign = TextAlign.Center)
+            val ai = silicon && com.teamofsilicons.beetle.trust.aiOf(who)
+            if (ai) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(vertical = 4.dp))
             Text(who.id, style = Type.small)
             // Whose it is, where it isn't a person's.
             spec?.org?.let { o -> Text(listOfNotNull("Belongs to ${o.title}", spec?.maker?.name?.takeIf { it.isNotBlank() }?.let { "made by $it" }).joinToString(", "), style = Type.small, textAlign = TextAlign.Center) }
@@ -246,6 +248,7 @@ fun InfoScreen(key: String, nav: Nav) {
             }
             // Everything else its custodian can see and change (ui/Silicon.kt).
             spec?.takeIf { silicon && owner && it.role == "custodian" && handle != null }?.let { s -> SiliconSettings(handle!!, s, nav) { next -> spec = next; keepSilicon(next) } }
+            if (!silicon || ai) com.teamofsilicons.beetle.trust.SayRows(who)
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -274,6 +277,6 @@ fun InfoScreen(key: String, nav: Nav) {
             face("Its pixel face is back.") { Beetle.api.delete("/api/silicons/${Api.enc(handle!!)}/photo").decode<SiliconSpec>() }
         }
     }
-    if (share && handle != null) ShareSheet(handle, who.label) { share = false }
+    if (share && handle != null) { val ours = spec?.takeIf { it.org != null }; if (ours != null) com.teamofsilicons.beetle.org.LetInSheet(ours, nav) { share = false } else ShareSheet(handle, who.label) { share = false } }
     if (access && handle != null) SiliconAccessSheet(handle, LocalPhoneSetup.current) { access = false }
 }

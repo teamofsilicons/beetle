@@ -35,6 +35,9 @@ enum class SettingsPart(val id: String, val label: String, val icon: String) {
     Account("account", "Account", Ph.UserCircle),
     Devices("devices", "Devices", Ph.Devices),
     Privacy("privacy", "Privacy", Ph.LockSimple),
+    Data("data", "Your data", Ph.Folder),
+    Blocked("blocked", "Blocked", Ph.Prohibit),
+    Rules("rules", "Rules and reports", Ph.Flag),
     Updates("updates", "Updates and apps", Ph.DownloadSimple),
     Help("help", "Help", Ph.Question);
 
@@ -48,14 +51,14 @@ enum class SettingsPart(val id: String, val label: String, val icon: String) {
             "Organization" to listOf(Org, OrgProfile, OrgMembers, OrgTeams, OrgInvites, OrgSilicons, OrgHome, OrgGuests, OrgActivity, OrgSecurity, OrgOwners, OrgLeave),
             "Silicons" to listOf(Home, Silicons, Widgets),
             "This phone" to listOf(Computer),
-            "Account" to listOf(Account, Devices, Privacy, Updates, Help),
+            "Account" to listOf(Account, Devices, Privacy, Data, Blocked, Rules, Updates, Help),
         )
 
         /** Those of them [me] has. [offered]: somebody offers them ownership of the organization. */
         fun groups(me: Me?, offered: Boolean = false): List<Pair<String?, List<SettingsPart>>> {
             val org = me?.org
             fun has(p: SettingsPart): Boolean = when (p) {
-                Org, OrgProfile, OrgMembers, OrgTeams, OrgSilicons, OrgLeave, Privacy -> org != null
+                Org, OrgProfile, OrgMembers, OrgTeams, OrgSilicons, OrgLeave -> org != null
                 OrgInvites -> org != null && me.can.invite
                 OrgHome, OrgGuests -> org != null && me.can.settings
                 OrgActivity -> org != null && (me.can.activity == "all" || me.can.activity == "teams")
@@ -127,6 +130,12 @@ object SettingsSearch {
         add(SettingsFind("Sign out", SettingsPart.Account, "log out leave"))
         add(SettingsFind("Your devices", SettingsPart.Devices, "phone computer mac pc tablet"))
         add(SettingsFind("What silicons do on your computers", SettingsPart.Devices, "terminal command running stop allow history log"))
+        add(SettingsFind("How Beetle is used", SettingsPart.Privacy, "privacy counting analytics count statistics switch off"))
+        add(SettingsFind("Get a copy of your data", SettingsPart.Data, "download export everything gdpr"))
+        add(SettingsFind("Delete my account", SettingsPart.Data, "close remove leave erase"))
+        add(SettingsFind("Blocked", SettingsPart.Blocked, "unblock people silicons block list"))
+        add(SettingsFind("What you reported", SettingsPart.Rules, "report abuse spam scam decision object appeal"))
+        add(SettingsFind("Terms, rules and privacy", SettingsPart.Rules, "legal policy conditions contact"))
         add(SettingsFind("Version", SettingsPart.Updates, "update new about build"))
         add(SettingsFind("Beetle for other devices", SettingsPart.Updates, "download mac windows android iphone ipad app get"))
         add(SettingsFind("Everything Beetle can do", SettingsPart.Help, "features how to guide new"))

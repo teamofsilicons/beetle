@@ -1,6 +1,9 @@
 package com.teamofsilicons.beetle.ui
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.teamofsilicons.beetle.settings.SettingsPart
 
 /** Where the carbon is in the app. */
@@ -37,6 +40,8 @@ sealed interface Screen {
     data class Logs(val handle: String) : Screen
     /** In an organization: who can use a silicon; somebody in it; one of its teams; when somebody was here and how much. */
     data class WhoUses(val handle: String) : Screen
+    /** Letting guests in to one of its silicons. */
+    data class LetIn(val handle: String) : Screen
     data class OrgMember(val uuid: String) : Screen
     data class OrgTeam(val id: String) : Screen
     data class OrgSeen(val uuid: String) : Screen
@@ -53,6 +58,8 @@ sealed interface Screen {
     /** An organization asked them in; a link to one was opened. */
     data class Invited(val id: String) : Screen, Begins
     data class JoinOrg(val token: String) : Screen, Begins
+    /** The same to one silicon. */
+    data class GuestIn(val token: String) : Screen, Begins
 }
 
 /** A page that is over once an account was signed in from it. */
@@ -71,6 +78,7 @@ class Nav(start: Screen = Screen.Chats) {
 
     fun go(s: Screen) {
         if (stack.last() == s) return
+        closed = null
         // Opening a chat that is already open somewhere below goes back to it.
         val at = stack.indexOf(s)
         if (at >= 0) { while (stack.size > at + 1) pop(); return }
@@ -79,6 +87,7 @@ class Nav(start: Screen = Screen.Chats) {
 
     /** Opens a chat on top of the list, whatever was open. */
     fun openChat(key: String) {
+        closed = null
         while (stack.size > 1) pop()
         stack.add(Screen.Chat(key))
     }

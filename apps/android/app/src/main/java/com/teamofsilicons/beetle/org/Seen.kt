@@ -191,8 +191,14 @@ private fun LogPart(read: Read<OrgLog>, query: String) {
         Spacer(Modifier.height(8.dp))
     }
     if (before != null) Act("Show more", Modifier.padding(top = 10.dp)) {
-        val got = Beetle.api.get("${read.path}&before=${Api.enc(before)}", OrgLog.serializer())
-        older = OrgLog(older?.items.orEmpty() + got.items, got.before)
+        // A page can be empty while there is more: it goes on until something came, or the log is over.
+        var from: String? = before
+        for (n in 1..8) {
+            val got = Beetle.api.get("${read.path}&before=${Api.enc(from ?: break)}", OrgLog.serializer())
+            older = OrgLog(older?.items.orEmpty() + got.items, got.before)
+            if (got.items.isNotEmpty()) break
+            from = got.before
+        }
     }
 }
 

@@ -119,7 +119,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         if (before == null) return
         for (item in rail.items) {
             val last = item.last ?: continue
-            if (item.unread <= (before[item.key] ?: 0) || last.mine || item.muted || Beetle.seat.loudness.muted) continue
+            if (item.unread <= (before[item.key] ?: 0) || last.mine || item.muted || item.blocked || Beetle.seat.loudness.muted) continue
             Beetle.notifier.message(item.key, item.title, item.isGroup, item.who, item.senderOf(last.from, rail.items), Arrivals.plain(last.text, Arrivals.withMe(rail.items)), When.parse(last.at ?: item.at)?.toEpochMilli() ?: System.currentTimeMillis(), Arrivals.hushed())
         }
     }

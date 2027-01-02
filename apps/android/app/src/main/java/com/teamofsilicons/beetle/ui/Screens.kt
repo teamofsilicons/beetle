@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -416,7 +417,13 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
             }
         }
         // What is left of their AI accounts; not over the keyboard. A guest has no Home here.
+        // One small card at a time, part of the page, and only while nothing else is being done here.
+        if (!searching && !reordering && rail.loaded) Column(if (foot) Modifier else Modifier.navigationBarsPadding()) {
+            val card = com.teamofsilicons.beetle.trust.Trust.now.now?.let { it.coming != null || it.remind != null } == true
+            if (card) com.teamofsilicons.beetle.trust.TrustCard() else com.teamofsilicons.beetle.count.CountCard(seen = nav.top == Screen.Chats || beside)
+        }
         if (foot) UsageFoot(home) { Feel.tap(); nav.settings(SettingsPart.Home) }
+    }
     }
     AccountSheets(sheets)
     if (requests) Sheet({ requests = false }, title = "Requests", own = true) {
@@ -431,8 +438,8 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     }
     if (creating) Sheet({ creating = false }) {
         if (rail.dm) {
-            SheetItem(Ph.ChatCircle, "New chat") { creating = false; nav.go(Screen.NewChat) }
-            SheetItem(Ph.UsersThree, "New group") { creating = false; nav.go(Screen.NewGroup) }
+            SheetItem(Ph.ChatCircle, "New chat") { creating = false; com.teamofsilicons.beetle.count.Count.control("list.new_chat"); nav.go(Screen.NewChat) }
+            SheetItem(Ph.UsersThree, "New group") { creating = false; com.teamofsilicons.beetle.count.Count.control("list.new_group"); nav.go(Screen.NewGroup) }
         }
         if (me?.makes == true || me?.asks == true) SheetItem(Ph.Sparkle, if (me?.makes == true) "New silicon" else "Ask for a silicon") {
             creating = false
@@ -520,7 +527,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
             if (item.isSilicon) StateDot(item, Modifier.align(Alignment.BottomEnd))
         }
         Spacer(Modifier.width(12.dp))
-        val loud = item.unread > 0 && !item.muted
+        val loud = item.unread > 0 && !item.muted && !item.blocked
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -535,6 +542,7 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
             }
             val last = item.last
             val words = when {
+                item.blocked -> "Blocked"
                 draft != null -> draft
                 item.unfinished -> "Not deployed yet"
                 last == null -> if (item.isSilicon) (item.id ?: "") else ""
@@ -554,7 +562,8 @@ fun ChatRow(item: RailItem, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
                         if (draft == null && last?.call != null) PhIcon(Ph.PhoneX, size = 14.dp, tint = Ui.coral.ink, modifier = Modifier.padding(top = 2.dp, end = 5.dp))
                         Text(preview, style = Type.small.copy(color = if (loud) Ui.ink else Ui.textMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (item.unread > 0) UnreadCount(item.unread, item.muted)
+                    if (item.blocked) Unit
+                    else if (item.unread > 0) UnreadCount(item.unread, item.muted)
                     else if (item.asksAnswer()) Text("New", style = Type.tiny.copy(color = Ui.accent, fontWeight = FontWeight(600)))
                 }
             }
@@ -620,7 +629,7 @@ private fun InvitationRow(inv: Invitation) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val name = sender.name.ifBlank { inv.title.ifBlank { sender.id } }
-                    Text(name, style = Type.label)
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(name, style = Type.label, modifier = Modifier.weight(1f, fill = false)); if (com.teamofsilicons.beetle.trust.aiOf(sender)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 6.dp)) }
                     if (sender.id.isNotBlank() && sender.id != name) Text(sender.id, style = Type.small)
                 }
             }

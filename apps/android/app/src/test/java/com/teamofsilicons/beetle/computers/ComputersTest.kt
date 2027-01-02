@@ -93,7 +93,7 @@ class ComputersTest {
         assertTrue(mayAnswer(run, state.devices))
         assertFalse(mayAnswer(run, listOf(mac.copy(phoneAsks = false))))
         assertFalse(mayAnswer(run, emptyList()))
-        assertEquals("ended", "You said no", ended(run.copy(state = "refused", endedBy = "carbon", needs = null)))
+        assertEquals("ended", "You didn’t allow it", ended(run.copy(state = "refused", endedBy = "carbon", needs = null)))
     }
 
     @Test fun `a terminal in a few words`() {
@@ -106,7 +106,7 @@ class ComputersTest {
 
     @Test fun `history has one line for each thing, as it stands now`() {
         val log = listOf(Did(id = "a", what = "stopped", by = "carbon", kind = "run", target = "d_mac"), Did(id = "b", what = "refused", kind = "run", target = "d_pc"), Did(id = "a", what = "asked", kind = "run", target = "d_mac"))
-        assertEquals(listOf("ran this, which you stopped", "wanted to run this. You said no"), eachOnce(log).map(::didWhat))
+        assertEquals(listOf("ran this, which you stopped", "asked to run this. You didn’t allow it"), eachOnce(log).map(::didWhat))
         assertEquals(1, eachOnce(log, "d_mac").size)
     }
 

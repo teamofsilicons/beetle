@@ -1,5 +1,6 @@
 package com.teamofsilicons.beetle.ui.chat
 
+import com.teamofsilicons.beetle.data.Who
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
@@ -166,9 +167,15 @@ private fun Lit(on: Boolean, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().background(back, Shapes.container)) { content() }
 }
 
+/** What the presses in a message's menu are counted as (count/Count.kt). */
+private val COUNTED = mapOf(
+    "Reply" to "message.reply", "Copy" to "message.copy", "Forward" to "message.forward", "Pin" to "message.pin", "Unpin" to "message.pin",
+    "Edit" to "message.edit", "Select" to "message.select", "Info" to "message.info", "Delete" to "message.delete",
+)
+
 /** The bar of a chat request: who began it, and the two answers (web/tab: "wrote to you on Beetle"). */
 @Composable
-private fun RequestBar(name: String, said: String, no: String, yes: String, onRemove: () -> Unit, onContinue: () -> Unit) {
+private fun RequestBar(name: String, said: String, no: String, yes: String, onRemove: () -> Unit, onContinue: () -> Unit, who: Who? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(top = 6.dp).clip(Shapes.container).background(Ui.muted).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(
             buildAnnotatedString { withStyle(SpanStyle(color = Ui.ink, fontWeight = FontWeight(600))) { append(name) }; append(" $said") },
@@ -178,6 +185,7 @@ private fun RequestBar(name: String, said: String, no: String, yes: String, onRe
             Button(no, onRemove, Modifier.weight(1f), look = Look.Secondary)
             Button(yes, onContinue, Modifier.weight(1f), look = Look.Accent)
         }
+        com.teamofsilicons.beetle.trust.SayLine(who, Modifier.padding(top = 2.dp))
     }
 }
 
@@ -368,7 +376,7 @@ fun ChatScreen(
     }
 
     val notifyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Beetle.phone.checkIn(force = true) }   // so silicons know at once
-    fun call(video: Boolean = false) = Calls.open(context, key, m.title, m.who, m.group, video)
+    fun call(video: Boolean = false) = com.teamofsilicons.beetle.count.Count.control(if (video) "chat.video" else "chat.call").let { Calls.open(context, key, m.title, m.who, m.group, video) }
     val films by Beetle.calls.video.collectAsState()
     LaunchedEffect(key) { Beetle.calls.askVideo(key) }
 
@@ -489,6 +497,10 @@ fun ChatScreen(
     val tops = own.at("header").map { a -> OwnButton(a.id, a.label, a.icon, a.color) { act(a) } } +
         own.panels.filter { it.lone }.map { p -> OwnButton(p.id, p.title, p.icon ?: "squares-four", null) { panel = p.id } }
     val besides = own.at("composer").map { a -> OwnButton(a.id, a.label, a.icon, a.color) { act(a) } }
+    // What somebody they blocked wrote in a group is folded, until it is opened.
+    var unfolded by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(m.group) { if (m.group) com.teamofsilicons.beetle.trust.Trust.now.let { if (it.blocks == null) it.readBlocks() } }
+    var reporting by remember { mutableStateOf<Entry?>(null) }
     CompositionLocalProvider(LocalOpener provides opener, LocalChatLook provides look) {
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -503,7 +515,9 @@ fun ChatScreen(
             } ?: Modifier)
             .background(look.ground ?: Ui.background).imePadding(),
     ) {
+        val ai = m.silicon && com.teamofsilicons.beetle.trust.aiOf(m.who)
         TopBar(
+            mark = if (ai) ({ com.teamofsilicons.beetle.trust.AiMark() }) else null,
             title = m.title, subtitle = subtitle.takeIf { shows("status") }, working = m.live != null || (doing != null && m.typing.isEmpty()), onBack = if (bubble) null else ({ nav.back() }),
             leading = if (shows("avatar")) ({ Avatar(m.who, size = 34.dp, group = m.group, modifier = Modifier.sharedFace(key)) }) else null,
             onTitle = { nav.go(Screen.Info(key)) },
@@ -537,6 +551,7 @@ fun ChatScreen(
                 items.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     Avatar(m.who, size = 72.dp, group = m.group)
                     Text(m.title, style = Type.heading, modifier = Modifier.padding(top = 12.dp))
+                    if (ai) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(top = 6.dp))
                     Text(if (m.silicon) "Say hello." else "No messages yet.", style = Type.small, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -545,7 +560,7 @@ fun ChatScreen(
                     when (it) {
                         is Item.Day -> DayLine(it.text)
                         is Item.Divider -> DividerLine(it.text)
-                        is Item.Msg -> Lit(it.e.id == lit) { MessageRow(
+                        is Item.Msg -> if (m.group && !it.e.mine && it.e.id !in unfolded && com.teamofsilicons.beetle.trust.Trust.now.blocked(it.e.from?.id)) com.teamofsilicons.beetle.trust.Folded(it.e.from?.label ?: "someone") { unfolded = unfolded + it.e.id } else Lit(it.e.id == lit) { MessageRow(
                             it.e, it.first, it.last, m.group, other, m::name, it.receipt,
                             onLong = { e, where -> if (held == null) { Feel.tick(context); held = Held(e.id, it.first, it.last, where) } },
                             // A picture or a video has its own viewer; any other file opens in the sheet (and is downloaded where the sheet can't take it).
@@ -558,11 +573,11 @@ fun ChatScreen(
                             onEdited = { e -> e.code?.let { code -> editsOf = "${m.base}/chat/messages/${Api.enc(code)}/edits" } },
                             trouble = m.trouble(it.e.id), onRetry = { c -> Changes.retry(c.id) }, onUndo = { c -> Changes.undo(c.id) },
                         ) }
-                        is Item.Work -> WorkLine(it.turns)
+                        is Item.Work -> WorkLine(it.turns, again = it.turns.singleOrNull()?.let(m::askedBefore)?.let { text -> { m.again(text) } })
                         is Item.Rang -> CallRow(it.call, features.joinCall, if (rings) ({ ringAgain(it.call.video && it.call.how != "going") }) else null) { focusManager.clearFocus(); past = it.call }
                         is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.sticker == null && a.kind in listOf("image", "gif", "video")) viewing = a })
                         is Item.Busy -> leaving.Row(m.live, m.who)
-                        is Item.Stuck -> StuckRow(it.b) { opener.home() }
+                        is Item.Stuck -> StuckRow(it.b, m.title) { opener.home() }
                         is Item.Typing -> TypingRow(it.names)
                     }
                 }
@@ -609,7 +624,7 @@ fun ChatScreen(
                 RequestBar(
                     m.title, "wrote to you on Beetle", "Remove from Beetle", "Continue chat",
                     onRemove = { answer { Beetle.repo.removeChat(asked.key) }; if (bubble) (context as? Activity)?.finish() else nav.back() },
-                    onContinue = { answer { Beetle.repo.continueChat(asked) } },
+                    onContinue = { answer { Beetle.repo.continueChat(asked) } }, who = m.who.takeIf { !m.group },
                 )
             }
             // Someone who is not in the contacts wrote: they can be read first, and hear nothing of it. Writing back lets them in too.
@@ -618,8 +633,10 @@ fun ChatScreen(
                     m.title, "isn’t in your contacts", "Decline", "Accept",
                     onRemove = { answerRequest(asked, false); if (bubble) (context as? Activity)?.finish() else nav.back() },
                     onContinue = { answerRequest(asked, true) },
+                    who = asked.with ?: m.who,
                 )
             }
+            if (!m.group && m.item?.blocked == true) { com.teamofsilicons.beetle.trust.BlockedBar(m.who.id, m.title); return@Column }
             aboveComposer?.invoke()
             val behind = shows("attach") || shows("emoji") || ((features.gifs || features.stickers) && shows("gif")) || besides.size > 2
             Composer(
@@ -758,11 +775,12 @@ fun ChatScreen(
                     add(MenuItem(Ph.Info, "Info", group = 1) { infoFor = e })
                     add(MenuItem(Ph.Code, "Inspect", group = 1) { inspecting = e })
                 }
+                if (Act.Report in acts) add(MenuItem(Ph.Flag, "Report", danger = true, group = 2) { reporting = e })
                 if (Act.Delete in acts) add(MenuItem(Ph.Trash, "Delete", danger = true, group = 2) { deleting = listOf(e.id) })
             }
             MessageLift(
-                h, e, senderOf(e, other, m::name), m::name, emoji = reactable(e), items = items, reduced = reduced,
-                onReact = { ask -> Feel.tick(context); m.react(e.id, ask); letGo() },
+                h, e, senderOf(e, other, m::name), m::name, emoji = reactable(e), items = items.map { i -> COUNTED[i.label]?.let { name -> i.copy(run = { com.teamofsilicons.beetle.count.Count.control(name); i.run() }) } ?: i }, reduced = reduced,
+                onReact = { ask -> Feel.tick(context); com.teamofsilicons.beetle.count.Count.control("message.react"); m.react(e.id, ask); letGo() },
                 onMore = { reactingTo = e.id; letGo() },
                 onClose = { letGo() },
             )
@@ -775,8 +793,9 @@ fun ChatScreen(
     forwarding?.let { codes ->
         ForwardSheet(m.handle, if (m.silicon) null else m.cid, codes) { sent -> forwarding = null; if (sent) sel = emptySet() }
     }
+    reporting?.let { e -> com.teamofsilicons.beetle.trust.ReportSheet(com.teamofsilicons.beetle.trust.About.message(if (m.silicon) key else m.cid ?: key, e.id)) { reporting = null } }
     deleting?.let { ids ->
-        DeleteSheet(ids.size, onYes = { deleting = null; m.remove(ids) }, onNo = { deleting = null })
+        DeleteSheet(ids.size, m.title.takeIf { m.silicon }, onYes = { deleting = null; m.remove(ids) }, onNo = { deleting = null })
     }
     infoFor?.let { e ->
         val from = if (e.role == "silicon") m.title else e.from?.label?.takeIf { it.isNotBlank() } ?: "Someone"
@@ -784,7 +803,7 @@ fun ChatScreen(
     }
     inspecting?.let { e -> InspectSheet(m.base, e) { inspecting = null } }
     viewing?.let { a -> MediaViewer(a, { opener.download(a) }) { viewing = null } }
-    if (share && m.handle != null) ShareSheet(m.handle, m.title) { share = false }
+    if (share && m.handle != null) { val ours = Beetle.repo.silicons.collectAsState().value.firstOrNull { it.handle == m.handle && it.org != null }; if (ours != null) com.teamofsilicons.beetle.org.LetInSheet(ours, nav) { share = false } else ShareSheet(m.handle, m.title) { share = false } }
     if (floatAsk) {
         val notifications = Notifier.allowed(context)
         AskSheet(

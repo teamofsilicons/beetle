@@ -310,6 +310,7 @@ class Calls(private val app: Application) {
     }
 
     fun decline(ringid: String, invitation: String? = null) {
+        com.teamofsilicons.beetle.count.Count.control("call.decline")
         val r = _ringing.value.firstOrNull { it.ringid == ringid }
         val inv = invitation ?: r?.invitation
         val s = r?.let { whose(it.account) } ?: Beetle.seat
@@ -320,6 +321,7 @@ class Calls(private val app: Application) {
 
     /** Answers a call ringing here, [video]: with their own camera on. A call on now ends, as "End and answer" does on a phone. */
     fun answer(r: Ringing, video: Boolean = false) {
+        com.teamofsilicons.beetle.count.Count.control(if (video) "call.answer_video" else "call.answer")
         val ringid = r.ringid
         val inv = r.invitation ?: _ringing.value.firstOrNull { it.ringid == ringid }?.invitation
         val s = whose(r.account)
@@ -819,7 +821,7 @@ class Calls(private val app: Application) {
     companion object {
         private val ENDED = mapOf(
             "completed" to "Call ended", "cancelled" to "Call cancelled", "declined" to "Declined", "missed" to "No answer",
-            "busy" to "Busy", "failed" to "The call failed", "server_restart" to "The call was cut off",
+            "busy" to "Busy", "failed" to "The call didn’t go through", "server_restart" to "The call was cut off on our side",
         )
 
         /** Nobody picking up a call of several ends it as its last ring did: for several people, no one picked up. */

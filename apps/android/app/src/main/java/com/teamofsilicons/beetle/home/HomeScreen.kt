@@ -249,10 +249,10 @@ fun HomeScreen(nav: Nav, first: HomeFirst? = null) {
         }
     }
     removing?.let { a ->
-        AskSheet(Ph.Trash, "Remove ${a.name}?", HomeWords.removing(a, home, own, org?.title), "Remove", onYes = {
+        AskSheet(Ph.Trash, "Remove ${a.name} from ${org?.let { "${it.title}’s" } ?: "your"} Home?", HomeWords.removing(a, home, own, org?.title), "Remove it", onYes = {
             removing = null
             change("${a.name} was removed.") { Beetle.api.delete("/api/home/accounts/${Api.enc(a.id)}"); checks.remove(a.id) }
-        }, onNo = { removing = null })
+        }, onNo = { removing = null }, no = "Keep it")
     }
 }
 

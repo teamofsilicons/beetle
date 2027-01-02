@@ -97,7 +97,7 @@ class MakingTest {
         val m = b.app { words += it }
         try { m.account("scout", form); fail("It was never reached.") } catch (e: ApiError) {
             assertTrue(Making.unfinished(e))
-            assertEquals("Can’t reach Beetle right now. Check your connection, then try again. It goes on from where it stopped.", e.saying)
+            assertEquals("We can’t reach Beetle. Is your internet on? Try again then: it goes on from where it stopped.", e.saying)
             assertTrue(b.clock < 90)
             assertEquals("", words.last())
         }

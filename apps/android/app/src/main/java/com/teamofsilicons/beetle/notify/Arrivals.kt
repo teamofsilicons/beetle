@@ -89,7 +89,7 @@ object Arrivals {
     fun read(key: String, at: Long?, entries: List<Entry>?, chats: List<RailItem>?, knew: RailItem?, others: List<RailItem>? = null): Arrival {
         val listed = chats?.firstOrNull { it.key == key }
         val item = listed ?: knew
-        if (item?.muted == true) return Arrival.Quiet
+        if (item?.muted == true || item?.blocked == true) return Arrival.Quiet
         val last = listed?.last
         val lastAt = timeOf(last?.at ?: listed?.at)
         // The list is only to be believed about this message once it has it.
@@ -211,7 +211,8 @@ object Arrivals {
 
     /** A message in an account that is not on screen, as the stream says it. Where Beetle pushes, that tells of it. */
     suspend fun beside(ev: JsonObject) {
-        if (Beetle.phone.pushes || ev.bool("seen") || ev.obj("chat")?.bool("muted") == true || Beetle.accounts.muted(Beetle.seat)) return
+        // (One that waits in Requests is told of by `invitations`.)
+        if (Beetle.phone.pushes || ev.bool("seen") || ev.bool("request") || ev.obj("chat")?.bool("muted") == true || Beetle.accounts.muted(Beetle.seat)) return
         val key = ev.str("key") ?: return
         val e = ev.obj("entry")?.let { runCatching { it.decode<Entry>() }.getOrNull() } ?: return
         if (!e.mine && e.bubbly && !e.changed) arrived(key, timeOf(e.at), hushed())

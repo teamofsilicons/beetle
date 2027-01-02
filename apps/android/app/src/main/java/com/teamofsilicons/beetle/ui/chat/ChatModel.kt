@@ -196,6 +196,9 @@ class ChatModel(val key: String) : SeatModel() {
     val who: Who get() = item?.who ?: spec?.who ?: stranger?.with ?: info?.takeIf { it.kind != "group" }?.members?.firstOrNull { !it.me } ?: Who(id = key.substringAfter(':'), name = title, pfp = info?.pfp?.takeIf { group }, kind = if (group) "group" else null)
     val guest: Boolean get() = (item?.role ?: spec?.role) == "guest"
 
+    private val pressedAt = android.os.SystemClock.elapsedRealtime()
+    private fun shown() { if (loading) com.teamofsilicons.beetle.count.Count.time("open_chat", android.os.SystemClock.elapsedRealtime() - pressedAt) }
+
     init {
         scope.launch {
             seat.store.signIn.first { it?.viewScope != owner }
@@ -207,7 +210,7 @@ class ChatModel(val key: String) : SeatModel() {
         scope.launch { DraftSync.changed.collect { if (it == key) readDraft() } }
         // The newest page as the phone kept it: the thread is there at once, and is read again behind it.
         seat.kept.read("chat:$key", History.serializer())?.let { h ->
-            if (h.entries.isNotEmpty()) { truth.addAll(h.entries); older = h.older; via = h.via; loading = false }
+            if (h.entries.isNotEmpty()) { truth.addAll(h.entries); older = h.older; via = h.via; shown(); loading = false }
         }
         runCatching { seat.kept.read("custom:$key", JsonObject.serializer())?.let(custom::show) }
         scope.launch { load() }
@@ -268,7 +271,7 @@ class ChatModel(val key: String) : SeatModel() {
         } catch (e: ApiError) {
             if (entries.isEmpty()) problem = e.saying
         } finally {
-            loading = false
+            shown(); loading = false
         }
     }
 
@@ -618,6 +621,8 @@ class ChatModel(val key: String) : SeatModel() {
             Outgoing(nonce = nonce(), text = if (i == 0) text else "", attachments = files, replyTo = if (i == 0) replyTo else null, model = if (silicon) model else null, at = Instant.now().toString())
         }
         if (!post(batch)) return
+        com.teamofsilicons.beetle.count.Count.control("composer.send")
+        com.teamofsilicons.beetle.count.Count.feature(if (groups.first().isEmpty()) "text" else if (groups.first().all { it.kind == "image" || it.kind == "video" }) "photo" else "file")
         input = TextFieldValue("")
         attachments.clear()
         pickedFrom.clear()
@@ -627,6 +632,15 @@ class ChatModel(val key: String) : SeatModel() {
         if (!silicon) typingOut(false)
 
     }
+
+    /** What was asked before the answer [e] stopped halfway, where asking once more is all there is to do: nothing was written since, and it was words alone. */
+    fun askedBefore(e: Entry): String? {
+        if (e.cause != "stopped" || !silicon || live != null || outbox.isNotEmpty()) return null
+        val at = entries.indexOfFirst { it.id == e.id }
+        if (at < 0 || entries.drop(at + 1).any { it.bubbly }) return null
+        return entries.take(at).lastOrNull { it.mine && it.bubbly }?.takeIf { it.attachments.isEmpty() && it.text.isNotBlank() }?.text
+    }
+    fun again(text: String) { post(listOf(Outgoing(nonce = nonce(), text = text, model = model, at = Instant.now().toString()))) }
 
     /** All groups must be on disk before sending the first one. */
     private fun post(batch: List<Outgoing>): Boolean {
@@ -828,10 +842,12 @@ class ChatModel(val key: String) : SeatModel() {
     // ---------- what the silicon is doing ----------
 
     fun stop() = scope.launch {
+        com.teamofsilicons.beetle.count.Count.control("composer.stop")
         try { api.post("$base/chat/stop"); live = null } catch (e: ApiError) { notice = e.saying }
     }
 
     fun fresh() = scope.launch {
+        com.teamofsilicons.beetle.count.Count.control("composer.fresh")
         try { api.post("$base/chat/fresh"); notice = "$title starts over."; load() } catch (e: ApiError) { notice = e.saying }
     }
 
@@ -1085,7 +1101,7 @@ class ChatModel(val key: String) : SeatModel() {
     }
 
     companion object {
-        private const val STORAGE = "Couldn’t save on this phone. Free up space before closing the chat."
+        private const val STORAGE = "We can’t save on this phone right now. Before you close this chat, please copy what you wrote, or make some room."
         fun nonce() = "an-" + UUID.randomUUID().toString().replace("-", "").take(20)
 
         fun kindOf(mime: String): String = Locals.kindOf(mime)

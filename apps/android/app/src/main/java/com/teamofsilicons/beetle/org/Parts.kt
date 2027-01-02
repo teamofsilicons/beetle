@@ -75,6 +75,7 @@ import com.teamofsilicons.beetle.accounts.Seat
 import com.teamofsilicons.beetle.data.Who
 import com.teamofsilicons.beetle.data.decode
 import com.teamofsilicons.beetle.net.ApiError
+import com.teamofsilicons.beetle.ui.Avatar
 import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Dots
 import com.teamofsilicons.beetle.ui.HintTone
@@ -117,7 +118,7 @@ fun BeginPage(title: String, onBack: (() -> Unit)? = null, face: Who? = null, fo
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { if (onBack != null) IconButton(Ph.CaretLeft, onBack, label = "Back") }
         Column(Modifier.weight(1f).widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(8.dp))
-            if (face != null) { OrgFace(face, size = 72.dp); Spacer(Modifier.height(18.dp)) }
+            if (face != null) { if (face.kind == "silicon") Row(verticalAlignment = Alignment.CenterVertically) { Avatar(face, size = 72.dp); if (com.teamofsilicons.beetle.trust.aiOf(face)) com.teamofsilicons.beetle.trust.AiMark(Modifier.padding(start = 12.dp)) } else OrgFace(face, size = 72.dp); Spacer(Modifier.height(18.dp)) }
             Text(title, style = Type.heading.copy(fontSize = Type.heading.fontSize * 1.1f, lineHeight = Type.heading.lineHeight * 1.1f), modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(18.dp))
             body()
