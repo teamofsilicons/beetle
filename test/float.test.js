@@ -238,7 +238,12 @@ const words = (i) => ({ id: `m${i}`, code: `a${i}b`, role: i % 2 ? 'user' : 'sil
 test('the menus, pickers, lists and notes of a chat', { skip, timeout: 120000 }, async () => {
   const CHAT = '#app';
   const chat = (fn, ...args) => win.inFrame(CHAT, fn, ...args);
-  const open = async (key) => { await win.press('Escape'); await win.press('Escape'); await chat(() => { document.activeElement?.blur(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); }); return key; };
+  const open = async (key) => {
+    // Esc for each level that is open, and no more: the next one would close the chat.
+    for (let i = 0; i < 3 && await chat(() => !!document.querySelector('.bt-menu, .bt-pop')); i++) await win.press('Escape');
+    await chat(() => { document.activeElement?.blur(); document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+    return key;
+  };
   await win.size(1100, 760);
   await win.until(() => !!document.querySelector('.bt-form, form'), { frame: CHAT });
   const tell = (event) => win.run((ev) => { for (const f of document.querySelectorAll('iframe')) f.contentWindow.postMessage({ beetle: 1, event: ev }, '*'); }, event);

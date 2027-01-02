@@ -111,6 +111,11 @@ export async function settingsPage(ctx, main, s, section = '') {
   drawBar();
 
   const head = (title) => h('div', { class: 'page-head' }, h('h1', {}, title));
+  // In an organization others write to it too, and every opening is noted there: that is said before its log opens.
+  let logOpen = false;
+  const logWord = () => h('div', { class: 'stack' }, h('p', { class: 'lead' }, `What people wrote to ${e.s.displayName} can be in here. That you opened it is noted in ${ctx.me.org?.name || 'the organization'}’s activity.`),
+    h('div', { class: 'row wrap' }, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go(`#/s/${e.s.handle}/settings`) }, 'Go back'),
+      h('button', { class: 'btn', type: 'button', onclick: () => { logOpen = true; draw(); body.querySelector('h1')?.setAttribute('tabindex', '-1'); body.querySelector('h1')?.focus(); } }, 'Open the log')));
   function draw() {
     if (current === 'general') body.replaceChildren(head('General'), general(e));
     else if (current === 'models') body.replaceChildren(head('Models'), models(e));
@@ -118,7 +123,7 @@ export async function settingsPage(ctx, main, s, section = '') {
     else if (current === 'apps') body.replaceChildren(head('Apps'), apps(e));
     else if (current === 'who') body.replaceChildren(head('Who can use it'), whoPage(e, { still: () => body.isConnected }));
     else if (current === 'info') body.replaceChildren(head('Info'), info(e));
-    else if (current === 'logs') body.replaceChildren(head('Logs'), logsPanel(e));
+    else if (current === 'logs') body.replaceChildren(head('Logs'), e.s.org && !logOpen ? logWord() : logsPanel(e));
     else body.replaceChildren(head('Share'), h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => ctx.share(e.s) }, icon('share-network'), 'Share this silicon')));
   }
   draw();
@@ -168,7 +173,7 @@ function general(e) {
   });
   // Taking a chosen photo away brings its pixel creature back. Its creature (drawn by Iris) is
   // already that, so then the button isn't offered.
-  const customize = h('button', { class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
+  const customize = h('button', { 'data-count': 'silicon.picture', class: 'btn sm ghost', type: 'button' }, icon('shuffle'), 'Customize avatar');
   customize.addEventListener('click', () => {
     let seed = newAvatarSeed();
     const face = () => avatar({ ...s, seed, pfp: null }, 'xl');
@@ -222,7 +227,7 @@ function general(e) {
   }
   redrawRun();
 
-  const remove = h('button', { class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
+  const remove = h('button', { 'data-count': 'silicon.remove', class: 'btn danger', type: 'button' }, icon('trash'), 'Remove this silicon');
   remove.addEventListener('click', () => removeBox(ctx, s));
 
   return h('div', { class: 'stack' },

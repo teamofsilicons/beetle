@@ -8,6 +8,8 @@
 import { api, h, icon, avatar, groupAvatar, menu, toast, oops, modal, confirmBox, spinner, toneOf } from './ui.js';
 import { newAvatarSeed } from './create.js';
 import { onSwitch } from './whose.js';
+import { report, reportLink } from './report.js';
+import { aiMark } from './trust-parts.js';
 import { picker, busy, isBusy, copy, face, saying } from './social.js';
 
 const enc = encodeURIComponent;
@@ -112,7 +114,7 @@ export async function groupPage(does, main, cid) {
     if (head.contains(document.activeElement) && document.activeElement.matches('.group-type')) { drawCount(); return; }   // being typed in
     const pic = groupAvatar({ id: cid, title: info.title, pfp: info.pfp }, 'group-pic');
     const may = info.may || {};
-    const change1 = may.picture ? h('button', { class: 'group-pic-btn', type: 'button', title: 'Change the picture', 'aria-label': 'Change the picture' }, pic, h('span', { class: 'group-pic-edit', 'aria-hidden': 'true' }, icon('camera', 'fill'))) : pic;
+    const change1 = may.picture ? h('button', { 'data-count': 'group.picture', class: 'group-pic-btn', type: 'button', title: 'Change the picture', 'aria-label': 'Change the picture' }, pic, h('span', { class: 'group-pic-edit', 'aria-hidden': 'true' }, icon('camera', 'fill'))) : pic;
     if (may.picture) change1.addEventListener('click', async () => { const next = await pictureDialog({ cid, url, info }); if (next) { took(next); does.changed(cid); toast(next.pfp ? 'Picture changed' : 'Picture removed', 'good'); } });
     const acts = [
       ['phone', 'Call', () => does.call({ id: cid, title: info.title, pfp: info.pfp }, false)],
@@ -191,16 +193,16 @@ export async function groupPage(does, main, cid) {
     const now = here.get(m.id);
     const pic = h('span', { class: 'group-face' }, face(m), now && !invited ? h('i', { class: 'group-dot', title: 'Here now' }) : null);
     const dots = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'More', 'aria-label': `More about ${m.name}` }, icon('dots-three'));
-    const items = invited ? [info.may?.invite || info.may?.manage ? { label: 'Withdraw invitation', icon: 'x', danger: true, run: () => take(m, dots, true) } : null] : [
+    const items = invited ? [info.may?.invite || info.may?.manage ? { label: 'Take back the invitation', icon: 'x', danger: true, run: () => take(m, dots, true) } : null] : [
       m.me ? null : { label: m.kind === 'silicon' ? 'About this silicon' : 'About this person', icon: 'user', run: () => does.who(m.id) },
       'sep',
-      info.may?.manage && !m.deleted ? (m.owner ? (owners() > 1 ? { label: 'No longer an owner', icon: 'crown-simple', run: () => owner(m, dots, false) } : null) : { label: 'Make an owner', icon: 'crown-simple', run: () => owner(m, dots, true) }) : null,
-      info.may?.manage && !m.me ? { label: 'Take out of the group', icon: 'user-minus', danger: true, run: () => take(m, dots) } : null,
+      info.may?.manage && !m.deleted ? (m.owner ? (owners() > 1 ? { count: 'group.owner', label: 'No longer an owner', icon: 'crown-simple', run: () => owner(m, dots, false) } : null) : { label: 'Make an owner', icon: 'crown-simple', run: () => owner(m, dots, true) }) : null,
+      info.may?.manage && !m.me ? { count: 'group.remove', label: 'Take out of the group', icon: 'user-minus', danger: true, run: () => take(m, dots) } : null,
     ];
     const any = items.some((x) => x && x !== 'sep');
     dots.addEventListener('click', () => menu(dots, items));
     return h('div', { class: 'item group-person', 'data-key': m.id, oncontextmenu: any ? (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, items); } : null }, pic,
-      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : null),
+      h('div', { class: 'grow' }, h('b', { dir: 'auto' }, m.name, m.me ? h('span', { class: 'group-you' }, ' (you)') : aiMark(m.id)),
         now?.doing ? h('p', { class: 'group-doing' }, now.doing) : invited && m.by?.name ? h('p', {}, `Invited by ${m.by.name}`) : m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
       h('div', { class: 'item-actions' }, m.owner ? h('span', { class: 'badge info' }, 'Owner') : null, invited ? h('span', { class: 'badge warn', title: 'They join when they accept.' }, 'Invited') : null, any ? dots : null));
   }
@@ -229,8 +231,8 @@ export async function groupPage(does, main, cid) {
   }
   const owner = (m, btn, yes) => change(btn, () => api(`${url}/owners/${enc(m.id)}`, { method: yes ? 'PUT' : 'DELETE', body: {} }), yes ? `${m.name} is an owner now` : `${m.name} is no longer an owner`);
   async function take(m, btn, invited = false) {
-    const sure = await confirmBox(invited ? { title: `Withdraw ${m.name}’s invitation?`, action: 'Withdraw', danger: true }
-      : { title: `Take ${m.name} out?`, text: `${m.name} won’t see this group any more. What they sent stays.`, action: 'Take out', danger: true });
+    const sure = await confirmBox(invited ? { title: `Take back ${m.name}’s invitation?`, text: `${m.name} may have seen it already, but can’t come in with it any more.`, keep: 'Keep it', action: 'Take it back', danger: true }
+      : { title: `Take ${m.name} out?`, text: `${m.name} won’t see this group any more. What ${m.name} wrote stays.`, action: `Take ${m.name} out`, danger: true });
     if (sure) await change(btn, () => api(`${url}/members/${enc(m.id)}`, { method: 'DELETE', body: {} }));
   }
   async function addPeople() {
@@ -267,7 +269,7 @@ export async function groupPage(does, main, cid) {
     if (linked.hidden) return;
     const set = (btn, work, ok) => async () => { if (btn && isBusy(btn)) return; try { link = await (btn ? busy(btn, work) : work()); if (on) drawLink(); if (ok) toast(ok, 'good'); } catch (e) { oops(e); if (on) drawLink(); } };
     if (!link.link) {
-      const make = h('button', { class: 'btn sm', type: 'button' }, 'Make a link');
+      const make = h('button', { 'data-count': 'group.link', class: 'btn sm', type: 'button' }, 'Make a link');
       make.addEventListener('click', set(make, () => api(`${url}/link`, { method: 'POST', body: {} })));
       linked.replaceChildren(label('Group link'), h('div', { class: 'list' }, row('link-simple', 'Invite with a link', { detail: 'Whoever opens it can join this group.', end: make })));
       return;
@@ -276,7 +278,7 @@ export async function groupPage(does, main, cid) {
     cp.addEventListener('click', async () => { if (await copy(link.link)) toast('Link copied', 'good'); });
     const more = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'More', 'aria-label': 'More about the link' }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
-      { label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
+      { count: 'group.link_new', label: 'Make a new link', icon: 'arrows-clockwise', run: async () => { if (await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' })) await set(null, () => api(`${url}/link`, { method: 'POST', body: { renew: true } }), 'New link made')(); } },
       { label: 'Turn off', icon: 'link-break', danger: true, run: set(null, () => api(`${url}/link`, { method: 'DELETE', body: {} }), 'The link is off') },
     ]));
     linked.replaceChildren(label('Group link'), h('div', { class: 'list' },
@@ -334,14 +336,15 @@ export async function groupPage(does, main, cid) {
       row('eye-slash', 'Hide from Beetle', { detail: 'It stays on Silicon DM, and comes back when you open it.', run: async () => {
         try { await api(`/api/rail/${enc(key)}/hidden`, { method: 'PUT', body: { hidden: true } }); does.left(cid, { hidden: true, title: info.title }); } catch (e) { oops(e); }
       } }),
+      row('flag', 'Report', { run: () => report({ type: 'group', chat: cid }) }),
       info.may?.leave ? row('sign-out', 'Leave group', { danger: true, run: leave }) : null,
       info.may?.end ? row('trash', 'Delete group', { danger: true, run: async () => {
-        if (await confirmBox({ title: `Delete ${info.title}?`, text: 'Everyone is taken out, and nobody can read it any more. This can’t be undone.', action: 'Delete', danger: true })) await change(null, () => api(url, { method: 'DELETE', body: {} }));
+        if (await confirmBox({ title: `Delete ${info.title} for everyone?`, text: 'Nobody can read it any more, you included, and it can’t be brought back.', keep: 'Keep it', action: 'Delete it', danger: true })) await change(null, () => api(url, { method: 'DELETE', body: {} }));
       } }) : null));
   }
   async function leave() {
     if (!info.may.heir) {
-      if (await confirmBox({ title: `Leave ${info.title}?`, text: 'Someone in the group can invite you back.', action: 'Leave', danger: true })) await change(null, () => api(`${url}/leave`, { method: 'POST', body: {} }));
+      if (await confirmBox({ title: `Leave ${info.title}?`, text: 'You won’t see it any more, and what you wrote stays. Somebody in the group can invite you back.', keep: 'Stay', action: 'Leave', danger: true })) await change(null, () => api(`${url}/leave`, { method: 'POST', body: {} }));
       return;
     }
     // Its only owner: somebody else owns it from then on.
@@ -349,8 +352,8 @@ export async function groupPage(does, main, cid) {
     let next = others[0]?.id;
     const list = h('div', { class: 'list group-heirs', role: 'radiogroup', 'aria-label': 'Who owns it next' }, others.map((m) => h('label', { class: 'item' }, face(m), h('span', { class: 'grow' }, h('b', {}, m.name), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
       h('input', { type: 'radio', name: 'heir', checked: m.id === next, onchange: () => { next = m.id; } }))));
-    await modal({ title: `Leave ${info.title}?`, body: h('div', { class: 'stack' }, h('p', { class: 'lead' }, 'You are its only owner. Choose who owns it next.'), list),
-      actions: [{ label: 'Cancel' }, { label: 'Leave', kind: 'danger', run: () => change(null, () => api(`${url}/leave`, { method: 'POST', body: { owner: next } })) }] });
+    await modal({ title: `Leave ${info.title}?`, body: h('div', { class: 'stack' }, h('p', { class: 'lead' }, 'You’re its only owner. Who should look after it next?'), list),
+      actions: [{ label: 'Stay' }, { label: 'Hand on and leave', kind: 'danger', run: () => change(null, () => api(`${url}/leave`, { method: 'POST', body: { owner: next } })) }] });
   }
 
   let first = true;
@@ -491,6 +494,7 @@ export async function joinPage(ctx, main, token) {
   let on = true;
   ctx.onLeave?.(() => { on = false; });
   const at = `/api/join/${enc(token)}`;
+  const link = { type: 'invite', link: `${window.location.origin}/#/join/${token}` };
   const sheet = (...kids) => { if (on) main.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'page-in narrow' }, h('div', { class: 'invite-card' }, ...kids)))); };
   const away = (words = 'Not now') => h('button', { class: 'btn lg ghost', type: 'button', onclick: () => ctx.go('#/') }, words);
   const line = (...kids) => h('div', { class: 'row', style: { justifyContent: 'center' } }, ...kids);
@@ -510,7 +514,7 @@ export async function joinPage(ctx, main, token) {
     const problem = h('div', { class: 'note bad', hidden: true });
     const pic = groupAvatar({ id: g.seed, title: g.title, pfp: g.pfp }, 'xl');
     const about = [h('h1', {}, g.title), g.count ? h('p', { class: 'muted' }, countWords(g)) : null, g.description ? h('p', { class: 'invite-about' }, g.description) : null];
-    if (!i.me) return sheet(pic, about, h('p', { class: 'invite-about' }, `${i.by.name} invited you.`), act(i.ask ? 'Sign in to ask to join' : 'Sign in to join', async () => { keepJoin(token); ctx.signIn(); }));
+    if (!i.me) return sheet(pic, about, h('p', { class: 'invite-about' }, `${i.by.name} invited you.`), act(i.ask ? 'Sign in to ask to join' : 'Sign in to join', async () => { keepJoin(token); ctx.signIn(); }), reportLink(link, { signedIn: false }));
     if (i.me.state === 'in') return sheet(pic, about, h('p', { class: 'invite-about' }, 'You are in this group.'), act('Open', async () => ctx.go(`#/c/${enc(i.chat.id)}`)));
     if (i.me.state === 'asked') return sheet(pic, about, h('p', { class: 'invite-about' }, 'You asked to join. It shows up in your chats when someone there lets you in.'), problem, line(act('Done', async () => ctx.go('#/')), h('button', { class: 'btn lg ghost', type: 'button', onclick: async () => { try { await api(at, { method: 'DELETE', body: {} }); await draw(); } catch (e) { oops(e); } } }, 'Take it back')));
     return sheet(pic, about, h('p', { class: 'invite-about' }, i.ask ? 'Someone there lets you in.' : `${i.by.name} invited you.`), problem, line(away(), act(i.ask ? 'Ask to join' : 'Join', async () => {
@@ -518,7 +522,7 @@ export async function joinPage(ctx, main, token) {
       if (!r.chat) { await draw(); return; }
       await Promise.resolve(ctx.refresh?.()).catch(() => {});
       if (on) ctx.go(`#/c/${enc(r.chat.id)}`);
-    })));
+    })), reportLink(link));
   }
   return draw();
 }

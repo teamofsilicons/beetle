@@ -35,10 +35,12 @@ struct UsageRings: View {
         ZStack {
             ForEach(Array(rings.enumerated()), id: \.offset) { i, ring in
                 let across = (rings.count == 1 || i == 1 ? 26.6 : 18.8) * unit
-                Circle().stroke(Ui.muted, lineWidth: 2.7 * unit).frame(width: across, height: across)
+                let ink = usageLevel(ring.left)?.fill ?? Ui.accent
+                // What is used up stays a light tint of the same colour, so that an empty ring is still seen as one.
+                Circle().stroke(ink.opacity(0.22), lineWidth: 2.7 * unit).frame(width: across, height: across)
                 if ring.left > 0 {
                     Circle().trim(from: 0, to: min(1, CGFloat(ring.left) / 100))
-                        .stroke(usageLevel(ring.left)?.fill ?? Ui.accent, style: StrokeStyle(lineWidth: 2.7 * unit, lineCap: .round))
+                        .stroke(ink, style: StrokeStyle(lineWidth: 2.7 * unit, lineCap: .round))
                         .rotationEffect(.degrees(-90)).frame(width: across, height: across)
                 }
             }

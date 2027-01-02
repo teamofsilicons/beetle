@@ -57,6 +57,7 @@ import * as logbook from './logbook.js';
 import * as admin from './admin.js';
 import * as hooks from './measure-hooks.js';
 import registerTrust, { start as startTrust } from './routes-trust.js';
+import { signingOut } from './trust-leave.js';
 import * as trust from './trust.js';
 import { HttpError, bad, decoded, id, notFound, readRaw, realPhoto, run } from './util.js';
 
@@ -147,8 +148,10 @@ on('GET', '/auth/app', ({ req, res, origin, query }) => {
 on('POST', '/api/auth/app/redeem', ({ body, req }) => auth.appRedeem(body, req), { open: true });
 on('POST', '/api/auth/manage/start', ({ session }) => auth.manageStart(session));
 on('POST', '/api/auth/manage/poll', ({ session, body }) => auth.managePoll(session, String(body.handle || '')));
-on('POST', '/api/auth/logout', ({ req, res, session, body, secure }) => {
-  for (const s of body.all === true ? auth.beside(req) : [session]) if (s?.sid) homeChat.closeAll(s.sid).catch(() => {});
+on('POST', '/api/auth/logout', async ({ req, res, session, body, secure }) => {
+  const ending = body.all === true ? auth.beside(req) : [session];
+  await signingOut(ending);
+  for (const s of ending) if (s?.sid) homeChat.closeAll(s.sid).catch(() => {});
   return auth.logout(req, res, { all: body.all === true, secure });
 }, { open: true, device: true });
 
@@ -1027,6 +1030,7 @@ const server = http.createServer({ requestTimeout: TRANSFER_TIMEOUT }, (req, res
   });
 });
 
+if (!config.fakeOmni) site.listsFrom(omni.latestDefaults);      // the model board on the site is omni's own
 server.listen(config.port, config.bind, () => {
   console.log(`[beetle] http://${config.bind}:${config.port}  data: ${config.dataDir}${config.dev ? '  (dev mode: no sign-in, local only)' : ''}${config.fakeOmni ? '  (stand-in models)' : ''}`);
   if (!config.interpreter) console.log('[beetle] Silicon is not installed here yet: silicon-apps install silicon --yes');

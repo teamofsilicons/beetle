@@ -4,8 +4,11 @@
 // resolves with is written above it.
 import { api, askApproval, h, icon, avatar, groupAvatar, orgAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when } from './ui.js';
 import { onSwitch } from './whose.js';
-import { contactLine, everyone, peopleChanged } from './people.js';
-import { OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
+import { aboutActs, contactLine, everyone, peopleChanged } from './people.js';
+import * as blocks from './blocks.js';
+import { reportLink } from './report.js';
+import { aiMark, isOwn } from './trust-parts.js';
+import { NOT_IN, OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
 
 const enc = encodeURIComponent;
 const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle || undefined, displayName: p.name || p.title || p.id, pfp: p.pfp, seed: p.seed }, size);
@@ -660,7 +663,7 @@ function groupBody(close) {
   const chips = h('div', { class: 'chips' });
   const hint = h('p', { class: 'field-hint', hidden: true }, 'People join when they accept.');
   const problem = h('div', { class: 'note bad', hidden: true });
-  const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'Create');
+  const go = h('button', { 'data-count': 'group.make', class: 'btn primary', type: 'button', disabled: true }, 'Create');
   // Enter with nothing typed in the people box makes the group. Who is picked sits above the box,
   // as on Messages' To line, so it stays put while the results under it change.
   const find = picker({ placeholder: 'Add people by name or id', taken: (a) => picked.some((p) => p.id === a.id), onPerson: (a) => { picked.push(a); draw(); }, onBlank: () => create() });
@@ -767,7 +770,7 @@ export function chatInfoDialog(ctx, chat) {
       const done = (value) => { if (!gone(area)) close(value); };
       function draw(info) {
         const list = h('div', { class: 'list' }, info.members.map((m) => h('div', { class: 'item' }, face(m),
-          h('div', { class: 'grow' }, h('b', {}, m.name), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
+          h('div', { class: 'grow' }, h('b', {}, m.name, aiMark(m.id)), m.name !== m.id ? h('p', { class: 'mono' }, m.id) : null),
           h('div', { class: 'item-actions' }, m.me ? h('span', { class: 'badge' }, 'You') : null))));
         const off = h('button', { class: 'btn ghost', type: 'button', title: 'It stays on Silicon DM.', 'data-key': 'off' }, 'Hide from Beetle');
         off.addEventListener('click', async () => {
@@ -792,6 +795,7 @@ export function chatInfoDialog(ctx, chat) {
           list,
           other && !other.deleted && info.members.length === 2 ? contactLine(other, { changed: () => { changed = true; ctx.refresh?.(); } }) : null,
           mute,
+          other && !other.deleted && !isOwn(other.id) && info.members.length === 2 ? aboutActs(other, () => done()) : null,
           // On a phone the buttons take two lines; Done keeps to the right edge either way.
           h('div', { class: 'row wrap' }, off,
             h('button', { class: 'btn', type: 'button', 'data-key': 'done', style: { marginLeft: 'auto' }, onclick: () => done() }, 'Done')));
@@ -849,15 +853,16 @@ export function invitationsDialog(ctx, rail) {
         const no = h('button', { class: 'btn sm ghost', type: 'button' }, 'Decline');
         const yes = h('button', { class: 'btn sm primary', type: 'button' }, inv.kind === 'request' ? 'Accept' : 'Join');
         const request = inv.kind === 'request';
+        const who = request ? inv.with : inv.by?.id ? inv.by : null;       // whom they may not want to hear from again
         const by = request ? inv.with?.id || 'Chat request' : inv.by?.name || 'Someone';
         const row = h('div', { class: request ? 'item request' : 'item' },
           inv.kind === 'group' ? groupAvatar({ id: inv.id, title: inv.title }) : face(inv.with || { id: inv.id, name: inv.title }),
-          h('div', { class: 'grow' }, h('b', { dir: 'auto' }, inv.title), h('p', {}, `${by}${inv.at ? ` · ${ago(inv.at)}` : ''}`)),
+          h('div', { class: 'grow' }, h('b', { dir: 'auto' }, inv.title, aiMark(inv.with?.id)), h('p', {}, `${by}${inv.at ? ` · ${ago(inv.at)}` : ''}`)),
           request && inv.previewSource === 'history' && h('small', {}, 'Last message', inv.previewAt ? ` · ${ago(inv.previewAt)}` : ''),
           request && (inv.preview
             ? h('div', { class: 'request-message', dir: 'auto' }, inv.preview)
             : h('small', {}, 'No message was delivered with this request.')),
-          h('div', { class: 'item-actions' }, no, yes));
+          h('div', { class: 'item-actions' }, who ? h('button', { class: 'btn sm ghost', type: 'button', onclick: async () => { if (await blocks.ask(who)) done({ changed: true }); } }, 'Block') : null, no, yes));
         no.addEventListener('click', () => answer(inv, false, no, yes, row));
         yes.addEventListener('click', () => answer(inv, true, yes, no, row));
         return row;
@@ -930,11 +935,11 @@ export function shareDialog(ctx, silicon) {
         });
       };
       // The x on a row: asks first when `text` says what happens, then shows it is working.
-      const remove = (title, text, key, path) => {
+      const remove = (title, text, key, path, words = { action: 'Remove' }) => {
         const b = h('button', { class: 'btn sm ghost icon', type: 'button', title, 'aria-label': title, 'data-key': key }, icon('x'));
         b.addEventListener('click', async () => {
           if (isBusy(b)) return;
-          if (text && !(await confirmBox({ title, text, action: 'Remove', danger: true }))) return;
+          if (text && !(await confirmBox({ title, text, ...words, danger: true }))) return;
           const had = document.activeElement === b;
           try { await busy(b, () => ask(path, { method: 'DELETE', body: {} })); } catch (e) { oops(e); return; }
           if (had && !b.isConnected && !gone(people)) people.closest('.modal')?.focus({ preventScroll: true });   // its row is gone
@@ -956,7 +961,7 @@ export function shareDialog(ctx, silicon) {
             remove(`Remove ${g.name}`, `${g.name} will no longer see ${name} in Beetle.`, `guest:${g.id}`, `${url}/guests/${enc(g.id)}`))),
           waiting.map((i) => h('div', { class: 'item' }, h('span', { class: 'avatar', 'data-tone': 'blue' }, icon('envelope-simple', 'fill')),
             h('div', { class: 'grow' }, h('b', {}, i.to), h('p', {}, `Invited ${ago(i.created_at)}`)),
-            remove(`Withdraw the invite to ${i.to}`, '', `invite:${i.id}`, `${url}/invites/${enc(i.id)}`))));
+            remove(`Take back the invitation to ${i.to}`, `${i.to} may have seen it already, but can’t come in with it any more.`, `invite:${i.id}`, `${url}/invites/${enc(i.id)}`, { keep: 'Keep it', action: 'Take it back' }))));
         if (had) people.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
       }
 
@@ -968,10 +973,10 @@ export function shareDialog(ctx, silicon) {
           copied = setTimeout(() => copyBtn.replaceChildren(icon('copy'), 'Copy'), 1600);
         } else { linkBox.focus(); toast('Select the link and copy it.'); }
       });
-      const renew = h('button', { class: 'btn ghost icon', type: 'button', title: 'Make a new link (the old one stops working)', 'aria-label': 'Make a new link' }, icon('arrows-clockwise'));
+      const renew = h('button', { 'data-count': 'silicon.link', class: 'btn ghost icon', type: 'button', title: 'Make a new link (the old one stops working)', 'aria-label': 'Make a new link' }, icon('arrows-clockwise'));
       renew.addEventListener('click', async () => {
         if (isBusy(renew)) return;
-        if (!(await confirmBox({ title: 'Make a new link?', text: 'The old link stops working. People who already have access keep it.', action: 'Make a new link' }))) return;
+        if (!(await confirmBox({ title: 'Make a new link?', text: 'The old one stops working. Who is in already stays in.', action: 'Make a new link' }))) return;
         try { await busy(renew, () => ask(url, { method: 'POST', body: { action: 'link', renew: true } })); toast('New link made.', 'good'); } catch (e) { oops(e); }
       });
 
@@ -1033,29 +1038,40 @@ export async function invitePage(ctx, main, token) {
   }
   const s = info.silicon;
   const { org } = info;
+  const about = { type: 'invite', link: `${window.location.origin}/#/invite/${token}` };
   if (here && s.name) document.title = `${s.name} · Beetle`;
   const open = () => ctx.go(`#/s/${s.handle}`);
   const pic = avatar({ id: s.id, handle: s.handle, uuid: s.uuid, displayName: s.name, pfp: s.pfp, seed: s.seed }, 'xl');
   const of = org ? h('p', { class: 'invite-org' }, orgAvatar(org, 'xs'), h('span', {}, h('b', {}, s.name), `, a silicon of ${org.name}`)) : null;
   const title = `${info.by.name} invited you to talk to ${s.name}`;
   if (!info.me) {
-    return sheet(pic, h('h1', {}, title), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })));
+    return sheet(pic, h('h1', {}, title, aiMark(s.id)), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })), reportLink(about, { signedIn: false }));
   }
   if (info.me?.role && !ctx.items?.().some((x) => x.key === `s:${s.handle}`)) Promise.resolve(ctx.refresh?.()).catch(() => {});      // let in just now: into the list
   if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
   // Waiting for a yes: looked for while this page is on screen, and the silicon is in the list once it came.
   const asked = () => {
-    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here as soon as you’re let in.'), h('div', {}, way('OK', home)));
+    const back = way('Take it back', async () => {
+      if (isBusy(back)) return;
+      try { await busy(back, () => api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' })); } catch (e) { toast(saying(e), 'bad'); return; }
+      toast('Taken back.');
+      if (here) home();
+    }, 'ghost');
+    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here when there’s an answer.'), line(way('OK', home), back));
     const look = async () => {
       if (!here) return;
       const now = document.hidden ? null : await inviteInfo(token).catch(() => null);
       if (!here) return;
-      if (!now?.me?.role) { setTimeout(look, 5000); return; }
+      if (!now?.me?.role && now?.me?.state !== 'no') { setTimeout(look, 5000); return; }
       invitePage(ctx, main, token);
     };
     setTimeout(look, 5000);
   };
   if (info.me.state === 'asked') return asked();
+  // Shown until they press OK: not who said no, nor why.
+  if (info.me.state === 'no') {
+    return sheet(pic, h('h1', {}, `You can’t talk to ${s.name}`), of, h('p', { class: 'invite-about' }, `We asked, and the answer was no. ${NOT_IN}`), h('div', {}, way('OK', async () => { await api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' }).catch(() => {}); if (here) home(); })));
+  }
   const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
   const note = info.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to talk to it' }) : null;
   const accept = way(info.ask ? 'Ask to be let in' : 'Accept', async () => {
@@ -1078,7 +1094,7 @@ export async function invitePage(ctx, main, token) {
     if (got.state === 'asked') asked(); else open();
   });
   return sheet(pic,
-    h('h1', { title: s.id }, title),
+    h('h1', { title: s.id }, title, aiMark(s.id)),
     of,
     s.description ? h('p', { class: 'invite-about' }, s.description) : null,
     // The one thing most people arriving here don't know yet.
@@ -1087,7 +1103,7 @@ export async function invitePage(ctx, main, token) {
     org ? h('section', { class: 'they-see', 'aria-labelledby': 'they-see' }, h('h2', { id: 'they-see' }, `What ${org.name} can see`), h('p', {}, whatTheySeeOfGuest(org.name, s.name))) : null,
     note ? h('label', { class: 'field invite-note' }, h('span', { class: 'field-label' }, 'A word to who lets you in'), note) : null,
     problem,
-    line(way('Not now', home, 'ghost'), accept));
+    line(way('Not now', home, 'ghost'), accept), reportLink(about));
 }
 
 // What a group's page (group.js) uses of these dialogs.

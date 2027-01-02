@@ -3,14 +3,16 @@
 // way it draws silicons. Each scene is painted on a press (print.js).
 import { clamp, createPress, hash, ink, mix, noise, order, smooth, tone } from './print.js';
 import { createBeetle } from './beetle.js';
+import { calm } from './calm.js';
+export { calm };
 
 const SUN = ['#ffe071', '#ffc72e', '#ff9f1c', '#ff7426', '#f4472f', '#cf2b4a'].map(ink);
 // From paper, through dusk, to the middle of the night.
 const SKY = ['#ffffff', '#ffe9c9', '#ffc08f', '#f58a83', '#a8539c', '#473a93', '#1a2260', '#0d1338', '#080c24'].map(ink);
+// The same way down for the landing page's night, in the beetle's greens.
+export const GREEN_SKY = ['#ffffff', '#fff3cf', '#ffdc96', '#eeb765', '#8f9a45', '#2f6138', '#143a28', '#0b251a', '#071a12'].map(ink);
 const STAR = ['#ffffff', '#ffe9c0', '#bcd0ff', '#ffc6d6'].map(ink);
 const EMBER = ['#ffd45e', '#ff9f1c', '#f4552f'].map(ink);
-
-export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- the sun ----------
 
@@ -45,12 +47,12 @@ export function sun(f, X, Y, R, { roll = 0, time = 0, show = 1, near = null, hal
 
 // `dark`: 0 is paper, 1 is the middle of the night. The top of the sky goes first and the horizon last.
 // `rise`: how much of its top is still the page it comes out of, 0 to 1.
-export function sky(f, dark, { low = .36, rise = 0 } = {}) {
+export function sky(f, dark, { low = .36, rise = 0, colours = SKY } = {}) {
   if (dark <= 0) return;
   for (let y = 0; y < f.rows; y++) {
     const at = (dark * (1 + low) - (y / f.rows) * low) * mix(1, smooth(y / f.rows, .02, .72), rise);
     if (at <= 0) continue;
-    for (let x = 0; x < f.cols; x++) f.ground(x, y, tone(SKY, at, x, y));
+    for (let x = 0; x < f.cols; x++) f.ground(x, y, tone(colours, at, x, y));
   }
 }
 
@@ -143,11 +145,14 @@ export const holding = () => ({
 
 // ---------- 2. the night: the page scrolls, and the sun crosses it ----------
 
-// `entered`: how much of it has scrolled in, before `progress` begins.
-export async function night(canvas, { pitch = 6, progress, entered = () => 1, level = () => ({ from: .1, to: .9, y: .47, rise: .3 }), hours = 5 }) {
+// Where the sun is on its way, 0 to 1, when the page is at `p`.
+export const across = (p) => smooth(p, .05, .95) * .55 + clamp((p - .05) / .9) * .45;
+// `entered`: how much of it has scrolled in, before `progress` begins. `marks`: larger dots on its way, 0 to 1 each.
+export async function night(canvas, { pitch = 6, progress, entered = () => 1, level = () => ({ from: .1, to: .9, y: .47, rise: .3 }), marks = [0, .25, .5, .75, 1], colours = SKY }) {
   const beetle = await createBeetle();
   const still = calm();
   let river = [];
+  const big = new Set(marks.map((m) => Math.round(m * 96)));
   const path = (f, u) => {
     const { from, to, y, rise } = level(f);
     return { x: mix(from, to, u) * f.cols, y: (y - Math.sin(Math.PI * u) * rise) * f.rows };
@@ -158,13 +163,13 @@ export async function night(canvas, { pitch = 6, progress, entered = () => 1, le
     paint(f, now) {
       const p = clamp(progress());
       const dark = mix(clamp(entered()) * .42, 1, smooth(p, 0, .1)) * (1 - smooth(p, .76, .88) * .27) * (1 - smooth(p, .9, 1));
-      const u = smooth(p, .05, .95) * .55 + clamp((p - .05) / .9) * .45;
-      sky(f, dark, { rise: 1 - smooth(p, 0, .08) });
+      const u = across(p);
+      sky(f, dark, { rise: 1 - smooth(p, 0, .08), colours });
       stars(f, river, { time: now, show: smooth(dark, .6, .95), floor: .8 });
-      // Its way across, one dot at a time, with a larger one on each hour the page stops at.
+      // Its way across, one dot at a time, with a larger one for each thing done.
       if (dark > .35) {
         for (let i = 0; i <= 96; i++) {
-          const a = path(f, i / 96); const hour = i % (96 / (hours - 1)) === 0;
+          const a = path(f, i / 96); const hour = big.has(i);
           if ((i % 2 && !hour) || hash(i, 1, 2) > smooth(dark, .35, .8)) continue;
           f.dot(Math.round(a.x), Math.round(a.y), i / 96 < u ? EMBER[1] : STAR[2], hour ? .95 : .42);
         }

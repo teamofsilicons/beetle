@@ -21,11 +21,16 @@ before(async () => {
   cid = t.dm.direct('c:bo');
   t.dm.say(cid, 'c:bo', 'Lunch at noon?');
   t.dm.say(cid, 'c:ana', 'Yes, at mine');
+  await t.call('ana', 'PUT', `/api/chats/${encodeURIComponent(cid)}/chat/draft?account=c%3Aana`, { change: 'change-0001', version: '', draft: { text: 'And bring the' } });
   t.silicon('pebble', { owner: 'c:ana', guests: ['c:bo'] });
   t.silicon('nova', { owner: 'c:bo', guests: ['c:ana', 'c:cy'] });
   t.ring.calls = [{ ringid: 'call-1', state: 'ended', created_at: '2027-01-01T10:00:00Z', participants: [{ id: 'c:ana' }, { id: 'c:bo' }] }];
   t.ring.said['call-1'] = [{ seq: 1, from: 'c:bo', text: 'Can you hear me?' }];
   await t.call('ana', 'PUT', '/api/phone/devices/phone-00000001', { platform: 'ios', name: 'My phone', token: 'a1'.repeat(32) });
+  const phones = here('records', 'phones', fs.readdirSync(here('records', 'phones')).find((f) => f.includes('ana')));
+  const kept = JSON.parse(fs.readFileSync(phones, 'utf8'));
+  kept.devices['phone-00000001'].machine = 'c3'.repeat(32);                    // the mark of a device: kept, and given to nobody
+  fs.writeFileSync(phones, JSON.stringify(kept));
   await t.call('ana', 'PUT', '/api/blocks/c%3Acy');
 });
 after(() => t.stop());
@@ -51,6 +56,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   for (const f of files.filter((x) => x.endsWith('.json'))) JSON.parse(read(f));
   const chat = files.find((f) => /^chats\/\d+-bo/.test(f));
   assert.deepEqual(JSON.parse(read(chat)).messages.map((m) => m.text), ['Yes, at mine', 'Lunch at noon?']);
+  assert.equal(JSON.parse(read(chat)).not_sent_yet.text, 'And bring the');
   assert.match(read(files.find((f) => f.startsWith('calls/said/'))), /Can you hear me/);
   assert.equal(JSON.parse(read('blocked.json'))[0].id, 'c:cy');
   assert.equal(JSON.parse(read('how-you-use-beetle.json')).account, t.uuids.ana);
@@ -60,7 +66,7 @@ test('a copy: made in the background, whole, readable by another app, and for it
   assert.ok(files.includes('silicons/pebble/log.txt'));
   for (const p of copy.parts) assert.ok(read('README.md').includes(p.file) && !p.note, `${p.file} ${p.note || ''}`);
   const all = files.map(read).join('\n');
-  for (const no of ['a1a1a1a1a1', t.sids.ana, 'access_token', 'ring-ana']) assert.ok(!all.includes(no), no);
+  for (const no of ['a1a1a1a1a1', 'c3c3c3c3c3', t.sids.ana, 'access_token', 'ring-ana']) assert.ok(!all.includes(no), no);
   assert.match(all, /My phone/);
   assert.ok(!files.some((f) => f.includes('nova/')), 'a silicon shared with them is its owner’s');
   assert.equal((await t.call('bo', 'GET', copy.file)).status, 404);
@@ -112,6 +118,7 @@ test('on the day all of it goes, everywhere; what is other people’s stays', as
   const done = await leave.sweep(real() + 15 * DAY);
   assert.deepEqual(done, { gone: 1, waits: 0 });
   assert.deepEqual(told, { uuid: t.uuids.ana, id: 'c:ana', why: 'asked' });
+  assert.equal(t.dm.convs.get(cid).draft.message_content, '', 'what wasn’t sent is cleared at Silicon DM');
   const left = everywhere('c:ana').concat(everywhere('c_ana'), everywhere(t.uuids.ana), everywhere('a1a1a1a1a1')).filter((f) => !/^(unzipped|copy\.zip)/.test(f));
   assert.deepEqual([...new Set(left)].filter(known), [`trust/gone/${t.uuids.ana}.json`]);
   assert.ok(!fs.existsSync(here('records/silicons/pebble')) && !fs.existsSync(here('homes/c_ana')));
@@ -122,6 +129,24 @@ test('on the day all of it goes, everywhere; what is other people’s stays', as
   assert.ok(fs.existsSync(here('trust/gone', `${t.uuids.ana}.json`)));
   await leave.sweep(real() + 181 * DAY);
   assert.deepEqual(everywhere('c:ana').filter((f) => known(f) && !/^(unzipped|copy\.zip)/.test(f)), []);
+});
+
+test('what wasn’t sent is cleared before somebody who leaves signs out of the last place; of nobody else, and a chat that fails holds nothing up', async () => {
+  const [one, two] = ['trip-one', 'trip-two'];
+  for (const at of [one, two]) t.dm.group(at, at, ['c:eve', 'c:bo']);
+  const draft = (at) => t.dm.convs.get(at).draft?.message_content;
+  const write = async (at, text) => assert.equal((await t.call('eve', 'PUT', `/api/chats/${encodeURIComponent(at)}/chat/draft?account=c%3Aeve`, { change: `change-${text.length}-${at.length}`, version: '', draft: { text } })).status, 200);
+  await write(one, 'Dear Bo'); await write(two, 'Dear Dee, and');
+  const eve = () => auth.signIns().find((s) => s.account.id === 'c:eve');
+  await leave.signingOut([eve()]);
+  assert.equal(draft(one), 'Dear Bo', 'they aren’t leaving');
+  await leave.begin({ id: 'c:eve', uuid: t.uuids.eve }, 'asked', Date.now() + 14 * DAY);
+  assert.equal(draft(one), 'Dear Bo', 'until the day everything is still there');
+  t.dm.fail = (method, at) => (method === 'PUT' && at.includes(encodeURIComponent(two)) && at.endsWith('/draft') ? { status: 500, code: 'broken', message: 'No.' } : null);
+  assert.equal((await post('eve', '/api/auth/logout')).status, 200);
+  t.dm.fail = null;
+  assert.deepEqual([draft(one), draft(two), eve()], ['', 'Dear Dee, and', undefined]);
+  assert.equal((await leave.sweep(Date.now() + 15 * DAY)).gone, 1, 'and without a sign-in the rest goes all the same');
 });
 
 test('found to be under 18 with things here: two weeks for a copy, then nothing but the mark', async () => {

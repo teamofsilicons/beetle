@@ -43,7 +43,7 @@ export const appName = (id) => APP_WORDS[id]?.[0] || id;
 // A picture someone chose, read for a preview and kept to upload once the silicon exists.
 export function photoPicker({ current = null, onPick, size = 'xl', fallback } = {}) {
   const input = h('input', { type: 'file', accept: PHOTO_TYPES.join(','), hidden: true });
-  const tile = h('button', { class: `photo-tile ${size}`, type: 'button', title: 'Choose a photo', 'aria-label': 'Choose a photo' });
+  const tile = h('button', { 'data-count': 'create.photo', class: `photo-tile ${size}`, type: 'button', title: 'Choose a photo', 'aria-label': 'Choose a photo' });
   const show = (src) => {
     if (src) {
       const img = h('img', { src, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
@@ -274,7 +274,7 @@ async function deploy(ctx, area, { form, spec, apps }) {
 // An X on one takes it off, the + after them adds one from the store. Silicon's own (`core`) stay.
 // `apps` is the list itself, changed in place; `onChange` hears of each change.
 function appChips(apps, core, onChange) {
-  const add = h('button', { class: 'chip chip-add', type: 'button', title: 'Add an app', 'aria-label': 'Add an app', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus'));
+  const add = h('button', { 'data-count': 'create.apps', class: 'chip chip-add', type: 'button', title: 'Add an app', 'aria-label': 'Add an app', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('plus'));
   const chips = h('div', { class: 'chips app-chips' }, add);
   let shut = null;                                       // closes the picker while it is open
   let still = false;                                     // while it deploys, its apps stay as they are
@@ -333,14 +333,14 @@ function reviewPage(ctx, main, { spec, back, reuse = false }) {
   }
   go.addEventListener('click', async () => {
     if (key?.rotate.checked && !await confirmBox({
-      title: `Create a new STK for ${id}?`,
-      text: 'This revokes all previous STKs and signs this silicon out everywhere. Other copies will need the new key, even if deployment fails.',
-      action: 'Create STK and deploy', danger: true,
+      title: `Give ${id} a new key?`,
+      text: 'Its old keys stop working at once, and it’s signed out everywhere. Wherever else it runs, it needs the new one.',
+      keep: 'Keep the old one', action: 'Make a new key', danger: true,
     })) return;
     chips.shut();
     busy(true);
     if (key) {
-      area.replaceChildren(spinner(key.rotate.checked ? 'Creating a new STK…' : 'Checking the STK…'));
+      area.replaceChildren(spinner(key.rotate.checked ? 'Making a new key…' : 'Checking the STK…'));
       try {
         spec = await api('/api/silicons/adopt', { method: 'POST', body: { handle: spec.handle, uuid: spec.uuid, here: !!spec.stage, confirm: id, ...key.choice() } });
       } catch (e) {
@@ -541,7 +541,7 @@ export function newSilicon(ctx, main) {
   const idField = h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Id'), h('div', { class: 'prefixed' }, h('span', {}, 'si:'), handle, org ? h('span', { class: 'after' }, `.${org.org_id}`) : null));
   const idEdit = h('button', { type: 'button', onclick: () => { form.idOpen = true; showId(); handle.focus(); } }, 'Change');
   const showId = () => { idField.hidden = !form.idOpen; idEdit.hidden = form.idOpen || !handle.value; };
-  const next = h('button', { class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
+  const next = h('button', { 'data-count': 'create.make', class: 'btn primary lg', type: 'button', disabled: true }, 'Create');
   let idOk = false;
   let seq = 0;
   let making = false;
@@ -594,7 +594,7 @@ export function newSilicon(ctx, main) {
   about.addEventListener('input', () => { form.about = about.value; });
   // Until a photo is chosen the tile shows its creature; the button beside it gives another.
   const photo = photoPicker({ current: form.photo ? URL.createObjectURL(form.photo) : null, fallback: () => creature(form.seed), onPick: (file) => { form.photo = file; } });
-  const shuffle = h('button', { class: 'btn sm icon ghost photo-shuffle', type: 'button', title: 'Another picture', 'aria-label': 'Another picture' }, icon('shuffle'));
+  const shuffle = h('button', { 'data-count': 'create.picture', class: 'btn sm icon ghost photo-shuffle', type: 'button', title: 'Another picture', 'aria-label': 'Another picture' }, icon('shuffle'));
   shuffle.addEventListener('click', () => {
     if (form.photo) form.photo = null;                    // a chosen photo makes way for the creature it had
     else form.seed = newAvatarSeed();
@@ -602,7 +602,7 @@ export function newSilicon(ctx, main) {
   });
   // The full version unfolds under the simple one, and folds away with everything in it kept.
   let more = null;
-  const moreBtn = h('button', { class: 'btn ghost adv-btn', type: 'button', 'aria-expanded': 'false' }, 'Advanced', icon('caret-down'));
+  const moreBtn = h('button', { 'data-count': 'create.more', class: 'btn ghost adv-btn', type: 'button', 'aria-expanded': 'false' }, 'Advanced', icon('caret-down'));
   const moreAt = h('div', {});
   function unfold(open) {
     form.open = open;
@@ -723,8 +723,8 @@ function stkChoice(spec, go) {
     saved.checked ? h('label', { class: 'check-row' }, saved, 'Use the STK saved in Beetle') : null,
     h('label', { class: 'check-row' }, have, 'I have the current STK'),
     input,
-    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Create a new STK',
-      h('span', { class: 'field-hint' }, 'Revokes all previous STKs and signs this silicon out everywhere.'))));
+    h('label', { class: 'check-row' }, rotate, h('span', {}, 'Make a new key',
+      h('span', { class: 'field-hint' }, 'Its old keys stop working at once, and it’s signed out everywhere.'))));
   function update() {
     input.hidden = !have.checked;
     if (input.hidden) input.value = '';

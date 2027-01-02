@@ -105,7 +105,7 @@ function listPage(go) {
   const { requests } = phone.state();
   const devices = shownHere(phone.state().devices);
   const now = running();
-  const empty = page.only ? [h('p', { class: 'dev-empty' }, 'Silicons can work on your Mac or PC once Beetle’s app is on it: open terminals, run commands, use your apps. You choose what each may do, and see everything it does.'),
+  const empty = page.only ? [h('p', { class: 'dev-empty' }, 'Silicons can work on your Mac or PC once Beetle’s app is on it: open terminals, run commands, use your apps. You choose what each one may do, and can look back at it.'),
     h('div', { class: 'dev-foot' }, h('a', { class: 'btn sm primary', href: '#/settings/updates' }, 'Get Beetle for a computer'))] : [h('p', { class: 'dev-empty' }, 'Beetle isn’t on any of your devices yet.')];
   return [named(), null, [
     page.only ? waits(requests.filter((q) => devices.some((d) => d.id === q.source?.id))) : waits(requests),
@@ -136,10 +136,10 @@ function waits(requests, device = null) {
   const items = [
     ...mine.map((q) => {
       const there = q.caps.every((c) => q.only_there.includes(c));
-      return card(q.id, q.silicon, q.says, there ? h('small', {}, `You allow this on ${q.source.name}, in Beetle.`) : null,
-        [btn('Not now', () => phone.answer(q, 'later')), btn('Deny', () => phone.answer(q, 'deny')), phone.canAsk(q) ? btn('Ask each time', () => phone.answer(q, 'each')) : null, there ? null : btn('Always allow', () => phone.answer(q, 'always'), 'primary')]);
+      return card(q.id, q.silicon, q.says, there ? h('small', {}, phone.onlyThere(q)) : null,
+        [btn('Decide later', () => phone.answer(q, 'later'), 'ghost'), ...phone.answers(q).map(([word, label]) => btn(label, () => phone.answer(q, word)))]);
     }),
-    ...asks.map((x) => card(x.id, x.silicon, because(`${x.silicon.name} wants to ${isTerminal(x) ? 'open a terminal' : x.kind === 'run' ? 'run this' : 'do this'} on ${x.computer.name}`, x.why),
+    ...asks.map((x) => card(x.id, x.silicon, because(`${x.silicon.name} would like to ${isTerminal(x) ? 'open a terminal' : x.kind === 'run' ? 'run this' : 'do this'} on ${x.computer.name}`, x.why),
       [isTerminal(x) ? null : h('code', { class: 'dev-code' }, x.what), h('small', {}, `${x.folder || x.cwd ? `In ${folderWords(x.folder || x.cwd)}. ` : ''}Allow it on ${x.computer.name}.`)],
       [btn('Don’t', () => api(`/api/computers/asks/${enc(x.id)}`, { method: 'POST', body: { answer: 'deny' } }).then(read))])),
   ];
@@ -154,7 +154,7 @@ const canWatch = (x) => isTerminal(x) || x.kind === 'run' || x.kind === 'script.
 function workRow(x, go, { where = false } = {}) {
   if (x.needs && x.state !== 'open' && x.state !== 'running') return null;     // it is up there, among what waits
   const label = isTerminal(x) ? `${x.silicon.name} · ${x.name}` : `${x.silicon.name} · ${x.what}`;
-  const stopIt = h('button', { class: 'btn sm', type: 'button', 'aria-label': `Stop ${label}`, onclick: (e) => { e.stopPropagation(); stop(x); } }, 'Stop');
+  const stopIt = h('button', { 'data-count': 'device.stop', class: 'btn sm', type: 'button', 'aria-label': `Stop ${label}`, onclick: (e) => { e.stopPropagation(); stop(x); } }, 'Stop');
   const sub = [doing(x), where ? x.computer.name : null, isTerminal(x) ? x.cwd : x.folder].filter(Boolean).join(' · ');
   return h('div', { class: 'dev-row work' }, canWatch(x) ? h('button', { class: 'dev-open', type: 'button', 'data-key': x.id, onclick: () => go({ name: 'terminal', id: x.id, back: page.view }) }, face(x.silicon), h('span', { class: 'grow' }, h('b', {}, label), h('small', {}, sub)), icon('caret-right', 'tail'))
     : [face(x.silicon), h('span', { class: 'grow' }, h('b', {}, label), h('small', {}, sub))], stopIt);
@@ -198,7 +198,7 @@ function devicePage(d, go) {
   ]];
 }
 async function stopEverything(d) {
-  if (!await confirmBox({ title: `Stop everything on ${d.name}?`, text: 'Every terminal and command silicons have there ends, with what it started.', action: 'Stop all', danger: true })) return;
+  if (!await confirmBox({ title: `Stop everything on ${d.name}?`, text: 'Everything silicons are doing there ends right away. What isn’t finished may be lost.', keep: 'Let them work', action: 'Stop all', danger: true })) return;
   for (const x of running(d.id)) x.stopping = true;
   page?.draw();
   try { work = await api('/api/computers/stop', { method: 'POST', body: { computer: d.id } }); } catch (e) { oops(e); }
@@ -215,7 +215,7 @@ function table(d, parts) {
   const cell = (s, c) => {
     const choice = choiceFor(s, c.id, d);
     const [ic, words, tone] = MARK[choice] || ['minus', 'Not chosen yet', ''];
-    const set = (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id });
+    const set = (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id }, phone.back(s.name, c.id, choice, v));
     const there = here(d, c.id);
     const free = s.access[c.id] !== 'no';
     const kinds = there ? ['deny'] : c.id === 'notify' || !d.can_ask ? ['always', 'deny'] : ['always', 'ask', 'deny'];
@@ -238,7 +238,7 @@ function partRow(d, c) {
       const elsewhere = `Choose this on ${d.name}`;
       const closed = there ? { always: elsewhere, ask: elsewhere } : d.can_ask ? {} : { ask: `Update Beetle on ${d.name} first` };
       return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name, level ? [h('br'), h('small', {}, level)] : null),
-        phone.menu(choiceFor(s, c.id, d), (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id }), { closed, options: c.id === 'notify' ? ['always', 'deny'] : undefined, disabled: s.access[c.id] === 'no', label: `${s.name}: ${c.label}`, why: 'Denied on every device. Change it in “All devices at once”.' }));
+        phone.menu(choiceFor(s, c.id, d), (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v }, target: d.id }, phone.back(s.name, c.id, choiceFor(s, c.id, d), v)), { closed, options: c.id === 'notify' ? ['always', 'deny'] : undefined, disabled: s.access[c.id] === 'no', label: `${s.name}: ${c.label}`, why: 'Denied on every device. Change it in “All devices at once”.' }));
     });
   return h('details', { class: 'access-cap', 'data-key': `cap-${c.id}` }, h('summary', { 'data-key': `cap-${c.id}-s` }, icon(phone.ICONS[c.id] || 'device-mobile'),
     h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, names.length ? (everyone && names.length === phone.state().silicons.length ? 'Everyone' : listed(names)) : c.about)),
@@ -264,7 +264,7 @@ function everyPage() {
   const { caps, silicons, devices } = phone.state();
   const canAsk = devices.some((d) => d.can_ask);
   return ['All devices', { label: 'Devices', view: { name: 'list' } }, [
-    h('p', { class: 'dev-note' }, 'What you change here applies on every device. “Everyone” includes silicons of other people.'),
+    h('p', { class: 'dev-note' }, 'What you change here applies on every device. “Everyone” also means silicons of other people who share one with you.'),
     h('div', { class: 'dev-rows' }, caps.filter((c) => !c.here_only).map((c) => {
       const names = silicons.filter((s) => ['always', 'ask'].includes(s.choices[c.id])).map((s) => s.name);
       const blocked = silicons.filter((s) => s.access[c.id] === 'no').map((s) => s.name);
@@ -272,7 +272,7 @@ function everyPage() {
         h('div', { class: 'grow' }, h('b', {}, c.label), h('small', {}, c.mode === 'off' ? 'Off' : c.mode === 'all' ? (blocked.length ? `Everyone but ${listed(blocked)}` : 'Everyone') : names.length ? listed(names) : 'Only where you allowed it')), icon('caret-down', 'tail')),
       h('div', { class: 'access-body' }, h('div', { class: 'access-mode' }, h('span', { class: 'grow' }, c.about), phone.seg(MODES, c.mode, (v) => phone.change(`/api/phone/access/caps/${enc(c.id)}`, { mode: v }), { label: `${c.label}: who may use it` })),
         c.mode === 'off' ? null : h('ul', { class: 'access-rows' }, silicons.map((s) => {
-          return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name), phone.menu(s.choices[c.id], (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v } }), { closed: canAsk ? {} : { ask: 'Update Beetle on your phone first' }, options: c.id === 'notify' ? ['always', 'deny'] : undefined, label: `${s.name}: ${c.label}` }));
+          return h('li', { class: 'access-row' }, face(s), h('span', { class: 'grow' }, s.name), phone.menu(s.choices[c.id], (v) => phone.change(`/api/phone/access/silicons/${enc(s.handle)}`, { choices: { [c.id]: v } }, phone.back(s.name, c.id, s.choices[c.id], v)), { closed: canAsk ? {} : { ask: 'Update Beetle on your phone first' }, options: c.id === 'notify' ? ['always', 'deny'] : undefined, label: `${s.name}: ${c.label}` }));
         }))));
     })),
     h('p', { class: 'dev-note' }, 'What a silicon may do on a Mac or PC is chosen on that computer alone.'),
@@ -284,10 +284,10 @@ function everyPage() {
 // "Scout ran this", "Scout opened a terminal, which you stopped"
 function didWhat(e) {
   const end = e.by === 'carbon' ? ', which you stopped' : e.by === 'revoked' ? ', which ended with its permission' : '';
-  if (e.kind === 'terminal') return e.what === 'asked' ? ' wants to open a terminal' : e.what === 'refused' ? ' wanted to open a terminal. You said no' : e.what === 'expired' ? ' wanted to open a terminal' : ` opened a terminal${end}`;
+  if (e.kind === 'terminal') return e.what === 'asked' ? ' wants to open a terminal' : e.what === 'refused' ? ' asked to open a terminal. You didn’t allow it' : e.what === 'expired' ? ' asked to open a terminal' : ` opened a terminal${end}`;
   const verb = e.kind === 'run' || e.kind === 'script.run' ? ['ran', 'run'] : ['did', 'do'];
-  if (e.what === 'refused') return ` wanted to ${verb[1]} this. You said no`;
-  if (e.what === 'expired') return ` wanted to ${verb[1]} this. Nobody answered`;
+  if (e.what === 'refused') return ` asked to ${verb[1]} this. You didn’t allow it`;
+  if (e.what === 'expired') return ` asked to ${verb[1]} this. Nobody answered`;
   if (e.what === 'asked') return ` wants to ${verb[1]} this`;
   return ` ${verb[0]} this${end || (e.what === 'failed' ? ', and it failed' : '')}`;
 }
@@ -325,7 +325,7 @@ function terminalPage(box, view, go, head) {
   const term = terminalView({ cols: 120, rows: 30 });
   const line = h('small', {}, 'Opening…');
   const lead = h('span', {});
-  const stopIt = h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+  const stopIt = h('button', { 'data-count': 'device.stop', class: 'btn sm danger', type: 'button', onclick: async () => {
     stopIt.disabled = true;
     try { await api(`/api/computers/${what}/${enc(view.id)}/stop`, { method: 'POST', body: {} }); } catch (e) { stopIt.disabled = false; oops(e); }
   } }, 'Stop');

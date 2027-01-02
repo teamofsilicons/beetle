@@ -5,7 +5,7 @@
 //   GET  /api/today?zone=Asia/Kolkata     what is on for this person, where this device is:
 //        { day, again_in, look, place }
 //          again_in  seconds until the day ends there: ask again then. And whenever the feed says { type: 'today' }
-//          look      null, or what the app wears that day: { pictures: { garland, charm }, wash, opening }
+//          look      null, or what the app wears that day: { pictures: { garland, charm }, opening }
 //          place     a list for the first screen, empty most days: [{ kind, id, title, picture, alt, press }]. Other kinds can
 //                    come later; an app shows nothing for one it doesn't know
 //   POST /api/today/close { id }          away with it, on all devices of this person, until it is over
@@ -99,12 +99,12 @@ export function today(session, zone) {
   if (on.kind === 'birthday') tellSilicons(account, Number(day.slice(0, 4)));
   const look = lookOf(on.celebration.look);
   if (!look) return answer;                                // not drawn: nothing, and no half of it
-  const { garland, charm, scene, pressed, wash, alt, pressedAlt, opening } = look;
+  const { garland, charm, scene, pressed, alt, pressedAlt, opening } = look;
   const { seen } = of(account.uuid);
   const again = seen?.first === on.first && seen.last === on.last;
   if (on.first !== on.last && !again) change(account.uuid, { seen: { day, first: on.first, last: on.last } });
   const later = again && seen.day !== day;
-  answer.look = { pictures: { garland, charm }, wash, title: on.words, opening: later ? null : { words: on.words, ...opening } };
+  answer.look = { pictures: { garland, charm }, title: on.words, opening: later ? null : { words: on.words, ...opening } };
   if (later) return answer;
   answer.place = [{
     kind: on.kind, id: `${on.kind}-${on.first}-${on.last}`, title: `${on.words}, ${firstName(account)}`, picture: scene, alt,

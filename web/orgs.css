@@ -325,6 +325,7 @@ html.narrow .asked-acts .btn { flex: 1; }
 .org-number b.words { font-size: 15px; line-height: 1.35; letter-spacing: 0; }
 .org-number:has(> .words) { display: flex; flex-direction: column; justify-content: space-between; }
 html.narrow .hub-end { max-width: 38%; }
+html.narrow .hub-end small { white-space: normal; }
 html.narrow .wide-only, html.narrow .org-person > .dim { display: none; }
 
 .org-log { padding: 4px 16px 10px; }
@@ -351,3 +352,5 @@ html.narrow .hub-row > .day-chips { justify-content: flex-start; }
 .invite-card .they-see { max-width: 46ch; margin: 6px 0; text-align: left; }
 .invite-card .they-see p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
 .invite-note { width: 100%; max-width: 46ch; text-align: left; }
+.team-use { margin-top: 24px; }
+.hub-why { display: block; margin-top: 4px; color: var(--foreground); }

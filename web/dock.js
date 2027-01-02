@@ -3,6 +3,7 @@
 // stays as chats change; an item kept with a chat shows only with that chat. An item can go into a
 // window of its own, which can attach itself back. What is open is remembered across a reload.
 // See docs/open-natively.md.
+import * as measure from './measure.js';
 import { api, h, icon, menu, modal, toast } from './ui.js';
 import * as whose from './whose.js';
 import { classify, sitesFrom, opensAs } from './open/links.js';
@@ -49,6 +50,7 @@ const alone = () => narrow() || window.innerWidth <= 980;
 function frameFor(item) {
   if (!frames.has(item.id)) {
     const f = h('iframe', { class: 'dock-frame', title: item.title || 'Preview', allow: 'fullscreen; clipboard-read; clipboard-write; microphone', src: `${whose.as('/open/')}#${item.hash}&id=${enc(item.id)}${item.pick ? '&pick=1' : ''}${/^u=/.test(item.hash) && item.title ? `&n=${enc(item.title)}` : ''}${item.fresh ? '&new=1' : ''}` });
+    f.addEventListener('load', measure.clock('open_file'), { once: true });
     item.fresh = false;
     frames.set(item.id, f);
     refs.body.append(f);
@@ -117,6 +119,15 @@ function nameIt(item) {
 }
 // Full size keeps the list of chats and lies over the chat, which stays as it was under it.
 function setFull(to) { full = to && !alone(); draw(); }
+// Whether it lies over the chat. Esc: from there it goes beside it again, and from beside it the one in front closes as its × does.
+export const covers = () => !!box && !box.hidden && (full || alone());
+export function escape() {
+  if (!box || box.hidden) return false;
+  if (full) setFull(false);
+  else if (alone()) { state.closed = true; draw(); }
+  else close(state.active);
+  return true;
+}
 
 // A document is itself whatever part of it a link points at.
 const docOf = (hash) => { const c = /^u=/.test(hash) ? classify(new URLSearchParams(hash).get('u') || '', sites) : null; return c && ['write', 'calc'].includes(c.kind) && c.what === 'doc' ? `${c.kind} ${c.id} ${c.copy || ''}` : hash; };
@@ -190,6 +201,7 @@ export function open(what) {
     const ref = /^\/api\/media\?u=([\w.%~-]+)$/.exec(String(what.media || ''));
     if (!ref) return false;
     const name = String(what.name || 'File').slice(0, 200);
+    measure.feature('open_file');
     add(`m=${ref[1]}&n=${enc(name)}&t=${enc(String(what.mime || '').slice(0, 100))}&s=${Number.isFinite(what.size) ? what.size : ''}`, { title: name });
     return true;
   }
@@ -339,7 +351,7 @@ function heard(e) {
   else if (m.type === 'rename') { state.active = item.id; draw(); nameIt(item); }
   else if (m.type === 'ask') askFor(String(m.link || ''), String(m.title || ''), m.what);
   else if (m.type === 'unsaved') { if (m.on) unsaved.add(item.id); else unsaved.delete(item.id); }
-  else if (m.type === 'escape') { if (full) setFull(false); }
+  else if (m.type === 'escape') on.escape();
   else if (m.type === 'picked' && picking?.id === item.id) { const p = picking; picking = null; p.done(String(m.link || '') || null); close(item.id); }
   else if (m.type === 'close') {
     close(item.id);

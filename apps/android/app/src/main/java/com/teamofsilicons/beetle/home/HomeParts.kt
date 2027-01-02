@@ -57,8 +57,10 @@ fun UsageRings(a: HomeAccount, provider: String?, size: Dp = 30.dp, modifier: Mo
                 val across = (unit * if (rings.size == 1 || i == 1) 26.6f else 18.8f).toPx()
                 val thick = (unit * 2.7f).toPx()
                 val at = Offset((this.size.width - across) / 2, (this.size.height - across) / 2)
-                drawArc(Ui.muted, 0f, 360f, false, at, Size(across, across), style = Stroke(thick))
-                if (ring.left > 0) drawArc(levelOf(ring.left)?.fill ?: Ui.accent, -90f, 3.6f * ring.left.coerceAtMost(100), false, at, Size(across, across), style = Stroke(thick, cap = StrokeCap.Round))
+                val ink = levelOf(ring.left)?.fill ?: Ui.accent
+                // What is used up stays a light tint of the same colour, so that an empty ring is still seen as one.
+                drawArc(ink.copy(alpha = 0.22f), 0f, 360f, false, at, Size(across, across), style = Stroke(thick))
+                if (ring.left > 0) drawArc(ink, -90f, 3.6f * ring.left.coerceAtMost(100), false, at, Size(across, across), style = Stroke(thick, cap = StrokeCap.Round))
             }
         }
         ProviderMark(provider, unit * if (rings.isEmpty()) 20f else if (rings.size == 1) 15f else 11.5f)

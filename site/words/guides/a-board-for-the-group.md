@@ -1,13 +1,18 @@
 title: How to make a shared trip board in a group chat
 short: Flights, who pays, what to pack. In the chat you already have.
-description: Planning a trip in a group chat means scrolling for the flight number. Ask for a board instead, and everyone sees the same one, live.
+description: Nobody should scroll through 400 messages for a flight number. Ask for a board, and everyone in the group sees the same one, live.
+you: Keep talking, like you always do.
+it: Turns what was said into a board, and keeps it right.
 group: Together
 order: 10
 date: 2026-12-25
-features: group-panels, panels, groups
-next: guides/share-your-agent, guides/a-live-number-on-your-home-screen, guides/a-team-of-agents
+updated: 2027-01-02
+features: group-panels, groups
+next: guides/make-the-chat-your-own, guides/share-your-agent, guides/a-team-of-agents
 power: yes
 ---
+In every group there is one person who keeps the list. Let it be someone who likes lists.
+
 1. Make a group with **+**. Add your friends, and your silicon.
 
 2. Write:
@@ -20,20 +25,20 @@ Make us a board for the trip: flights, who has paid, and a packing list we can a
 
 ## Then keep talking
 
-You don’t edit the board. You talk, and it keeps up.
+Nobody has to edit the board. You talk, and it keeps up.
 
 > **Ana**: I paid for the car, 180
 >
-> **Pebble**: Got it. That makes 45 each. It’s on the board.
+> **Kiln**: Got it. That makes 45 each. It’s on the board.
 
-## Say who it belongs to
+## Say who decides
 
 ```say
 Anyone can add to the list, but only change the flights if I say so.
 ```
 
-## It works for more than trips
+## Use it for more than trips
 
-A flat share’s chores. A team’s launch. A band’s setlist. A family’s “what do you want for your birthday”, with a second board the birthday person is not in the group for.
+Chores in a shared flat. A team’s launch. A band’s setlist. A surprise party, in a group the birthday person isn’t in.
 
-Every version is kept. If someone asks it to turn the board pink, you can go back.
+Every version is kept. If someone asks for a pink board, you can go back.

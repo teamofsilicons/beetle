@@ -23,7 +23,7 @@ function you({ me, go, signOut, closed }) {
   const where = me.org ? me.org.name : accounts.several() ? 'Individual' : '';
   const more = accounts.elsewhere();
   const open = (at) => menu(at, accounts.menuRows({ me, go, signOut }), { side: 'above', label: 'Your accounts', onClose: closed });
-  return h('button', { class: 'foot-row foot-me', type: 'button', 'data-key': 'me', 'aria-label': [`${name}${where ? `, ${where}` : ''}`, more ? `${more} unread in other accounts` : '', 'Accounts and settings'].filter(Boolean).join('. '), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => open(e.currentTarget) },
+  return h('button', { 'data-count': 'account.menu', class: 'foot-row foot-me', type: 'button', 'data-key': 'me', 'aria-label': [`${name}${where ? `, ${where}` : ''}`, more ? `${more} unread in other accounts` : '', 'Accounts and settings'].filter(Boolean).join('. '), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: (e) => open(e.currentTarget) },
     h('span', { class: 'foot-face' }, avatar({ id: me.account.id, uuid: me.account.uuid, displayName: name, pfp: me.account.pfp_url }, 'sm'), more ? h('i', { class: 'foot-dot' }) : null),
     h('span', { class: 'foot-name grow' }, h('b', {}, name), where ? h('small', {}, where) : null));
 }

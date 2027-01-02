@@ -61,6 +61,41 @@ test('one that asks first waits for a yes, and can be taken back', async () => {
   const rosa = (await ok('c:ana.acme', 'GET', '/api/org/invites')).asked.find((a) => a.who.id === 'c:rosa');
   assert.deepEqual(await ok('c:dev.acme', 'POST', `/api/org/asked/${rosa.id}`, { answer: 'no' }), { ok: true, joined: false });
 });
+test('who isn’t let in learns that it was a no, and nothing else, until they close it', async () => {
+  const link = await ok('c:dev.acme', 'POST', '/api/org/links', { ask: true });
+  const at = `/api/org-links/${tokenOf(link)}`;
+  const pia = await person('pia');
+  const state = async () => (await pia.ok('GET', at)).me.state;
+  const ask = () => pia.ok('POST', `${at}/join`, { handle: 'pia' });
+  const waits = async () => (await ok('c:ana.acme', 'GET', '/api/org/invites')).asked.find((a) => a.who.id === 'c:pia');
+  const say = async (answer) => ok('c:ana.acme', 'POST', `/api/org/asked/${(await waits()).id}`, { answer });
+  // Taken back by themself: no no.
+  await ask();
+  await pia.ok('DELETE', `${at}/join`);
+  assert.equal(await state(), 'new');
+  await ask();
+  await say('no');
+  const got = await pia.ok('GET', at);
+  assert.equal(got.me.state, 'no');
+  assert.ok(!/Ana|c:ana/.test(JSON.stringify(got)), 'not who said it');
+  assert.equal(await state(), 'no', 'still there after it was read');
+  assert.equal((await (await person('ned')).ok('GET', at)).me.state, 'new', 'nobody else');
+  // Asked again: they wait again. And another no, which they find although the link was switched off, until they close it.
+  await ask();
+  assert.equal(await state(), 'asked');
+  await say('no');
+  await ok('c:dev.acme', 'PATCH', `/api/org/links/${link.id}`, { off: true });
+  assert.equal(await state(), 'no');
+  assert.equal((await pia.ask('POST', `${at}/join`, { handle: 'pia' })).body.error.code, 'link_over');
+  assert.equal((await w.as(null, 'GET', at)).status, 410);
+  await pia.ok('DELETE', `${at}/join`);
+  assert.equal((await pia.ask('GET', at)).body.error.code, 'link_over');
+  // Nobody answered and the link ended: that isn't a no.
+  await ok('c:dev.acme', 'PATCH', `/api/org/links/${link.id}`, { off: false });
+  await ask();
+  await ok('c:dev.acme', 'PATCH', `/api/org/links/${link.id}`, { off: true });
+  assert.equal((await pia.ask('GET', at)).body.error.code, 'link_over');
+});
 test('the last place is given once', async () => {
   const link = await ok('c:dev.acme', 'POST', '/api/org/links', { max: 1 });
   const two = await Promise.all(['fay', 'gus'].map(person));
@@ -135,6 +170,19 @@ test('a link to one silicon asks first, ends and is for so many people', async (
   const wait = (await ok('c:mila.acme', 'GET', at)).asked[0];
   await ok('c:mila.acme', 'POST', `${at}/asked/${wait.id}`, { answer: 'no' });
   assert.equal((await lou.ask('GET', '/api/silicons/quill.acme')).status, 403);
+  const lous = `/api/invites/${asks.link.split('/').pop()}`;
+  const told = await lou.ok('GET', lous);
+  assert.deepEqual(told.me, { id: 'c:lou', role: null, state: 'no' });
+  await ok('c:mila.acme', 'POST', at, { action: 'link', off: true });
+  assert.equal((await lou.ok('GET', lous)).me.state, 'no', 'also when the link is switched off');
+  assert.equal((await lou.ask('POST', `${lous}/accept`, {})).body.error.code, 'link_over');
+  await ok('c:mila.acme', 'POST', at, { action: 'link', off: false });
+  await lou.ok('DELETE', `${lous}/accept`);
+  assert.equal((await lou.ok('GET', lous)).me.state, 'new', 'closed');
+  await lou.ok('POST', `${lous}/accept`, {});
+  await lou.ok('DELETE', `${lous}/accept`);
+  assert.equal((await lou.ok('GET', lous)).me.state, 'new', 'taken back by themself is no no');
+  assert.ok(!(await ok('c:mila.acme', 'GET', at)).asked.length);
   await ok('c:mila.acme', 'DELETE', `${at}/invites/${asks.invites[0].id}`);
   const text = (await ok('c:dev.acme', 'GET', '/api/org/log')).items.map((e) => e.text);
   for (const line of ['Jon came in by Mila Novak’s link, to Quill.', 'Mila Novak said no to Lou, who asked to talk to Quill.', 'Mila Novak removed a link that lets people in to Quill.']) assert.ok(text.includes(line), `${line}\n${text.slice(0, 8).join('\n')}`);

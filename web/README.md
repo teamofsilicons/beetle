@@ -16,7 +16,8 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 4. Everything that is not a chat is in Settings (`hub.js`), which opens over the window while the chat under it keeps running. The button
    beside **+** opens it, and so does the menu under your name at the foot of the list. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
 5. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
-6. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
+6. It opens with the list and no chat, also after a reload; a link or a notification opens its chat. Esc closes one thing at a time, the topmost, and the chat last (`escape` in `app.js`).
+7. Everything that floats (a menu, a picker, a card, a dialog, a note) gets its place from `tab/float.js`, in all three of those pages. It takes the side with
    room, moves until it fits, and is made smaller and scrolls in a window too small for it, so nothing is ever cut off.
 
 | Path | What is there |
@@ -26,8 +27,12 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `tab/float.js` | Where everything that floats goes |
 | `celebrate.js`, `celebrate-settings.js`, `celebrate/` | What Beetle wears on a day that is celebrated, the choice in Settings, and the pictures. They are drawn by `tools/celebrations`: don't change them here. See [docs/celebrations.md](../docs/celebrations.md) |
 | `foot.js`, `foot-say.js` | The foot of the list, two buttons: you (a menu), and your Home (what is left of your AI accounts) |
-| `accounts-here.js` | The accounts in that menu. One today; switching between several goes here and nowhere else |
+| `accounts-here.js`, `whose.js` | The accounts in that menu, switching between them, and the account every request names |
+| `start.js`, `org-*.js`, `orgs.css` | Another account, making or joining an organization, and its pages: people, activity, who may use a silicon. See [docs/organizations.md](../docs/organizations.md) |
+| `trust*.js`, `report.js`, `blocks.js`, `my-data.js`, `trust.css` | When somebody was born, the terms, an account that is stopped, reporting, blocking, one's own data, and the mark "AI". See [docs/trust.md](../docs/trust.md) |
+| `ask-notify.js`, `notify.js` | Beetle's own question before the browser asks about notifications, and the notifications |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
+| `counted.js` | What is counted beside the buttons (`data-count`): what a finished request did, and choices changed. Names from `server/measure-names.json` only |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
 | `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |

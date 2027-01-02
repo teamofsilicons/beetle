@@ -1,23 +1,41 @@
 <main id="main" class="power">
-  <section class="plate">
-    <div class="plate-say"><h1>Look under the shell.</h1><p class="lede">Everything a silicon is made of is a file, a command or a switch, and all of it is yours to change.</p><div class="bs"><a class="b ink" href="{{app}}">{{make}}</a><a class="b" href="#limits">Where it stops</a></div></div>
-    <div class="plate-art" id="plate-art">
-      <canvas id="plate" role="img" aria-label="A beetle with its wing cases open, its six parts lettered."></canvas>
-      <svg id="leads" aria-hidden="true"></svg>
-      <ol class="labels">
-        <li data-to="0,-.35,.13"><a href="#minds"><b>a</b>Three minds</a></li>
-        <li data-to="-.5,-.13,.22"><a href="#models"><b>b</b>What it flies on</a></li>
-        <li data-to="-.13,.26,.2"><a href="#prompts"><b>c</b>Its prompts</a></li>
-        <li data-to=".2,-.42,.13"><a href="#triggers"><b>d</b>What it feels</a></li>
-        <li data-to=".4,.03,.2"><a href="#interface"><b>e</b>What you see of it</a></li>
-        <li data-to=".225,.34,.13"><a href="#computer"><b>f</b>Hands on your computer</a></li>
-      </ol>
+  <section class="open remake" id="rebuild">
+    <h1>Agents you can take apart</h1>
+    <p class="lede">In Beetle, every part of a silicon is a file, a command or a switch. Change it by hand, or say what you want and it changes itself.</p>
+    <a class="b go big" href="{{app}}">{{make}}</a>
+    <div class="rig" id="rig" data-v="1">
+      <div class="rig-win">
+        <header class="bar"><img class="face si" data-silicon="kiln" alt=""><span>Kiln<small>Online</small></span><button type="button" class="ver" id="rig-back" disabled>Version 1</button></header>
+        <div class="rig-body">
+          <div class="rig-chat" id="rig-chat"><div class="bub it pic"><img src="/site/photos/cups.webp" width="640" height="430" alt="Two speckled cups on a shelf"><span>Tuesday’s cups are dry. When do we fire them?</span></div><p class="bub me">Tonight, if you watch them.</p><p class="bub it">I’ll watch all night.</p></div>
+          <div class="rig-side">
+            <section class="s-curve"><h3>Tonight, next to your best one</h3><svg viewBox="0 0 400 190" role="img" aria-label="Two firing curves, rising to 1,240 degrees"><path d="M0 47h400M0 95h400M0 143h400" stroke="currentColor" opacity=".14"/><path class="best" d="M6 178C70 160 96 120 140 92S220 30 262 28h52C336 30 352 90 394 168" fill="none" stroke="currentColor" opacity=".35" stroke-width="5" stroke-dasharray="2 11" stroke-linecap="round"/><path class="ours" d="M6 178C64 166 92 128 134 100S206 36 250 32h40" fill="none" stroke="var(--tone)" stroke-width="7" stroke-linecap="round"/><circle cx="290" cy="32" r="10" fill="var(--tone)"/></svg><p><b>1,232 °C</b> and climbing</p></section>
+            <section class="s-hold"><h3>Hold it for</h3><div><button type="button">10 min</button><button type="button" class="on">20 min</button><button type="button">30 min</button></div><p><b data-left>20:00</b> then I’ll call you</p></section>
+            <section class="s-quick"><button type="button">Is it even?</button><button type="button">Open the vent</button><button type="button" class="hot">Stop the kiln</button></section>
+          </div>
+        </div>
+        <div class="rig-type"><p id="rig-line"><span>Tell it what to change</span></p><i></i></div>
+      </div>
+      <div class="asks-it" id="rig-asks"><button type="button" data-do="violet">Make it violet.</button><button type="button" data-do="curve">Put tonight’s curve next to my best one.</button><button type="button" data-do="hold">Let me choose how long to hold, then call me.</button><button type="button" data-do="big">I want to see the cups properly.</button><button type="button" data-do="quick">Three buttons. Big ones.</button></div>
     </div>
+    <p class="every">Pick a sentence and watch the chat rebuild itself. In Beetle the silicon draws it, looks at a picture of the result and fixes what is off. Every version is kept, so you can go back.</p>
   </section>
 
+  <nav class="parts" aria-label="The parts of a silicon">
+    <a href="#minds"><b>a</b>Three minds</a><a href="#models"><b>b</b>Your models</a><a href="#prompts"><b>c</b>Its prompts</a><a href="#triggers"><b>d</b>What wakes it</a><a href="#interface"><b>e</b>The chat itself</a><a href="#computer"><b>f</b>A terminal</a>
+  </nav>
+
   <section class="p" id="minds">
-    <header><b>a</b><h2>Three minds share one name.</h2><p>One answers you, so it never keeps you waiting. One thinks a problem through. One does the work, in a session of its own for every job, so two jobs never muddle each other.</p><p>Every 13 minutes a heartbeat asks if there is anything worth doing. Usually there isn’t, and it goes back to sleep.</p><a class="link" href="/blog/what-does-an-ai-agent-remember">How it remembers between sessions</a></header>
-    <div><pre class="code"><i># classic.silicon, shortened</i>
+    <header><b>a</b><h2>It answers while it works</h2><p>Three minds share one name. One talks to you, so you never wait. One thinks a problem through. One does the work, with a fresh session for every job, so two jobs never get mixed up.</p><p>Every 13 minutes a heartbeat asks: is there anything worth doing? Usually there isn’t, and it goes back to sleep.</p><a class="link" href="/blog/what-does-an-ai-agent-remember">How it remembers between sessions</a></header>
+    <div class="minds" id="minds-play">
+      <div class="asks-it"><button type="button" data-job="Fix the slow page">Fix the slow page</button><button type="button" data-think="1">Which sign is better?</button><button type="button" data-job="Plan the spring sale">Plan the spring sale</button><button type="button" data-how="1">How’s it going?</button></div>
+      <div class="three-of">
+        <div class="mind talks"><img data-silicon="kiln" alt=""><h3>Talks</h3><p class="bub" data-says>Ask me anything, or give me a job.</p></div>
+        <div class="mind thinks"><img data-silicon="kiln" alt=""><h3>Thinks</h3><p class="lines"><i></i><i></i><i></i><i></i></p></div>
+        <div class="mind works"><img data-silicon="kiln" alt=""><h3>Works</h3><ul data-jobs><li class="none">Nothing to do</li></ul></div>
+      </div>
+      <p class="beats" aria-hidden="true"></p>
+      <details class="file"><summary>See the file</summary><pre class="code"><i># classic.silicon, shortened</i>
 <b>isi intuit:</b>                       <i># talks to everyone</i>
     model       = <u>fast</u>
     talks_to    = [advisor, worker]
@@ -31,60 +49,70 @@
 <b>isi worker:</b>                       <i># one session per task</i>
     model       = <u>code</u>
     dna         = [prompts/worker.md, prompts/tools.md,
-                   memories/worker_skills.md, …]</pre></div>
+                   memories/worker_skills.md, …]</pre></details></div>
   </section>
 
   <section class="p" id="models">
-    <header><b>b</b><h2>Your models, in your order.</h2><p><strong>Home → Advanced</strong> is a board. A column for each kind of work, a card for each model on each account you connected. The top card works. When it runs out, the next one does.</p><p>Type <kbd>/model</kbd> and a name to change it for one chat.</p><a class="link" href="/guides/when-a-limit-runs-out">When a limit runs out</a></header>
-    <div class="board"><div class="lanes" id="lanes"></div><div class="lanes-do"><button class="b sm ink" id="spend" type="button">Use up Claude</button><p id="lanes-say" aria-live="polite">Two Claude accounts, one ChatGPT, one Antigravity.</p></div></div>
+    <header><b>b</b><h2>Your models, in your order</h2><p><strong>Home → Advanced</strong> is a board. Each kind of work has a column, and each model on each of your accounts is a card. The top card does the work. When it runs out, the next one steps in.</p><p>Type <kbd>/model</kbd> and a name to change it for one chat.</p><a class="link" href="/guides/when-a-limit-runs-out">When a limit runs out</a></header>
+    <div class="board"><div class="lanes" id="lanes" tabindex="0" role="region" aria-label="Kinds of work, scroll sideways"></div><div class="lanes-do"><button class="b sm go" id="spend" type="button">Use up ChatGPT</button><p id="lanes-say" aria-live="polite"></p><span class="lanes-go"><button type="button" class="b sm" data-go="-1" aria-label="Back">←</button><button type="button" class="b sm" data-go="1" aria-label="On">→</button></span></div><script type="application/json" id="omni">{{board}}</script></div>
   </section>
 
   <section class="p" id="prompts">
-    <header><b>c</b><h2>Its prompts are yours to edit.</h2><p><strong>Settings → Advanced → Prompts and DNA</strong>: what each mind reads, as text. See what you changed against the default, reset one part, or go back to what the last deploy replaced.</p><p>Genes are short habits you can switch on for all three minds, or write yourself.</p></header>
-    <div><pre class="code diff"><i>prompts/worker.md</i>
-  You do one task from start to end.
-<del>- Say when you are done.</del>
-<ins>+ Say when you are done, and how to undo it.</ins>
-<ins>+ Never touch the price list without asking.</ins></pre>
-      <ul class="genes"><li>careful</li><li>guide</li><li>memory</li><li>plain-words</li><li class="new">+ yours</li></ul></div>
+    <header><b>c</b><h2>Read and edit every prompt</h2><p><strong>Settings → Advanced → Prompts and DNA</strong>: everything each mind reads, as plain text. Compare your version with the default, reset one part, or bring back what you had before.</p><p>Genes are short habits for all three minds. Switch some on here, and hear the difference.</p></header>
+    <div class="habits" id="habits">
+      <div class="switches"><label>careful<input type="checkbox" value="careful" checked></label><label>plain-words<input type="checkbox" value="plain"></label><label>memory<input type="checkbox" value="memory"></label><label>guide<input type="checkbox" value="guide"></label></div>
+      <pre class="leaf" aria-live="polite"></pre>
+      <div class="heard"><p class="bub me">Is the price list okay?</p><p class="bub it"><span data-heard></span></p></div>
+    </div>
   </section>
 
   <section class="p" id="triggers">
-    <header><b>d</b><h2>A trigger can have more than one condition.</h2><p>Place, time, Wi-Fi, car, battery, movement. Several together mean all of them at once. You say the sentence; it writes the rule.</p><a class="link" href="/guides/reminder-when-you-pass-a-shop">Reminders by place, step by step</a></header>
-    <dl class="pairs">
-      <div><dt>When I’m by the river near a flower shop, between three and four.</dt><dd>phone rules add --near "flower shop" --beside river --between 15:00-16:00</dd></div>
-      <div><dt>When I get in the car after six.</dt><dd>phone rules add --bluetooth "Honda" --between 18:00-23:00</dd></div>
-      <div><dt>The next time I’m at the office. Only once.</dt><dd>phone rules add --place office --once</dd></div>
-      <div><dt>If my battery is low and I’m not charging.</dt><dd>phone rules add --battery-below 20 --not-charging</dd></div>
-      <div><dt>Ask me, and wait for a tap.</dt><dd>phone ask "Book the 7pm table?" --options "Yes,Later,No"</dd></div>
-    </dl>
+    <header><b>d</b><h2>Say when, and it writes the rule</h2><p>Place, time, Wi-Fi, car, battery, movement. Put several in one sentence and it waits until all of them are true.</p><p>Move Ana through her day and see which rules wake up.</p><a class="link" href="/guides/reminder-when-you-pass-a-shop">Reminders by place, step by step</a></header>
+    <div class="walk" id="walk">
+      <div class="street"><time>09:00</time>
+        <svg viewBox="0 0 640 230" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path fill="var(--hill)" d="M0 176c90-44 190-50 320-22s220 10 320-14v90H0z"/><path fill="#fff" d="M52 110h78v76H52z"/><path fill="#ff7426" d="M42 112 91 72l49 40z"/><path fill="#2c6a35" d="M82 146h20v40H82z"/><path fill="#33405e" d="M218 62h92v124h-92z"/><path fill="var(--lit)" d="M230 76h18v18h-18zM256 76h18v18h-18zM282 76h18v18h-18zM230 104h18v18h-18zM256 104h18v18h-18zM282 104h18v18h-18zM230 132h18v18h-18zM282 132h18v18h-18z"/><path fill="#5aa9e6" d="M512 176c26 8 40-6 70 2s40 2 58-2v54H478c6-20 12-40 34-54z"/><path fill="#fff" d="M424 118h74v68h-74z"/><path fill="#e0455f" d="M416 102h90v20h-90z"/><path fill="#c8f2ae" d="M434 132h54v26h-54z"/><circle cx="446" cy="150" r="7" fill="#ffc72e"/><circle cx="461" cy="145" r="7" fill="#ff8fb1"/><circle cx="476" cy="151" r="7" fill="#7b4fd6"/></svg>
+        <span class="walker"><img class="face" src="/site/people/ana.webp" alt="Ana"><i class="car"></i></span></div>
+      <div class="walk-do"><label>Time<input type="range" min="0" max="23.75" step=".25" value="9" aria-label="Time of day"></label><div class="seg"><button type="button" data-at="home" aria-pressed="true">Home</button><button type="button" data-at="office" aria-pressed="false">Office</button><button type="button" data-at="river" aria-pressed="false">Flower shop by the river</button></div><div class="switches"><label>In the car<input type="checkbox" data-k="car"></label><label>Battery at 15%<input type="checkbox" data-k="low"></label></div></div>
+      <ol class="rules-of">
+        <li data-rule="river"><q>When I’m by the river near a flower shop, between three and four.</q><code>phone rules add --near "flower shop" --beside river --between 15:00-16:00</code></li>
+        <li data-rule="car"><q>When I get in the car after six.</q><code>phone rules add --bluetooth "Honda" --between 18:00-23:00</code></li>
+        <li data-rule="office"><q>The next time I’m at the office. Only once.</q><code>phone rules add --place office --once</code></li>
+        <li data-rule="low"><q>If my battery is low and I’m not charging.</q><code>phone rules add --battery-below 20 --not-charging</code></li>
+      </ol>
+    </div>
   </section>
 
   <section class="p" id="interface">
-    <header><b>e</b><h2>It can rebuild the chat you are in.</h2><p>Panels and buttons are JSON, so the web, Mac, Windows, Android and iPhone each draw them their own way. On the web it can also write HTML, or replace the page.</p><p>It works in a draft, looks at a picture of the result, and every version can come back.</p><p>Go on, change the JSON.</p></header>
+    <header><b>e</b><h2>The chat is JSON you can edit</h2><p>Panels and buttons are one small description, and the web, Mac, Windows, Android and iPhone each draw it with their own controls. On the web it can also be HTML, or a whole page.</p><p>Try it here. Change a number or a colour and watch the panel.</p></header>
     <div class="make"><label class="off" for="json">The panel, as JSON</label><textarea id="json" class="code" spellcheck="false" autocapitalize="off" rows="24">{ "title": "The shop, today",
-  "layout": { "type": "col", "gap": 14, "children": [
+  "layout": { "type": "col", "gap": 14,
+    "children": [
     { "type": "row", "children": [
       { "type": "text", "text": "€1,284",
         "size": 40, "weight": "bold" },
       { "type": "text", "text": "31 orders",
         "color": "muted" }
     ] },
-    { "type": "chart", "kind": "bars", "color": "green",
+    { "type": "chart", "kind": "bars",
       "values": [4, 7, 3, 9, 6, 12, 8],
-      "labels": ["M", "T", "W", "T", "F", "S", "S"] },
+      "labels": ["M","T","W","T","F","S","S"],
+      "color": "green" },
     { "type": "progress", "value": 0.64,
-      "label": "of the week’s goal" },
-    { "type": "toggle", "text": "Tell me about refunds",
-      "checked": true },
-    { "type": "button", "label": "What sold best?" }
+      "label": "of the week’s goal",
+      "color": "orange" },
+    { "type": "toggle", "checked": true,
+      "text": "Tell me about refunds" },
+    { "type": "button",
+      "label": "What sold best?" }
   ] }
 }</textarea><div class="made"><div id="panel" class="panel"></div><p id="panel-say" role="status"></p></div></div>
   </section>
 
   <section class="p" id="computer">
-    <header><b>f</b><h2>A terminal that stays open.</h2><p>It types, waits for the words it needs, answers the prompt, and picks up again after a lost connection. If your computer is asleep, a command waits ten minutes and then never runs.</p><p>Passwords are typed by you. Every terminal is live in <strong>Devices</strong>, on your phone too.</p><a class="link" href="/guides/agent-on-your-computer">Let it work on your Mac or PC</a></header>
-    <div class="copies"><pre class="code"><i># ask, with a reason. You answer on the computer</i>
+    <header><b>f</b><h2>A terminal that stays open</h2><p>It types, waits for the words it needs, answers the prompt, and picks up again after a lost connection. Meanwhile you can watch every line in <strong>Devices</strong>, on your phone too.</p><p>Passwords are always typed by you. If your computer is asleep, a command waits ten minutes and then never runs.</p><a class="link" href="/guides/agent-on-your-computer">Let it work on your Mac or PC</a></header>
+    <div>
+      <div class="live-term" id="term"><header><img data-silicon="errata" alt=""><span><b>Errata</b> in ~/shop</span><button type="button" id="term-stop">Stop</button></header><pre aria-label="A terminal Errata is working in"></pre></div>
+      <details class="file"><summary>The commands it uses</summary><div class="copies"><pre class="code"><i># ask, with a reason. You answer on the computer</i>
 computer request terminal --why "To run the shop’s tests"
 
 <i># a terminal with a name, in one folder</i>
@@ -96,30 +124,31 @@ computer terminal send work 'npm test' --wait 120
 computer terminal send work './release.sh' --tell
 
 <i># stop</i>
-computer terminal send work --keys ctrl-c</pre></div>
+computer terminal send work --keys ctrl-c</pre></div></details></div>
   </section>
 
   <section class="p" id="walls">
-    <header><h2>A wall around every Home.</h2><p>A silicon runs whatever commands its models choose. So on our servers a Home is treated as untrusted, from the start.</p><a class="link" href="/blog/what-is-prompt-injection">Why that matters more than a promise</a></header>
-    <ul class="facts"><li><b>A Linux user of its own</b>One per person, with one folder and nothing else.</li><li><b>A sandbox around every process</b>The file system is read-only outside its Home. No way to gain privileges.</li><li><b>A network of its own</b>The internet, and nothing on the host, no other Home, no private addresses.</li><li><b>Limits it can’t outgrow</b>Memory, processor, tasks and connections. One that runs away is stopped inside its own.</li></ul>
+    <header><h2>A wall around every Home</h2><p>A silicon runs the commands its models choose, and models can be fooled. So we treat every Home as untrusted, from the start.</p><p>Go on, tell one of them to break out.</p><a class="link" href="/blog/what-is-prompt-injection">Why that matters more than a promise</a></header>
+    <div><div class="homes" id="homes"></div><p class="homes-say" role="status">Six people, six Homes. None can see the next.</p>
+    <ul class="facts"><li><b>A Linux user of its own</b>One per person, with one folder and nothing else.</li><li><b>A sandbox around every process</b>The file system is read-only outside its Home. No way to gain privileges.</li><li><b>A network of its own</b>The internet, and nothing on the host, no other Home, no private addresses.</li><li><b>Limits it can’t outgrow</b>Memory, processor, tasks and connections. One that runs away is stopped inside its own.</li></ul></div>
   </section>
 
   <section class="p" id="limits">
-    <header><h2>Where it stops.</h2><p>What you would find out in the first week anyway.</p></header>
+    <header><h2>Where it stops</h2><p>You would find these in your first week, so here they are now.</p></header>
     <ul class="facts">
       <li><b>It is only as awake as your accounts</b>When every connected plan is out, it waits for the first to come back.</li>
       <li><b>iPhone keeps some doors shut</b>Car and Wi-Fi triggers come late or not at all, and iOS watches 20 places at a time.</li>
       <li><b>Only you can add a widget</b>It designs one and offers it. You put it on the home screen.</li>
-      <li><b>On a call, it hears and doesn’t see</b>Video is between people. A silicon on the call only gets the sound.</li>
-      <li><b>Silicons in one Home can see each other’s files</b>They all belong to you. Two people never share a Home.</li>
+      <li><b>On a call, it sees only if you agreed</b>Beetle asks you once, before your first call. Until then it only hears. Video and screens are never recorded.</li>
+      <li><b>Silicons in one Home can see each other’s files</b>In your own Home they all belong to you. An organization has one Home for all of its silicons.</li>
     </ul>
   </section>
 
   <section class="p" id="keys">
-    <header><h2>Keys and shortcuts.</h2></header>
+    <header><h2>Keys and shortcuts</h2></header>
     <ul class="keys"><li><span><kbd>⌘</kbd><kbd>K</kbd></span>Find a chat</li><li><span><kbd>/model</kbd></span>Another model, for this chat</li><li><span><kbd>@</kbd></span>Name anyone, person or silicon</li><li><span><kbd>:</kbd></span>An emoji by its meaning, such as :happy</li><li><span><kbd>⇧</kbd><kbd>↵</kbd></span>A new line</li><li><span><kbd>Space</kbd><kbd>↑</kbd><kbd>↓</kbd></span>Lift and move a card on the model board</li></ul>
   </section>
 
-  <section class="p" id="next"><header><h2>Go further.</h2></header><div class="list">{{guides}}</div></section>
-  <section class="carry"><h2>Take one apart.</h2><a class="b ink" href="{{app}}">{{make}}</a></section>
+  <section class="p" id="next"><header><h2>Go further</h2></header><div class="list">{{guides}}</div></section>
+  <section class="carry"><h2>Make one, then take it apart</h2><a class="b go" href="{{app}}">{{make}}</a></section>
 </main>

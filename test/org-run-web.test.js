@@ -14,8 +14,8 @@ after(async () => { await world?.close(); });
 
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button, a')].filter((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled).find((n) => n.dataset.key === t || n.getAttribute('aria-label') === t || n.textContent.trim() === t); b?.focus(); b?.click(); return !!b; }, what);
-const sure = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('.modal footer button')].find((n) => !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
-const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => n.textContent.includes(t)); b?.click(); return !!b; }, name);
+const sure = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('.modal footer button')].find((n) => !n.closest('[inert]') && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
+const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => !n.closest('[inert]') && n.textContent.includes(t)); b?.click(); return !!b; }, name);
 const set = (win, sel, value, event = 'change') => win.until((s, v, e) => { const n = document.querySelector(s); if (!n) return false; n.focus(); n.value = v; n.dispatchEvent(new Event(e, { bubbles: true })); return true; }, sel, value, event);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const not = (win, sel, text) => win.until((s, t) => ![...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
@@ -188,12 +188,47 @@ test('what people did is there for who may see it, by person and by days; everyb
     assert.ok(was, 'the days can be read out');
     await win.run(() => document.querySelector('[role="slider"]').focus());
     await win.press('ArrowLeft');
-    assert.notEqual(await win.run(() => document.querySelector('[role="slider"]').getAttribute('aria-valuetext')), was);
+    const day = await win.run(() => document.querySelector('[role="slider"]').getAttribute('aria-valuetext'));
+    assert.notEqual(day, was);
+    // Something changes in Acme and the page draws itself again: who steps through the days stays where they were.
+    await win.run(() => { document.querySelector('[role="slider"]').dataset.before = '1'; });
+    await world.ok('c:dev.acme', 'POST', '/api/org/teams', { name: 'Night shift' });
+    await win.until(() => !document.querySelector('[role="slider"]').dataset.before);
+    assert.deepEqual(await win.run(() => { const n = document.querySelector('[role="slider"]'); return [document.activeElement === n, n.getAttribute('aria-valuetext')]; }), [true, day]);
     await shows(theo, '.hub-body', 'What Acme’s admins see about you');
+    await shows(theo, '.hub-body', 'By silicon');
+    // The list of changes is there where the server gives it to them. Where it doesn't, the page says that there is one.
+    const list = (await world.as('c:theo.acme', 'GET', `/api/org/log?limit=30&person=${(await world.ok('c:theo.acme', 'GET', '/api/me')).account.uuid}`)).status === 200;
+    await shows(theo, '.hub-body', list ? 'The same page they see, with only you on it.' : 'They also have a list of what was changed in Acme, by you or about you.');
+    assert.equal(await theo.run(() => [...document.querySelectorAll('.hub-body h3')].some((n) => n.innerText.startsWith('What changed'))), list);
+    await go(win, '#/settings/privacy');
+    await shows(win, '.hub-body', 'The same page they see, with only you on it.');
+    await go(win, '#/org/activity');
     await go(theo, '#/org/activity');
     await shows(theo, '.hub-body', 'Only owners and admins can see this');
     assert.deepEqual([...win.said, ...theo.said.filter((x) => !/403/.test(x))], []);
   } finally { await Promise.all([win.close(), theo.close()]); }
+});
+
+test('a page of the log that comes back empty, with more behind it, is not its end', T, async () => {
+  const win = await open('c:dev.acme', '/#/org');
+  try {
+    await shows(win, '.hub-body', 'Acme');
+    await win.run(() => {
+      const real = window.fetch;
+      const line = (id, text) => ({ id, at: new Date().toISOString(), by: null, what: 'x', about: {}, text, from: 'beetle' });
+      const pages = { '': { items: [], before: 'a' }, a: { items: [], before: 'b' }, b: { items: [line('1', 'The first line.')], before: 'c' }, c: { items: [], before: null } };
+      window.fetch = (at, ...more) => (/^\/api\/org\/log\?/.test(at) ? Promise.resolve(new Response(JSON.stringify(pages[new URLSearchParams(at.split('?')[1]).get('before') || '']), { status: 200 })) : real(at, ...more));
+    });
+    await go(win, '#/org/activity');
+    await shows(win, '.org-page', 'Show more');
+    assert.equal(await win.run(() => document.querySelector('.org-page').innerText.includes('Nothing yet.')), false);
+    await press(win, 'Show more');
+    await shows(win, '.org-log', 'The first line.');
+    await press(win, 'Show more');
+    await win.until(() => !document.querySelector('[data-key="older"]'));
+    assert.deepEqual(win.said, []);
+  } finally { await win.close(); }
 });
 
 test('leaving needs the handle typed, and goes back to one’s own account', T, async () => {

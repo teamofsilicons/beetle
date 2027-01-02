@@ -3,6 +3,7 @@
 // one account of that provider, with how much of its plan is left and when that resets.
 // The shell calls homePage(ctx, main) with ctx = { me, silicons, go(hash), onLeave(fn), homeChanged(view) }.
 import { api, h, icon, modal, toast, oops, spinner, field, confirmBox, menu } from './ui.js';
+import * as measure from './measure.js';
 import { testChat } from './home-chat.js';
 
 const enc = encodeURIComponent;
@@ -131,7 +132,8 @@ const wayDialog = (p) => new Promise((resolve) => {
 // A provider's sign-in happens on its own website, in the person's own browser. What they have to
 // bring back differs: a code the page shows, the address the browser lands on, or nothing at all.
 // So before sending them over, the dialog says what will happen there, in three steps.
-async function connectDialog(p, { account, way } = {}) {
+// `org`: the organization's name, where the Home is one's.
+async function connectDialog(p, { account, way, org = '' } = {}) {
   if (!way && !p.known && p.ways?.length > 1) {
     way = await wayDialog(p);
     if (!way) return { ok: false };
@@ -148,14 +150,14 @@ async function connectDialog(p, { account, way } = {}) {
     // stops listening for Escape and gives the focus back.
     const close = () => shut();
     const stop = () => { open = false; clearTimeout(timer); };
-    const finish = (r) => { result = r; stop(); close(); resolve(r); };
+    const finish = (r) => { result = r; if (r.ok) measure.feature('connect_ai'); stop(); close(); resolve(r); };
     const failed = (err, again = true) => box.replaceChildren(
       h('div', { class: 'note bad' }, saying(err)),
-      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way })); } }, 'Start again')) : null);
+      again ? h('div', {}, h('button', { class: 'btn primary', type: 'button', onclick: () => { stop(); close(); resolve(connectDialog(p, { account: step?.account || account, way, org })); } }, 'Try again')) : null);
     const took = (r) => {
       if (r.kind !== 'done') return false;
       if (r.status === 'authenticated') finish({ ok: true, account: r.account });
-      else failed({ message: r.message || 'That sign-in didn’t go through.' });
+      else failed({ message: r.message || 'That sign-in didn’t go through. Nothing was changed.' });
       return true;
     };
     const waiting = h('div', { role: 'status' }, spinner('Waiting for approval…'));
@@ -206,7 +208,7 @@ async function connectDialog(p, { account, way } = {}) {
       const yours = p.id === 'agy' ? 'Google account' : `${p.name} account`;
       // Whose page they are about to sign in on, with its logo, and that their password stays there.
       const safe = h('div', { class: 'connect-who' }, h('span', { class: 'logo-tile' }, providerIcon(p.id)),
-        h('p', {}, `You sign in on ${site}’s own page. Beetle never sees your password.`));
+        h('p', {}, `You sign in on ${site}’s own page. Beetle never sees your password. ${org ? `${org}’s` : 'Your'} silicons then think with this account, and use up its limits. You can take it out any time.`));
 
       if (step.kind === 'device_code') {
         box.replaceChildren(safe, h('ol', { class: 'tut' },
@@ -230,7 +232,7 @@ async function connectDialog(p, { account, way } = {}) {
           done.replaceChildren(h('span', { class: 'spin' }), 'Verifying…');
           try {
             const r = await post('submit', { code: code.value });
-            if (!took(r)) toast('Not finished yet. Check what you pasted and try again.', 'bad');
+            if (!took(r)) toast(`${site} didn’t take that code. It may be cut off or too old. Please copy all of it once more.`, 'bad');
           } catch (err) {
             if (err.code === 'sign_in_over') { stop(); failed(err); } else oops(err);
           }
@@ -264,14 +266,14 @@ async function connectDialog(p, { account, way } = {}) {
           save.replaceChildren(h('span', { class: 'spin' }), 'Connecting…');
           try {
             const r = await post('submit', { fields: Object.fromEntries(inputs.map(([f, input]) => [f.name, input.value.trim()])) });
-            if (!took(r)) toast('That wasn’t accepted. Check it and try again.', 'bad');
+            if (!took(r)) toast(`${site} didn’t take that. It may be cut off or too old. Please copy all of it once more.`, 'bad');
           } catch (err) { oops(err); }
           save.disabled = false;
           save.textContent = 'Connect';
         });
         box.replaceChildren(
           ...inputs.map(([f, input]) => field(way?.method === 'api_key' && inputs.length === 1 ? wayName(way) : f.label, input)),
-          h('p', { class: 'field-hint' }, 'Kept in your Home, used only by your silicons.'),
+          h('p', { class: 'field-hint' }, `Kept in ${org ? `${org}’s` : 'your'} Home, used only by ${org ? 'its' : 'your'} silicons.${way?.method === 'api_key' ? ` ${site} may bill ${org || 'you'} for what they use.` : ''}`),
           h('div', {}, save));
         return undefined;
       }
@@ -412,8 +414,8 @@ export async function homePage(ctx, main) {
   async function connect(p, account) {
     if (!p.ready) return toast(p.message || `${p.name} isn’t installed on this Home yet.`, 'bad');
     progress('Connecting ' + p.name + '…');
-    const r = await connectDialog(p, { account });
-    if (r.ok) { fresh = r.account; checks.delete(fresh); toast(`${p.name} is connected.`); }
+    const r = await connectDialog(p, { account, org: ctx.me.org?.name || '' });
+    if (r.ok) { fresh = r.account; checks.delete(fresh); toast(`${p.name} is connected. ${ctx.me.org ? `${ctx.me.org.name}’s` : 'Your'} silicons can use it now.`); }
     if (alive) await load(r.ok ? 'connected' : '');
     return undefined;
   }
@@ -491,17 +493,17 @@ export async function homePage(ctx, main) {
 
   // One account: its name (click to rename), what is left of each limit, and a menu for the rest.
   function card(p, a) {
-    const name = h('button', { class: 'acct-name', type: 'button', title: 'Rename', 'data-key': `name:${a.id}` }, a.name);
+    const name = h('button', { 'data-count': 'home.rename', class: 'acct-name', type: 'button', title: 'Rename', 'data-key': `name:${a.id}` }, a.name);
     name.addEventListener('click', () => rename(a, name));
     const more = h('button', { class: 'btn sm ghost icon acct-more', type: 'button', title: 'More', 'aria-label': `More for ${a.name}`, 'aria-haspopup': 'menu', 'data-key': `more:${a.id}` }, icon('dots-three'));
     more.addEventListener('click', () => menu(more, [
-      a.connected ? { label: 'Check that it works', icon: 'pulse', run: () => ping(a) } : null,
+      a.connected ? { count: 'home.check', label: 'Check that it works', icon: 'pulse', run: () => ping(a) } : null,
       a.connected ? { label: 'Try it in a chat', icon: 'chats-circle', run: () => talk(p, a) } : null,
       'sep',
-      a.connected ? { label: 'Sign in again', icon: 'arrow-clockwise', run: () => connect(p, a.id) } : null,
-      { label: 'Rename', icon: 'pencil-simple', run: () => rename(a, name) },
+      a.connected ? { count: 'home.again', label: 'Sign in again', icon: 'arrow-clockwise', run: () => connect(p, a.id) } : null,
+      { count: 'home.rename', label: 'Rename', icon: 'pencil-simple', run: () => rename(a, name) },
       'sep',
-      { label: 'Remove', icon: 'trash', danger: true, run: () => remove(p, a) },
+      { count: 'home.disconnect', label: 'Remove', icon: 'trash', danger: true, run: () => remove(p, a) },
     ]));
     // With meters on the card the badge would only repeat them, so it shows only for the other states.
     const metered = a.connected && a.meters.length > 0;
@@ -510,7 +512,7 @@ export async function homePage(ctx, main) {
       a.named && a.plan ? h('small', { class: 'acct-note' }, a.plan) : null,
       metered ? h('div', { class: 'meters' }, a.meters.map(meterRow))
         : a.connected ? h('p', { class: 'acct-note' }, a.error ? 'Usage can’t be read right now' : 'No usage reported')
-          : h('div', {}, h('button', { class: 'btn sm primary', type: 'button', 'data-key': `sign-in:${a.id}`, onclick: () => connect(p, a.id) }, 'Sign in')),
+          : h('div', {}, h('button', { 'data-count': 'home.again', class: 'btn sm primary', type: 'button', 'data-key': `sign-in:${a.id}`, onclick: () => connect(p, a.id) }, 'Sign in')),
       a.connected ? checkLine(a) : null);
   }
 
@@ -523,7 +525,7 @@ export async function homePage(ctx, main) {
         h('div', { class: 'grow' }, h('b', {}, p.name), !p.known && p.about ? h('small', {}, p.about) : null)),
       p.accounts.map((a) => card(p, a)),
       p.ready
-        ? h('button', { class: `acct-add${some ? '' : ' lone'}`, type: 'button', 'data-key': `add:${p.id}`, onclick: () => connect(p) }, icon('plus'), some ? 'Add account' : `Connect ${p.name}`)
+        ? h('button', { 'data-count': 'home.connect', class: `acct-add${some ? '' : ' lone'}`, type: 'button', 'data-key': `add:${p.id}`, onclick: () => connect(p) }, icon('plus'), some ? 'Add account' : `Connect ${p.name}`)
         : h('div', { class: 'acct-note boxed' }, icon('warning-circle'), p.message || 'Not installed yet'));
   }
 

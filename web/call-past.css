@@ -33,4 +33,3 @@ button.past-time { cursor: pointer; }
 .modal .past-foot:empty { display: none; }
 .past-said mark { border-radius: 2px; background: color-mix(in oklab, var(--accent) 18%, transparent); color: inherit; }
 .chat-missed { margin-right: 5px; color: var(--tone-coral-ink, var(--danger)); font-size: 13px; vertical-align: -1px; }
-.chat-row[aria-current="true"] .chat-missed { color: inherit; }

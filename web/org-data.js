@@ -5,6 +5,7 @@
 import { api, h, icon, oops } from './ui.js';
 import { onSwitch } from './whose.js';
 import { failed, saying } from './org-parts.js';
+import { askAgain } from './accounts-here.js';
 
 const kept = new Map();
 const pages = new Set();
@@ -53,11 +54,13 @@ export function livePage(ctx, box, { still = () => true, from, draw, gone = null
       if (!there) { box.replaceChildren(problem ? failed(problem, page.again) : lines()); return; }
       const data = Object.fromEntries(all.map((n) => [n.name, kept.get(n.path)]));
       const away = org?.state === 'old' || data.org?.state === 'old';
+      const again = org?.state === 'sign_in';                // changes need a yes of theirs that this sign-in doesn't have yet
       redrawn(box, () => box.replaceChildren(...[
         problem ? h('div', { class: 'note org-again', role: 'status' }, h('p', {}, `This is from before. ${saying(problem)}`), h('button', { class: 'btn sm', type: 'button', onclick: page.again }, 'Try again')) : null,
         away ? h('div', { class: 'note', role: 'status' }, `You can chat as always. Changes to ${org.name} have to wait: Silicon Organizations isn’t answering right now.`) : null,
+        again && !away ? askAgain('', location.hash) : null,
         draw(data, page)].flat(2).filter(Boolean)));
-      if (away) for (const n of box.querySelectorAll('[data-changes]')) n.disabled = true;
+      if (away || again) for (const n of box.querySelectorAll('[data-changes]')) n.disabled = true;
     },
     async again() {
       const mine = ++asked;

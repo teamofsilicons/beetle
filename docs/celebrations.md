@@ -48,10 +48,11 @@ changed in its text. Each picture is there as SVG and as PNG at three times its 
 
 - **Garland**, 640 × 24: along the top of the list, behind the buttons. Nothing hangs over the beetle, so its antennae have room.
 - **Charm**, 40 × 40 around the beetle of 28: a paper hat, a lamp, a flower. Only Beetle's own mark wears it, never an organization's logo.
-- **Wash**: a soft colour behind the list, one for light and one for dark.
 - **Picture**, 320 × 180, with the greeting: in *the place*, see below.
 - **Opening**, once a day on a device: the garland comes down, the charm pops on, a few small shapes move once, and where the picture isn't on
   screen the greeting stands for five seconds in the place of Beetle's name.
+
+The list behind it keeps its own colour, near-white or dark, on every day.
 
 What holds for all of it: it covers, delays and moves nothing that somebody works with. It is never over a chat or a call. It stands still after the
 opening, so scrolling costs nothing. With reduced motion there is no movement. No flag, no god, no holy script, and nobody's holy signs
@@ -76,7 +77,7 @@ opening of that day has it at once. In the list, room is made or taken away only
   "day": "2027-10-29", "again_in": 43180,
   "look": {
     "pictures": { "garland": { "svg": "/celebrate/…", "png": "/celebrate/…", "width": 640, "height": 24 }, "charm": { "…": "…" } },
-    "wash": { "light": "#fdf8ef", "dark": "#211b14" }, "title": "Happy Diwali",
+    "title": "Happy Diwali",
     "opening": { "words": "Happy Diwali", "moves": "rise", "shapes": ["glow", "dot"], "colours": ["#f4b43a"] }
   },
   "place": [{ "kind": "celebration", "id": "celebration-2027-10-29-2027-10-29", "title": "Happy Diwali, Dev", "picture": { "…": "…" }, "alt": "…", "press": null }]

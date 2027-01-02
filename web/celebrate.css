@@ -4,17 +4,16 @@
 .worn ~ * { position: relative; }
 .worn-garland { position: absolute; left: 0; right: 0; top: 0; height: 24px; background: no-repeat 0 0 / 640px 24px; }
 /* The beetle is 28 wide at 14; what it wears is drawn on 40 around it. Only Beetle's own mark wears anything: never the logo of an organization. */
-.worn-charm { position: absolute; z-index: 1; left: 8px; top: 8px; width: 40px; height: 40px; pointer-events: auto; border-radius: var(--radius-control); }
+.worn-charm { position: absolute; z-index: 1; left: 8px; top: 6px; width: 40px; height: 40px; pointer-events: auto; border-radius: var(--radius-control); }
 .worn-charm img { display: block; }
 .side-top:not(:has(.brand .logo-img)) .worn-charm { display: none; }
 .worn:has(.worn-charm) { z-index: 1; }
 
 /* The greeting, where the name is, for a few seconds. */
-.worn-words { position: absolute; left: 51px; top: 0; display: flex; align-items: center; max-width: calc(100% - 51px - 130px); height: 56px; font-size: 14.5px; line-height: 1.15; font-weight: 500; letter-spacing: -.01em; text-wrap: balance; pointer-events: none; animation: worn-say .5s var(--ease-enter) both; }
+.worn-words { position: absolute; left: 51px; top: 0; display: flex; align-items: center; max-width: calc(100% - 51px - 80px); height: 52px; font-size: 14.5px; line-height: 1.15; font-weight: 500; letter-spacing: -.01em; text-wrap: balance; pointer-events: none; animation: worn-say .5s var(--ease-enter) both; }
 .worn-words.out { opacity: 0; transition: opacity .35s var(--ease-standard); }
 .brand-name { transition: opacity .35s var(--ease-standard); }
 .side[data-opening="words"] .brand-name { opacity: 0; }
-.side-top:has(.side-search:not([hidden])) .worn-words { display: none; }
 .side[data-opening] .worn-garland { animation: worn-hang .9s var(--ease-spring) both; }
 .side[data-opening] .worn-charm img { animation: worn-on .7s .25s var(--ease-spring) both; }
 @keyframes worn-hang { from { transform: translateY(-26px); } }
@@ -22,7 +21,7 @@
 @keyframes worn-say { from { opacity: 0; transform: translateY(4px); } }
 
 /* A few small shapes, once. */
-.worn-bits { position: absolute; left: 0; right: 0; top: 0; height: 56px; pointer-events: none; }
+.worn-bits { position: absolute; left: 0; right: 0; top: 0; height: 52px; pointer-events: none; }
 .worn-bits i { position: absolute; left: var(--x); top: 0; width: 6px; height: 6px; background: var(--c); scale: var(--s); opacity: 0; animation: 1.7s calc(var(--t) * 45ms + .2s) var(--ease-standard) both; will-change: transform, opacity; }
 .worn-bits i:is(.dot, .spark, .glow) { border-radius: 50%; corner-shape: round; }
 .worn-bits i.dot { width: 5px; height: 5px; }

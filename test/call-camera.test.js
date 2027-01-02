@@ -184,7 +184,7 @@ test('LiveKit refuses it halfway: the camera is off, it says so, and the button 
 });
 
 test('refused, none there, or taken: one line each, and the button works again', async () => {
-  for (const [e, text, refused] of [[no('NotAllowedError', 'Permission denied'), 'Beetle can’t use your camera.', true], [no('NotFoundError'), 'No camera was found.'], [no('NotReadableError'), 'Your camera is in use by another app.']]) {
+  for (const [e, text, refused] of [[no('NotAllowedError', 'Permission denied'), 'Your browser doesn’t let Beetle use the camera.', true], [no('NotFoundError'), 'No camera was found.'], [no('NotReadableError'), 'Your camera is in use by another app.']]) {
     const b = browser();
     const r = aRoom();
     const c = mine(b);
@@ -203,7 +203,7 @@ test('refused, none there, or taken: one line each, and the button works again',
 });
 
 test('unplugged, stopped or forbidden in the middle of the call', async () => {
-  for (const [how, text] of [['unplugged', 'Your camera was unplugged.'], ['stopped', 'Your camera stopped.'], ['forbidden', 'Beetle can’t use your camera.']]) {
+  for (const [how, text] of [['unplugged', 'Your camera was unplugged.'], ['stopped', 'Your camera stopped.'], ['forbidden', 'Your browser doesn’t let Beetle use the camera.']]) {
     const b = browser();
     const r = aRoom();
     const c = mine(b);

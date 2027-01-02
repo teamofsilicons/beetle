@@ -79,9 +79,9 @@ test('a yes to another notice than today’s, older or newer, is not one to this
 
 test('it says what happens to the sound and the video, and every request that brings a grant goes by it', () => {
   assert.deepEqual([...TEXT, CHANGED], [
-    'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.',
-    'Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.',
-    'This has changed: silicons can now see video and shared screens on calls.',
+    'Every call is recorded and written down, so you can look up later what was said. Everyone who was on it can do that too. Video isn’t recorded.',
+    'Silicon Ring keeps the recording, and Deepgram writes down what’s said. When a silicon is on the call, OpenAI hears it, and sees your camera or your screen while you share them.',
+    'New since you agreed: silicons can now see your camera and your screen while you share them.',
   ]);
   // The page's own code: the word comes from the kept yes alone, with each of the requests a grant comes back from.
   const page = fs.readFileSync(new URL('../web/tabhost.js', import.meta.url), 'utf8');
