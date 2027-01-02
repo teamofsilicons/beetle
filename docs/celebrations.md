@@ -93,7 +93,8 @@ choice in Settings with all its words; `{date}` in them is for the app, which wr
 ## Switching it off for everybody
 
 In the admin panel, for owners and admins: one celebration, one country, or everything, until it is over by itself or until somebody switches it on
-again. Birthdays have one switch for all, and the panel shows nobody's. It is kept in `data/celebrations/off.json`, so it stays off after a restart.
+again. What comes twice within weeks, like Christmas in December and in January, is switched off for the days that are meant. Birthdays have one switch for
+all, and the panel shows nobody's. It is kept in `data/celebrations/off.json`, so it stays off after a restart.
 Every open page and app hears of it at once over the live feed; one whose feed was away asks as soon as it is back. So it is gone within a minute wherever
 Beetle is open. `celebrations-admin.js` says what each function takes and answers.
 

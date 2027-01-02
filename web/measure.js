@@ -9,10 +9,12 @@
 //           measure.time('start', ms)                or: const done = measure.clock('open_chat'); … done();
 //           measure.notification('message', 'opened')                  measure.call({ call: 'audio', ms, quality, ended })
 //           measure.step('connect')                  a step of setting up is on screen
-//   site:   measure.site()                           the card in a corner, and the page that is open
+//   site:   measure.site()                           the card in a corner, the page that is open, and "Privacy choices" at the
+//                                                    end of the page's <footer>, which opens the card again
 //
-// The server decides whether a card is shown, which one, and its words, and whether anything may be told (`counting`). Until
-// it may, nothing is kept here and nothing is sent. Nothing is ever written to this device from here.
+// The server decides whether a card is shown, which one, and its words, and whether anything may be told (`counting`). Where a
+// yes has to come first, the card only comes once a silicon has answered them, so it is asked about again when they come back
+// to the page. Until something may be told, nothing is kept here and nothing is sent. Nothing is ever written to this device from here.
 //
 // Of an error only the place goes out: one of our own files and the line. Never its words, which can hold a name.
 
@@ -57,7 +59,11 @@ function about() {
 // ---------- asking the server ----------
 
 // Not api() of ui.js: a page that can't count says nothing about it, and nobody is signed out or held up by it.
+let asked = 0;
+// Somebody who may be asked later: no card and no yes yet, and nothing that settles it.
+const waits = () => !onSite && state && !state.settled && !state.card && !state.on;
 async function ask(method, body, { quietly = true } = {}) {
+  asked = Date.now();
   const res = await fetch(method === 'GET' || method === 'DELETE' ? `/api/measure?zone=${encodeURIComponent(zone || '')}` : '/api/measure', { method, keepalive: method === 'POST', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
   build ||= res.headers.get('x-beetle-build') || '';
   if (res.ok) return res.json();
@@ -72,35 +78,70 @@ function took(next) {
   if (state.counting && !was?.counting) { did = [...(was ? [screen_ && { screen: screen_ }, step_ && { step: step_ }].filter(Boolean) : early), ...(onSite ? [{ page: location.pathname }] : [])]; front = 0; if (onSite) send(); }
   if (!state.counting) did = [];
   early = [];
+  choices();
   draw();
   return state;
 }
 
 // ---------- the card ----------
 
-const make = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k === 'onclick') el.addEventListener('click', v); else el.setAttribute(k, v); el.append(...kids); return el; };
-const place = make('div', { class: 'count-place' });
+const make = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k === 'onclick') el.addEventListener('click', v); else if (v !== undefined) el.setAttribute(k, v); el.append(...kids.filter(Boolean)); return el; };
+const box = make('div', {});
+// What is said after an answer, in the card's place for a moment. A screen reader reads it out; the focus stays where it is.
+const line = make('p', { class: 'count-said', role: 'status' });
+const place = make('div', { class: 'count-place' }, box, line);
+const SAID = 7000;
+let saying = 0;
 let seen = 0;
 let telling = false;
+let link = null;                            // "Privacy choices", on our site
+let open = false;                           // the card was opened from there
 // The card's place: always this one element, empty while there is no card.
 export const card = () => place;
+function say(text) { clearTimeout(saying); line.textContent = text; if (text) saying = setTimeout(say, SAID, ''); }
 function draw() {
-  const words = state?.text.card;
-  if (!words) { place.replaceChildren(); place.removeAttribute('data-card'); return; }
-  if (place.dataset.card === state.card) return;
-  place.dataset.card = state.card;
-  const button = (answer) => make('button', { type: 'button', onclick: () => press(answer) }, words[answer]);
-  const title = make('h2', { id: 'count-title' }, words.title);
-  place.replaceChildren(make('section', { class: 'count-card', 'aria-labelledby': 'count-title' }, title, make('p', {}, words.text, ' ', make('a', { href: words.more.link, ...(onSite ? {} : { target: '_blank' }) }, words.more.text)), make('div', { class: 'count-do' }, button('no'), button('yes'))));
+  const again = open ? state?.text.choices : null;
+  const words = again ? again.card : state?.text.card;
+  link?.setAttribute('aria-expanded', String(!!again));
+  if (!words && !again) { box.replaceChildren(); delete place.dataset.card; return; }
+  const which = again ? `again ${again.now}` : state.card;
+  if (place.dataset.card === which) return;
+  place.dataset.card = which;
+  say('');
+  const button = (answer) => make('button', { type: 'button', 'aria-label': words.spoken[answer], onclick: () => press(answer, words) }, words[answer]);
+  const here = box.contains(document.activeElement);
+  box.replaceChildren(make('section', { class: 'count-card', tabindex: '-1', ...(words ? { 'aria-labelledby': 'count-title' } : { 'aria-label': again.title }) },
+    words && make('h2', { id: 'count-title' }, words.title),
+    words && make('p', {}, words.text, ' ', make('a', { href: words.more.link, 'aria-label': words.spoken.more, ...(onSite ? {} : { target: '_blank' }) }, words.more.text)),
+    again && make('p', { class: 'count-now' }, again.now),
+    make('div', { class: 'count-do' }, ...(words ? [button('no'), button('yes')] : [make('button', { type: 'button', onclick: shut }, again.close)]))));
+  if (again && here) box.firstElementChild.focus();
 }
-async function press(answer) {
-  for (const b of place.querySelectorAll('button')) b.disabled = true;
-  try { await put({ answer }); } catch { for (const b of place.querySelectorAll('button')) b.disabled = false; }
+async function press(answer, words) {
+  for (const b of box.querySelectorAll('button')) b.disabled = true;
+  try { await put({ answer }); } catch { for (const b of box.querySelectorAll('button')) b.disabled = false; return; }
+  shut();
+  // A yes to words that have changed meanwhile is none: the new card is up instead.
+  if (answer === 'no' || state.on) say(words.said[answer]);
 }
 const put = async (body) => took(await ask('PUT', { ...body, ...(body.answer && { words: state.words }), zone }, { quietly: false }));
+// "Privacy choices": the card once more, whatever was answered, with how it stands now.
+function choices() {
+  const title = state?.text.choices?.title;
+  const foot = document.querySelector('footer');
+  if (link || !title || !foot) return;
+  link = make('button', { type: 'button', class: 'count-choices', 'aria-expanded': 'false', onclick: () => { if (open) { shut(); return; } open = true; draw(); box.firstElementChild?.focus(); } }, title);
+  foot.append(make('p', {}, link));
+}
+function shut() {
+  const was = open;
+  open = false;
+  draw();
+  if (was) link.focus();
+}
 // Whether the card is really in front of them: on the page, on screen, and not under something else.
 function inFront() {
-  const at = place.firstElementChild?.getBoundingClientRect();
+  const at = box.firstElementChild?.getBoundingClientRect();
   if (!at?.width || !at.height || document.visibilityState !== 'visible' || busy()) return false;
   const [x, y] = [at.left + at.width / 2, at.top + at.height / 2];
   return x > 0 && y > 0 && x < window.innerWidth && y < window.innerHeight && place.contains(document.elementFromPoint(x, y));
@@ -136,7 +177,8 @@ function tick() {
 function began() {
   if (!document.querySelector('link[href="/measure.css"]')) document.head.append(make('link', { rel: 'stylesheet', href: '/measure.css' }));
   setInterval(tick, 1000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') send(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') send(); else if (waits() && Date.now() - asked > EVERY * 1000) ask('GET').then(took, () => {}); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && place.contains(e.target)) shut(); });
   window.addEventListener('pagehide', send);
   // A control, by the name it has in our code.
   document.addEventListener('click', (e) => { const name = e.target instanceof Element && e.target.closest('[data-count]')?.getAttribute('data-count'); if (name) control(name); }, true);

@@ -6,7 +6,8 @@
 // then what the host says now, then whatever the live feed brings. A refresh that fails never
 // empties it. On a narrow screen Beetle is one pane at a time, like messages on a phone: the list,
 // or a chat or a page with a way back to the list.
-import { api, h, icon, avatar, groupAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce } from './ui.js';
+import * as whose from './whose.js';
+import { api, h, icon, avatar, groupAvatar, orgAvatar, toast, oops, modal, confirmBox, spinner, setApprover, onBuild, when, menu, debounce } from './ui.js';
 import * as tabhost from './tabhost.js';
 import * as social from './social.js';
 import * as homeMod from './home.js';
@@ -18,6 +19,7 @@ import * as devices from './devices.js';
 import * as fresh from './fresh.js';
 import * as updates from './updates.js';
 import * as oncall from './oncall.js';
+import * as prefs from './prefs.js';
 import { restored as callRestored } from './call-past.js';
 import { notice } from './call-notice.js';
 import * as people from './people.js';
@@ -27,7 +29,16 @@ import { settingsPage } from './settings.js';
 import { oneLine } from './one-line.js';
 import * as group from './group.js';        // a group's own page, and the page its link opens
 import { makeHub, isSection } from './hub.js';     // Settings: everything that is not a chat
+import { addressOf } from './hub-sections.js';
+import { sectionAt } from './org-sections.js';     // and the pages of an organization in it
+import * as orgData from './org-data.js';
 import { footPanel } from './foot.js';
+import * as accounts from './accounts-here.js';     // everybody signed in on this device
+import { inviteDialog } from './org-invite.js';
+import { inNote } from './org-join.js';
+import { askPage } from './org-ask.js';
+import { oneHome } from './org-parts.js';
+import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
 import * as celebrate from './celebrate.js';
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
@@ -49,6 +60,10 @@ const app = {
   leave: [], route: null, token: 0, filter: '', kinds: new Set(), focus: null, fresh: null, jump: null,
 };
 const member = () => !!app.me?.member;
+// What this account may do here. In an organization it goes by what its owners and admins gave, and changes with it.
+const can = (what) => member() && (app.me.can ? !!app.me.can[what] : true);
+const makes = () => can('make');
+const seesHome = () => can('home');
 const mine = () => app.silicons.filter((s) => s.role !== 'guest');
 const firstName = (name) => String(name || '').split(/\s+/)[0];
 
@@ -59,22 +74,32 @@ const narrow = () => mq.matches;
 document.documentElement.classList.toggle('narrow', narrow());
 
 // ---------- what this browser remembers, so Beetle opens with the list already there ----------
-const snapKey = () => `beetle:snap:${app.me.account.id}`;
+// For each account apart, with what it may do, so that switching to it shows it whole before any answer comes.
+const snapOf = (id) => `beetle:snap:${id}`;
+const snapKey = () => snapOf(app.me.account.id);
 let signingOut = false;                     // the page is about to start over: nothing more is kept
+const snapped = (id) => { try { const d = JSON.parse(localStorage.getItem(snapOf(id)) || 'null'); return d?.v === 1 ? d : null; } catch { return null; } };
 function loadSnap() {
-  try {
-    const d = JSON.parse(localStorage.getItem(snapKey()) || 'null');
-    if (d?.v !== 1) return false;
-    app.rail = { ...app.rail, ...d.rail };
-    app.silicons = d.silicons || [];
-    app.home = d.home || null;
-    return true;
-  } catch { return false; }
+  const d = snapped(app.me.account.id);
+  if (!d) return false;
+  app.rail = { ...app.rail, ...d.rail };
+  app.silicons = d.silicons || [];
+  app.home = d.home || null;
+  wishes.recall(d.wishes);
+  return true;
 }
-const saveSnap = debounce(() => {
+function saveSnapNow() {
   if (signingOut || !app.me?.account) return;
-  try { localStorage.setItem(snapKey(), JSON.stringify({ v: 1, rail: app.rail, silicons: app.silicons, home: app.home })); } catch { /* full, or private mode */ }
-}, 600);
+  try { localStorage.setItem(snapKey(), JSON.stringify({ v: 1, me: app.me, rail: app.rail, silicons: app.silicons, home: app.home, wishes: wishes.known() })); } catch { /* full, or private mode */ }
+}
+const saveSnap = debounce(saveSnapNow, 600);
+// The chat that was open last, for each account. The one name there was before is the individual account's.
+const lastKey = () => `beetle:last:${app.me.account.id}`;
+const lastOpen = {
+  get() { try { return localStorage.getItem(lastKey()) || (app.me.org ? null : localStorage.getItem('beetle:last')); } catch { return null; } },
+  set(href) { try { localStorage.setItem(lastKey(), href); if (!app.me.org) localStorage.removeItem('beetle:last'); } catch { /* full, or private mode: the chat opens all the same */ } },
+  drop() { try { localStorage.removeItem(lastKey()); if (!app.me.org) localStorage.removeItem('beetle:last'); } catch { /* nothing kept */ } },
+};
 function takeNote() {
   try { const note = sessionStorage.getItem(NOTE); sessionStorage.removeItem(NOTE); return note; } catch { return null; }
 }
@@ -159,7 +184,7 @@ let feedGone = false;                       // a host from before the feed: the 
 function openFeed() {
   clearTimeout(feedTimer);
   feed?.close();
-  const es = new EventSource(`/api/feed?tab=${enc(tabId)}&says=1`);
+  const es = new EventSource(`/api/feed?tab=${enc(tabId)}&says=1&beside=1`);     // the other accounts of this browser come along (`for`)
   feed = es;
   es.onopen = () => { feedFails = 0; };
   es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch { return; } onFeed(ev); };
@@ -203,13 +228,19 @@ function toChat(ev, event) {
   if (key) tabhost.deliver(key, event);
 }
 function onFeed(ev) {
+  if (ev.for && ev.for !== app.me?.account?.id) { besides(ev); return; }
   switch (ev.type) {
+    case 'org': orgData.changed(ev.change); if (ev.change === 'silicons') loadSilicons().catch(() => {}); break;
+    case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
+    case 'accounts': accounts.load().catch(() => {}); break;
+    case 'account.gone': ended(); break;
+    case 'notify': accounts.heard(app.me.account.id, { notify: mutedNow(ev) }); break;
     case 'attention': notify.setHow(ev); break;
     case 'hello': {
       const heard = here.again();
       if (app.rail.dm !== !!ev.dm) { app.rail.dm = !!ev.dm; scheduleSide(); }
       if (feedSeen) {
-        refreshDownload();
+        readMe();
         loadRail();
         tabhost.resync();
         celebrate.ask();
@@ -234,6 +265,7 @@ function onFeed(ev) {
       saveSnap();
       break;
     case 'rail.gone':
+      if (!ev.hidden && currentKey() === ev.key && ev.key.startsWith('s:')) taken(ev.key);
       if (!ev.hidden && String(ev.key || '').startsWith('s:')) app.silicons = app.silicons.filter((x) => `s:${x.handle}` !== ev.key);
       dropItem(ev.key);
       break;
@@ -272,9 +304,17 @@ function onFeed(ev) {
     case 'phone': phone.load(); break;
     case 'silicon-requests': wishes.load(); break;
     case 'computer': devices.changed(); break;             // what silicons do on their computers
-    case 'app': refreshDownload(); break;
+    case 'app': readMe(); break;
     default: break;
   }
+}
+
+// Something for another account that is signed in here: what is unread there, and what it says of itself.
+const mutedNow = (ev) => { const m = ev.mute; const on = !!m && (!m.until || Date.parse(m.until) > Date.now()); return { muted: on, muted_until: on ? m.until || null : null, quiet_now: false }; };
+function besides(ev) {
+  if (ev.type === 'rail.unread') accounts.heard(ev.for, { unread: { chats: Number(ev.chats) || 0, calls: Number(ev.calls) || 0 } });
+  else if (ev.type === 'notify') accounts.heard(ev.for, { notify: mutedNow(ev) });
+  else if (ev.type === 'account.gone') accounts.load().catch(() => {});
 }
 
 // ---------- the chat on screen ----------
@@ -483,6 +523,14 @@ function dropItem(key) {
   }
 }
 
+// A silicon of their organization they were talking to left the list: when that is because who can use it was changed, it says so.
+async function taken(key) {
+  const name = app.me.org && itemByKey(key)?.title;           // the list of silicons may have been read again already, without it
+  const why = name && await api(`/api/silicons/${enc(key.slice(2))}`).then(() => null, (e) => e.code);
+  if (why !== 'no_right') return;
+  modal({ title: `${name} isn’t available to you any more`, body: h('p', { class: 'lead' }, `Somebody at ${app.me.org.name} changed who can use it. If you still need it, ask an owner or admin.`), actions: [{ label: 'OK', kind: 'primary' }] });
+}
+
 // A host from before the list existed: the silicons alone.
 const fromSilicons = () => app.silicons.map((s) => ({
   key: `s:${s.handle}`, kind: 'silicon', href: `#/s/${s.handle}`, cid: null, title: s.displayName, id: s.id, uuid: s.uuid || null, pfp: s.pfp || null, seed: s.seed || null,
@@ -575,10 +623,10 @@ async function loadSilicons() {
   saveSnap();
 }
 async function loadHome() {
-  if (!member()) { app.home = null; return; }
+  if (!seesHome()) { app.home = null; return; }
   const who = app.me.account.id;
   const accept = (v) => {
-    if (app.me?.account?.id !== who || v.carbon !== who || (app.home?.checkedAt && app.home.checkedAt > v.checkedAt)) return;
+    if (app.me?.account?.id !== who || v.carbon !== homeMod.homeKey(app.me) || (app.home?.checkedAt && app.home.checkedAt > v.checkedAt)) return;
     app.home = v;
     app.homeFailed = false;
     if (app.side) scheduleSide();
@@ -617,7 +665,7 @@ function hoverAhead(e, it) {
 function go(hash) {
   if (location.hash === hash) { route(); return; }
   if (overWindow(parseRoute(hash))) { hubGo(hash); return; }
-  if (hub.on && under?.hash === hash) { closeHub(); return; }
+  if (over() && under?.hash === hash) { closeHub(); return; }
   // A chat or page opened from the list on a narrow screen remembers it: its way back is then the
   // browser's own Back, so a swipe back and the button agree.
   if (narrow() && app.route?.name === 'list' && hash !== '#/') {
@@ -651,7 +699,7 @@ function toggleSearch(open) {
   if (toggle.hidden === open) return;
   toggle.hidden = open;
   app.search.parentElement.hidden = !open;
-  app.side.querySelector('.brand span').hidden = open;
+  app.side.querySelector('.brand-name').hidden = open;
   if (!open) { app.search.value = ''; setFilter(''); }
 }
 
@@ -679,7 +727,7 @@ const ctx = {
   },
   dropped(handle) {
     app.silicons = app.silicons.filter((x) => x.handle !== handle);
-    if (localStorage.getItem('beetle:last') === `#/s/${handle}`) localStorage.removeItem('beetle:last');
+    if (lastOpen.get() === `#/s/${handle}`) lastOpen.drop();
     dropItem(`s:${handle}`);
   },
   homeChanged(view) { app.home = view; app.homeFailed = false; scheduleSide(); saveSnap(); },
@@ -688,8 +736,15 @@ const ctx = {
   // For Settings: the chats of the list, their pictures, and the way out.
   items: () => app.rail.items,
   picOf: (it) => picOf(it),
-  signOut: () => signOut(),
+  signOut: (all) => signOut(all),
+  tookMe: (m) => tookMe(m),
+  firstSteps: (at) => firstSteps(at),
+  // For a page that shows the silicons and the Home as they are now: told when one of them is another one. Answers how to stop.
+  onShell(fn) { const one = { fn, was: shellNow() }; shells.add(one); return () => shells.delete(one); },
 };
+const shells = new Set();
+const shellNow = () => JSON.stringify([app.silicons.map((s) => [s.handle, s.displayName, s.description, s.pfp, s.seed, s.stage, s.status?.state, s.use]), app.home?.connected?.map((a) => [a.id, a.name, a.meters?.map((m) => m.used)]), app.home?.ready, wishes.known().items.map((r) => [r.id, r.state, r.stopped])]);
+function tellShells() { if (!shells.size) return; const now = shellNow(); for (const s of [...shells]) if (s.was !== now) { s.was = now; s.fn(); } }
 
 // What a message with no words says in the chat list: what it carries.
 const SENT_WORD = { image: 'Photo', gif: 'GIF', video: 'Video', audio: 'Audio', link: 'Link' };
@@ -1028,23 +1083,137 @@ function renderSignin(note) {
   }).catch(() => art.remove());
 }
 
-// Signing out, or being signed out, starts the page over: nothing of the account stays in it,
-// and its list is not kept in this browser.
-async function signOut() {
-  if (!await confirmBox({ title: 'Sign out of Beetle?', text: 'Signing out deletes unsynced drafts and unsent messages from this browser. Synced drafts stay in your account.', action: 'Sign out', danger: true })) return;
-  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch (e) { oops(e); return; }
+// Signing out of one account opens another that is signed in here, if there is one. The last one, or all of them, starts
+// the page over: nothing of an account stays in it, and its list is not kept in this browser.
+async function signOut(everyone = false) {
+  const me = app.me.account;
+  const many = accounts.several();
+  const gone = everyone ? accounts.all().map((a) => a.account.id) : [me.id];
+  if (!await confirmBox({
+    title: everyone ? `Sign out of all ${gone.length} accounts?` : many ? `Sign out of ${me.id.replace(/^c:/, '')}?` : 'Sign out of Beetle?',
+    text: `Signing out deletes unsynced drafts and unsent messages ${many && !everyone ? 'of this account' : ''} from this browser. Synced drafts stay in your account${everyone ? 's' : ''}.`.replace('  ', ' '),
+    action: everyone ? 'Sign out of all' : 'Sign out', danger: true,
+  })) return;
+  let left;
+  ending = true;                                           // the feed says the same of it in a moment, and has nothing to do then
+  try { left = await api('/api/auth/logout', { method: 'POST', body: everyone ? { all: true } : {} }); } catch (e) { ending = false; oops(e); return; }
   // Drafts and messages not sent go too, as the list does. Being signed out (a session that ran out)
   // keeps them: the carbon did not choose to leave, and gets them back on signing in again.
-  await Promise.all([tabhost.forgetKept(app.me.account.id), forgetOpened()]);
-  history.replaceState(null, '', location.pathname + location.search);
+  await Promise.all([...gone.map((id) => tabhost.forgetKept(id)), forgetOpened()]);
+  for (const id of gone) { dropSnap(id); for (const k of ['last', 'in', 'today', 'opened']) { try { localStorage.removeItem(`beetle:${k}:${id}`); } catch { /* nothing kept */ } } }
+  await accounts.load().catch(() => {});
+  if (left?.next && !everyone) {
+    await switchTo(left.next, '#/', { leaving: true });
+    ending = false;
+    toast(`You’re signed out of ${me.id.replace(/^c:/, '')}.`);
+    return;
+  }
+  accounts.forget();
+  history.replaceState(null, '', '/');
   startOver('');
 }
+const dropSnap = (id) => { try { localStorage.removeItem(snapOf(id)); } catch { /* nothing kept */ } };
 function startOver(note) {
   signingOut = true;
-  try { localStorage.removeItem(snapKey()); } catch { /* nothing kept */ }
+  if (app.me?.account) dropSnap(app.me.account.id);
   if (note) { try { sessionStorage.setItem(NOTE, note); } catch { /* the word is lost, not the sign-out */ } }
   // Signing out leads to the front page. Being signed out leads back in, and says why.
   if (note) location.replace('/signin'); else location.reload();
+}
+// The sign-in this page is for has ended: signed out on another device, by somebody of the organization, or run out. The
+// account used before it opens, with a word why. The last one leads back to signing in.
+let ending = false;
+async function ended() {
+  if (ending || signingOut || !app.me?.account) return;
+  ending = true;
+  try {
+    const was = app.me.account.id;
+    await accounts.load().catch(() => {});
+    const next = accounts.ready().find((a) => a.account.id !== was);
+    const row = accounts.all().find((a) => a.account.id === was);
+    if (row?.state === 'ok') { boot(); return; }          // it was signed in again meanwhile, in another tab
+    dropSnap(was);
+    if (!next) { startOver(accounts.endedWords(row)); return; }
+    await switchTo(next.account.id, '#/', { leaving: true });
+    if (['removed', 'by_admin'].includes(row?.why)) accounts.opened(row); else toast(`${was.replace(/^c:/, '')} was signed out.`, '', { action: { label: 'Sign in again', run: () => accounts.signInAs(was) } });
+  } finally { ending = false; }
+}
+
+// ---------- another account ----------
+// The page goes over to it without being loaded again: what this browser remembers of it is on screen at once, and what
+// Beetle says now follows, as at any start. What belonged to the one before is put away (whose.onSwitch). A call goes on
+// on this page, so during one the other account opens in a tab of its own.
+async function switchTo(id, hash = '#/', { leaving = false, moved = false } = {}) {
+  if (id === whose.account()) { if (!moved) go(hash); return undefined; }
+  if (tabhost.onCall()) { window.open(whose.pageOf(id, hash), '_blank', 'noopener'); return undefined; }
+  if (!leaving) saveSnapNow();
+  tabhost.leaving();                                       // what is being typed is kept, and on its way
+  whose.be(id);
+  if (!moved) history[leaving ? 'replaceState' : 'pushState'](null, '', whose.pageOf(id, hash));     // Back goes to the account before
+  api('/api/device/accounts/use', { method: 'POST', body: { account: id }, device: true }).catch(() => {});
+  return boot(snapped(id));
+}
+// Nothing of the account before stays in this file.
+whose.onSwitch(() => {
+  for (const fn of app.leave.splice(0)) { try { fn(); } catch (e) { console.error(e); } }
+  for (const s of streams.values()) { clearTimeout(s.timer); s.es?.close(); }
+  for (const kept of [streams, atWork, touched, muting, telling, app.kinds]) kept.clear();
+  for (const t of [focusRetry, retryTimer, holdTimer, hoverTimer]) clearTimeout(t);
+  tabhost.closeAll();
+  hub.shut();
+  begin.shut();
+  closeFeed();
+  Object.assign(app, { me: null, silicons: [], home: null, homeFailed: false, hasRail: null, rail: { dm: false, items: [], hidden: [], invitations: [], unread: 0, elsewhere: 0 }, side: null, route: null, filter: '', focus: null, fresh: null, jump: null });
+  app.token += 1;
+  railSeq += 1;
+  focusTold = undefined;
+  focusNext = null;
+  feedGone = focusForce = focusBusy = railFailed = siliconsOld = backing = vacated = sideOwed = pressing = false;
+  railFailing = 0;
+  under = sidebarDrop = dropRow = menuKey = null;
+  footSig = '';
+  Object.assign(dmFind, { q: '', items: [], done: true, enter: null, turn: dmFind.turn + 1 });
+  Object.assign(saidFind, { q: '', items: [], older: null, done: true, problem: '', turn: saidFind.turn + 1 });
+});
+// Back and Forward go between accounts too, where this page was for another one.
+window.addEventListener('popstate', () => {
+  const at = whose.inAddress();
+  if (at && at !== whose.account() && accounts.ready().some((a) => a.account.id === at)) switchTo(at, location.hash, { moved: true });
+  else nameAddress();
+});
+// The address names the account as soon as there is a second one in this browser. Alone, it stays "/".
+function nameAddress() {
+  const id = app.me?.account?.id;
+  const at = whose.inAddress();
+  if (!id || at === id || (!at && !accounts.several())) return;
+  history.replaceState(history.state, '', whose.pageOf(id, location.hash || '#/'));
+}
+accounts.start({ open: (id, hash) => switchTo(id, hash) });
+accounts.onChange(() => { nameAddress(); notice.of(app.me?.account?.id, accounts.ready().map((a) => a.account.id)); if (app.side) renderFoot(); });
+document.addEventListener('keydown', (e) => {
+  const a = app.side && accounts.byKey(e);
+  if (!a || document.querySelector('.modal-back:not(.closing), .call:not(.mini)')) return;
+  e.preventDefault();
+  if (a.account.id === whose.account()) return;
+  if (a.state === 'ok') switchTo(a.account.id); else accounts.opened(a);
+});
+
+// What this account is and may do, read again: its role changed, its organization got another name, or the photo came late.
+async function readMe() {
+  tookMe(await api('/api/me').catch(() => null));
+}
+function tookMe(m) {
+  if (!m?.account || m.account.id !== app.me?.account?.id) return;
+  const was = app.me;
+  app.me = m;
+  if (!app.side) return;
+  saveSnap();
+  renderSide();
+  if (JSON.stringify(was.can) === JSON.stringify(m.can) && was.start === m.start) return;
+  if (seesHome()) checkHome(); else app.home = null;
+  loadSilicons().catch(() => {});
+  // A page that goes by what they may do is drawn again; a chat is left as it is.
+  if (!['chat', 'silicon', 'list'].includes(app.route?.name)) route();
 }
 
 // ---------- the sidebar ----------
@@ -1171,7 +1340,7 @@ function sideGrip() {
 }
 window.addEventListener('resize', () => app.resizeSide?.());
 
-wishes.start({ ctx, go, changed: () => scheduleSide(), again: () => route() });
+wishes.start({ ctx, go, changed: () => { scheduleSide(); saveSnap(); }, again: () => route() });
 function renderShell() {
   document.documentElement.classList.toggle('narrow', narrow());
   tabhost.layout({ narrow: narrow() });
@@ -1215,14 +1384,14 @@ function renderShell() {
     }, FILTERS[value], value === 'requests' ? h('span', { class: 'side-filter-count', hidden: true }) : null))));
   app.side.append(
     h('div', { class: 'side-top' },
-      h('a', { class: 'brand', href: '#/', title: 'Beetle', 'aria-label': 'Beetle' }, logo(), h('span', {}, 'Beetle')),
+      app.brand = h('a', { class: 'brand', href: '#/' }),
       app.searchToggle, field,
       settings, app.compose),
     h('div', { class: 'side-filter' }, filterPills),
     app.list, app.below, app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
-  celebrate.start(app.side, { narrow, redraw: scheduleSide });
+  celebrate.start(app.side, { narrow, redraw: scheduleSide, work: () => !!app.me?.org });
   renderSide();
 }
 // The search as a quick way to a chat: Enter opens the first row, and the list is whole again.
@@ -1253,6 +1422,7 @@ function renderSide() {
   renderList();
   renderFoot();
   countUnread();
+  tellShells();
 }
 
 // "New" offers what this carbon can start; with one thing it just starts it, with none it is not there.
@@ -1260,10 +1430,21 @@ function composeItems() {
   return [
     app.rail.dm ? { label: 'New chat', icon: 'chat-circle', run: () => newChat(false) } : null,
     app.rail.dm ? { label: 'New group', icon: 'users-three', run: () => newChat(true) } : null,
-    member() ? { label: 'New silicon', icon: 'sparkle', run: () => go('#/new') } : null,
+    makes() ? { label: 'New silicon', icon: 'sparkle', run: () => go('#/new') } : null,
   ].filter(Boolean);
 }
+// In an organization its picture and name stand where Beetle's are: which account this is, in the place looked at first.
 function renderTop() {
+  const { org } = app.me;
+  const name = org ? org.name : 'Beetle';
+  const sig = JSON.stringify([name, org?.logo_url]);
+  if (app.brand.dataset.of !== sig) {
+    app.brand.dataset.of = sig;
+    app.brand.title = name;
+    app.brand.href = org ? '#/org' : '#/';                   // in an organization its name leads to its overview
+    app.brand.setAttribute('aria-label', name);
+    app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name', hidden: !app.searchToggle || app.searchToggle.hidden }, name));
+  }
   const items = composeItems();
   const label = items.length === 1 ? items[0].label : 'New';
   app.compose.hidden = !items.length;
@@ -1377,7 +1558,6 @@ function renderList() {
   if (requests || (all && q)) for (const r of waiting) { if (fits(r, r.with?.kind) && (!q || `${r.title || ''} ${r.with?.id || ''}`.toLowerCase().includes(q))) kids.push(requestRow(r, cur)); }
   if (requests && !q) kids.push(...wishes.blocked().map(wishes.blockedRow));
   if (all) {
-    if (!q) kids.push(...[celebrate.top()].filter(Boolean));
     if (!q && asks) kids.push(invitesRow([...wanted, ...waiting], true));
     const invites = rail.invitations.filter((i) => i.kind !== 'request' && (!q || `${i.title || ''} ${i.with?.id || ''}`.toLowerCase().includes(q)));
     if (invites.length) kids.push(invitesRow(invites, false));
@@ -1401,10 +1581,12 @@ function renderList() {
     const [kind] = kinds;
     kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
       icon('plus'), 'Browse on Silicon DM'));
+  } else if (!kids.length && all && narrow() && !app.silicons.length) {
+    kids.push(h('div', { class: 'welcome side-first' }, firstThing()));
   } else if (!kids.length) {
     kids.push(h('div', { class: 'side-none' }, all ? 'No chats yet' : requests ? 'No requests' : kinds.has('unread') ? 'Nothing unread' : 'No chats here'));
   }
-  draw(app.list, kids);
+  draw(app.list, [all && !q && celebrate.top(), ...kids].filter(Boolean));
   // Unread on Silicon DM, in chats that are not in Beetle: one quiet line under the list, always in
   // sight at its bottom however long the list is. Not while searching: the search finds those chats.
   const elsewhere = !q && all && app.rail.dm && app.rail.elsewhere > 0;
@@ -1413,9 +1595,9 @@ function renderList() {
 }
 
 async function addTo(kind) {
-  if (!app.rail.dm) { if (kind === 'silicon' && member()) go('#/new'); return; }    // drawn just before Silicon DM went
-  const make = kind === 'silicon' ? (member() ? 'New silicon' : null) : kind === 'group' ? 'New group' : null;
-  const r = await fromSide(() => social.addDialog(ctx, kind, { listed: () => app.rail.items, make, theirs: member() }));
+  if (!app.rail.dm) { if (kind === 'silicon' && makes()) go('#/new'); return; }    // drawn just before Silicon DM went
+  const make = kind === 'silicon' ? (makes() ? 'New silicon' : null) : kind === 'group' ? 'New group' : null;
+  const r = await fromSide(() => social.addDialog(ctx, kind, { listed: () => app.rail.items, make, theirs: makes() && !app.me.org }));
   if (!r) return;
   if (r.make) {
     if (kind === 'silicon') go('#/new'); else newChat(true);
@@ -1429,7 +1611,7 @@ async function addTo(kind) {
 function warmAdd(e, kind) {
   if (e.pointerType !== 'mouse' || !app.rail.dm) return;
   social.warmKind?.(kind);
-  if (kind === 'silicon' && member()) social.warmTheirs?.();
+  if (kind === 'silicon' && makes() && !app.me.org) social.warmTheirs?.();
 }
 // Unread messages in Silicon DM chats that are not in Beetle: one quiet line at the bottom of the
 // list, which opens the way to add them.
@@ -1669,25 +1851,18 @@ function rowActions(it) {
   return out;
 }
 
-async function refreshDownload() {
-  const me = await api('/api/me').catch(() => null);
-  if (me?.account && me.account.id === app.me?.account?.id && app.side) {
-    app.me.download = me.download;
-    renderFoot();
-  }
-}
 
 // Drawn again only when something in it changed. An update that waits stands above the panel, until it is put away.
 let footSig = '';
 function renderFoot() {
-  const me = app.me.account;
-  const sig = JSON.stringify([me, member(), app.home, app.homeFailed, app.me.download]);
+  const { me } = app;
+  const sig = JSON.stringify([me, app.home, app.homeFailed, accounts.last(), whose.account()]);
   if (sig === footSig && app.foot.firstChild) return;
   if (app.foot.querySelector('.foot-me[aria-expanded="true"]')) return;      // its menu is open: drawn a moment after that closes, when the keyboard is back on it
   footSig = sig;
   draw(app.foot, [
     updates.notice(),
-    footPanel({ me, member: member(), home: app.home, homeFailed: app.homeFailed, go, signOut: app.me.host.dev ? null : signOut, closed: scheduleSide }),
+    footPanel({ me, sees: seesHome(), home: app.home, homeFailed: app.homeFailed, go, signOut: me.host.dev ? null : signOut, closed: scheduleSide }),
   ]);
 }
 
@@ -1722,13 +1897,63 @@ async function openInvitations(items) {
 function welcomePage(box) {
   document.title = 'Beetle';
   const name = firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''));
-  box.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' },
-    celebrate.head(logo('big'), h('h1', {}, `Hello, ${name}`)),
-    member()
-      ? h('div', { class: 'row' },
-        h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), mine().length ? 'New silicon' : 'Create your first silicon'),
-        app.rail.dm ? h('button', { class: 'btn lg', type: 'button', onclick: () => newChat(false) }, 'New chat') : null)
-      : h('div', {}, h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.')))));
+  box.replaceChildren(h('div', { class: 'welcome' }, app.silicons.length && member()
+    ? h('div', { class: 'welcome-in' }, celebrate.head(logo('big'), h('h1', {}, `Hello, ${name}`)), h('div', { class: 'row' },
+      makes() ? h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), 'New silicon') : null,
+      app.rail.dm ? h('button', { class: 'btn lg', type: 'button', onclick: () => newChat(false) }, 'New chat') : null))
+    : firstThing()));
+}
+// What there is to do while there is no silicon yet: beside the empty list on a wide screen, in its place on a narrow one.
+function firstThing() {
+  const { org } = app.me;
+  const chat = (words) => (app.rail.dm ? h('p', { class: 'welcome-or' }, 'or ', h('button', { class: 'link', type: 'button', 'data-key': 'first-chat', onclick: () => newChat(false) }, words)) : null);
+  const main = (label, run, mark = null) => h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'first', onclick: run }, mark ? icon(mark) : null, label);
+  const box = (...kids) => h('div', { class: 'welcome-in' }, celebrate.head(org ? orgAvatar(org, 'xl') : logo('big')), ...kids);
+  if (!member()) return box(h('h1', {}, `Hello, ${firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''))}`), h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.'));
+  if (org && makes()) {
+    return box(h('h1', {}, `Make ${org.name}’s first silicon`), h('p', {}, WHAT_IS_IT), h('div', { class: 'row wrap' }, main('Make a silicon', () => go('#/new'), 'sparkle'),
+      can('invite') ? h('button', { class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteDialog({ me: app.me }) }, 'Invite people') : null));
+  }
+  if (org) return box(h('h1', {}, `${org.name} has no silicons for you yet`), can('ask') ? main('Ask for a silicon', () => go('#/new')) : null, chat(`start a chat with someone in ${org.name}`));
+  return box(h('h1', {}, 'Make your first silicon'), h('p', {}, WHAT_IS_IT), main('Make a silicon', () => go('#/new'), 'sparkle'), chat('start a chat with someone you know'));
+}
+const WHAT_IS_IT = 'A silicon is an AI agent with a name, a memory and work of its own.';
+// Nothing of theirs can think yet: there is no Home, or no model account in it.
+const noHome = () => !(app.me.org ? app.silicons : mine()).length && (app.me.home_made === false || (!!app.home && !app.home.ready));
+
+// The first silicon has two steps, and the first of them is the Home it lives in.
+async function homeFirst(box, still) {
+  const { org } = app.me;
+  const whose = org ? `${org.name}’s` : 'Your';
+  if (!can('configure')) {
+    document.title = 'New silicon · Beetle';
+    box.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, org ? orgAvatar(org, 'xl') : logo('big'), h('h1', {}, `${whose} Home isn’t ready`), h('p', {}, 'Ask an owner or admin.'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back')))));
+    return undefined;
+  }
+  return homePage(Object.create(ctx, { first: { value: {
+    title: `${whose} Home`, make: org ? `Make ${org.name}’s Home` : 'Make my Home',
+    text: org ? `${org.name}’s silicons live in this Home and think with the model accounts you connect here. ${oneHome(org.name)}` : 'Your silicons live in your Home and think with the model accounts you connect there.',
+    steps: firstSteps(1),
+    done: async () => { app.me = { ...app.me, home_made: true }; readMe(); if (still()) route(); },
+  } } }), box);
+}
+// "1 Your Home · 2 Your silicon", with the one they are at.
+const firstSteps = (at) => h('ol', { class: 'first-steps' }, [app.me.org ? `${app.me.org.name}’s Home` : 'Your Home', 'Your silicon'].map((name, i) => h('li', { 'aria-current': i + 1 === at ? 'step' : null, class: i + 1 < at ? 'done' : null }, h('i', {}, i + 1 < at ? icon('check') : String(i + 1)), name)));
+
+// "You're in Acme", once on this browser: after joining, and for who was let in lately and opens it here for the first time.
+async function welcomeIn(joined = false) {
+  const { account, org } = app.me;
+  const key = `beetle:in:${account.id}`;
+  try { if (!org || localStorage.getItem(key)) return; } catch { return; }
+  if (!joined) {
+    const got = await api('/api/org').catch(() => null);
+    if (!got) return;
+    if (!(Date.now() - Date.parse(got.me.joined_at) < 3 * 86400000) || got.me.role === 'owner') { try { localStorage.setItem(key, '1'); } catch { /* asked again the next time */ } return; }
+  }
+  await app.fresh;
+  if (app.me?.account?.id !== account.id || parseRoute().name === 'begin') return;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { return; }   // both ways in end here
+  inNote(app.me, app.silicons, { go });
 }
 // Making silicons here is for the members. A guest is told who those are, so they know who to ask.
 function guestNote() {
@@ -1747,6 +1972,16 @@ function parseRoute(hash = location.hash) {
   if (p[0] === 'home') return { name: 'hub', section: 'home', at: p[1] || '', replace: '#/settings/home' };
   if (p[0] === 'default-dna') return { name: 'hub', section: 'silicons', at: 'default-dna', replace: '#/settings/silicons/default-dna' };
   if (p[0] === 'invite' && p[1]) return { name: 'invite', token: p[1] };
+  // The pages that fill the window (start.js).
+  if (p[0] === 'accounts') return { name: 'begin', page: 'add' };
+  if (p[0] === 'start') return { name: 'begin', page: p[1] === 'org' ? 'orgs' : 'choose' };
+  if (p[0] === 'org' && (p[1] === 'new' || p[1] === 'welcome')) return { name: 'begin', page: p[1] === 'new' ? 'make' : 'welcome' };
+  if (p[0] === 'org' && p[1] === 'join' && p[2]) return { name: 'begin', page: 'join', token: p[2] };
+  if (p[0] === 'org' && p[1] === 'invite' && p[2]) return { name: 'begin', page: 'invited', id: p[2] };
+  if (p[0] === 'org' && p[1] === 'in') return { name: 'in' };
+  if (p[0] === 'org') return { name: 'hub', section: sectionAt(p[1]), at: p.slice(2).join('/'), up: p[2] ? `#/org/${p[1]}` : '' };
+  // Back from Silicon Accounts with another account than the one that was wanted.
+  if (p[0]?.startsWith('signed-in')) return { name: 'signed-in', want: new URLSearchParams(hash.split('?')[1] || '').get('want') || '' };
   if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] };
   if (p[0] === 'g' && p[1]) return { name: 'group', id: p.slice(1).join('/') };
   if (p[0] === 'requests' && p[1]) return { name: 'request', id: p[1] };
@@ -1758,7 +1993,7 @@ function parseRoute(hash = location.hash) {
 // Where Beetle opens on a wide screen: the chat last open, else the newest one, else a welcome. In
 // place of something that went away, only a chat with nothing unread: opening one marks it read.
 function startRoute() {
-  const last = localStorage.getItem('beetle:last');
+  const last = lastOpen.get();
   const ok = (x) => !vacated || !x.unread;
   const it = (last && app.rail.items.find((x) => x.href === last && ok(x))) || app.rail.items.find((x) => (!x.stage || x.stage === 'deployed') && ok(x)) || (vacated ? null : app.rail.items[0]);
   if (!it) return { name: 'welcome' };
@@ -1823,26 +2058,31 @@ async function route({ files } = {}) {
   // pass through a start more than once before anything is picked by name.
   if (r.name !== 'start') vacated = false;
   // A silicon that asks for a silicon, from a notification: over whatever Beetle opens with.
+  if (r.name === 'signed-in') { accounts.notWanted(r.want); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
   if (r.name === 'request') { wishes.look(r.id); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
-  // The first thing a new member does is set up their Home: nothing can think without an account in it.
-  const needsHome = member() && app.home && !app.home.ready && !mine().length;
+  // The first time in an organization, the silicons there are for them, over whatever Beetle opens with.
+  if (r.name === 'in') { history.replaceState(history.state, '', '#/'); r = { name: 'start' }; welcomeIn(true); }
+  // Who is new says first how they use Beetle; who came by a link to one silicon, once they want one of their own.
+  const choose = app.me.start === 'choose' ? !['begin', 'invite', 'join'].includes(r.name) : app.me.start === 'later' && (r.name === 'new' || (r.name === 'hub' && r.section === 'home'));
+  if (choose) r = { name: 'begin', page: 'choose', then: r.name === 'new' || r.section === 'home' ? '#/new' : '', replace: '#/start' };
+  if (r.name === 'begin' && r.page === 'choose' && app.me.org) r = { name: 'start', replace: '#/' };
   // A narrow screen starts at the list; a wide one opens a chat beside it.
-  if (r.name === 'start') r = narrow() ? { name: 'list' } : needsHome ? { name: 'home' } : startRoute();
-  // Theirs to set up yet, it is the whole page, not a part of Settings.
-  if (needsHome && r.name === 'hub' && r.section === 'home') r = { name: 'home' };
-  if (needsHome && r.name === 'new') { r = { name: 'home', replace: '#/home' }; toast('Set up your Home first.'); }
-  if (!member() && r.name === 'new') r = { name: 'welcome' };
+  if (r.name === 'start') r = narrow() ? { name: 'list', replace: r.replace } : startRoute();
+  // While there is no Home with an account in it, setting it up is the first step of making a silicon.
+  if (noHome() && makes() && r.name === 'hub' && r.section === 'home') r = { name: 'new', replace: '#/new' };
+  if (!makes() && !can('ask') && r.name === 'new') r = { name: 'welcome' };
+  // An organization's pages are for who is in one, and its silicons stand in the place of one's own.
+  if (r.name === 'hub' && r.section === 'silicons' && app.me.org) r = { name: 'hub', section: 'org-silicons', at: '', replace: '#/org/silicons' };
+  if (r.name === 'hub' && r.section.startsWith('org') && !app.me.org) r = { name: 'hub', section: '', at: '', replace: '#/settings' };
   // Settings with no section named: its list on a narrow screen, the section open last on a wide one.
-  if (r.name === 'hub' && ((!r.section && !narrow()) || (r.section === 'home' && !member()))) {
-    const section = hub.last === 'home' && !member() ? 'general' : hub.last;
-    r = { name: 'hub', section, at: '', replace: `#/settings/${section}` };
-  }
+  if (r.name === 'hub' && ((!r.section && !narrow()) || (r.section === 'home' && !seesHome()))) { const s = hub.lastOne(); r = { name: 'hub', section: s.id, at: '', replace: addressOf(s) }; }
   // A chat with one of the carbon's silicons is that silicon's tab.
   if (r.name === 'chat') { const it = itemByCid(r.id); if (it?.handle) r = { name: 'silicon', handle: it.handle, section: '', replace: it.href }; }
   if (r.replace && location.hash !== r.replace) history.replaceState(history.state, '', r.replace);
-  // Settings lies over the window. What is under it stays as it is, and is there again when it closes.
-  if (overWindow(r)) return openHub(r);
-  if (hub.on) { hub.shut(); if (!files && backUnder()) return undefined; }
+  // Settings lies over the window, and so do the pages that fill it. What is under them stays as it is, and is there again
+  // when they close.
+  if (overWindow(r)) return r.name === 'begin' ? openBegin(r) : openHub(r);
+  if (over()) { hub.shut(); begin.shut(); if (!files && backUnder()) return undefined; }
   under = null;
   routedAt = location.hash;
   for (const fn of app.leave.splice(0)) { try { fn(); } catch (e) { console.error(e); } }
@@ -1883,7 +2123,7 @@ async function route({ files } = {}) {
         }
         target = s;
       }
-      try { localStorage.setItem('beetle:last', r.name === 'chat' ? `#/c/${enc(r.id)}` : `#/s/${r.handle}`); } catch { /* full, or private mode: the chat opens all the same */ }
+      lastOpen.set(r.name === 'chat' ? `#/c/${enc(r.id)}` : `#/s/${r.handle}`);
       showTabs();
       const opened = tabhost.openTab(shell, app.tabsBox, target, still);
       jumpNow(currentKey());                                // a message picked in a search is gone to once the chat shows
@@ -1904,8 +2144,7 @@ async function route({ files } = {}) {
       }
       return undefined;
     }
-    if (r.name === 'home') return await homePage(ctx, box);
-    if (r.name === 'new') return newSilicon(ctx, box);
+    if (r.name === 'new') return !makes() ? askPage(ctx, box) : noHome() ? await homeFirst(box, still) : newSilicon(ctx, box);
     if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
     if (r.name === 'join') return await group.joinPage(ctx, box, r.token);
@@ -1916,13 +2155,15 @@ async function route({ files } = {}) {
     for (const fn of app.leave.splice(0)) { try { fn(); } catch (err) { console.error(err); } }   // nor running: what it started stops
     syncFocus();
     if (r.handle) tabhost.close(`s:${r.handle}`); else if (r.id) tabhost.close(`c:${r.id}`);
-    if (e.status === 404 && r.handle) {
+    const away = r.handle && e.code === 'no_right';           // it is there, for others in their organization
+    if ((e.status === 404 || away) && r.handle) {
       vacated = true;                                       // it went away: Back from here opens no unread chat either
-      localStorage.removeItem('beetle:last');
+      lastOpen.drop();
       await loadSilicons().catch(() => {});
       if (!still()) return undefined;
       loadRail();
     }
+    if (away) return sorry('This silicon isn’t available to you', 'If you need it, ask an owner or admin.');
     sorry(e.status === 404 ? (r.name === 'chat' ? 'That chat isn’t here' : 'That silicon isn’t here') : 'Couldn’t open that', e.hint ? `${e.message} ${e.hint}` : e.message);
   }
   return undefined;
@@ -1935,11 +2176,16 @@ async function route({ files } = {}) {
 const hub = makeHub({ root, ctx, narrow, close: closeHub, replace: hubGo });
 let under = null;                                          // { hash, route, title, from }: what it lies over, and the button of the list that opened it
 let routedAt = '';                                         // the address of what is under it
-const overWindow = (r) => r.name === 'hub' || r.name === 'settings';
+const overWindow = (r) => r.name === 'hub' || r.name === 'settings' || r.name === 'begin';
+const over = () => hub.on || begin.on;
+// The pages that fill the window (start.js), each an entry of its own: Back goes from one to the one before it.
+const begin = makeBegin({ root, ctx, close: closeHub, go: hubGo });
 function hubGo(hash) {
+  const r = parseRoute(hash);
+  if (!overWindow(r)) { if (location.hash === hash) return route(); if (over() && under?.hash === hash) return closeHub(); location.hash = hash; return undefined; }
   if (location.hash !== hash) {
-    const depth = hub.on ? history.state?.hub || 0 : 0;
-    if (narrow() || !hub.on) history.pushState({ hub: depth + 1 }, '', hash); else history.replaceState(history.state, '', hash);
+    const depth = over() ? history.state?.hub || 0 : 0;
+    if (narrow() || !hub.on || r.name === 'begin') history.pushState({ hub: depth + 1 }, '', hash); else history.replaceState(history.state, '', hash);
   }
   return route();
 }
@@ -1947,12 +2193,24 @@ function closeHub() {
   const depth = history.state?.hub;
   if (depth) history.go(-depth); else location.hash = under?.hash || '#/';
 }
-async function openHub(r) {
-  if (!hub.on && app.route && !app.route.off) {
-    under = { hash: routedAt, route: app.route, title: document.title, from: app.side?.contains(document.activeElement) ? document.activeElement.dataset.key : null };
-    if (!history.state?.hub) history.replaceState({ ...history.state, hub: 1 }, '');   // a link came here: one step back is what was there
-  }
+function keepUnder() {
+  if (over() || !app.route || app.route.off) return;
+  under = { hash: routedAt, route: app.route, title: document.title, from: app.side?.contains(document.activeElement) ? document.activeElement.dataset.key : null };
+  if (!history.state?.hub) history.replaceState({ ...history.state, hub: 1 }, '');   // a link came here: one step back is what was there
+}
+function openBegin(r) {
+  keepUnder();
   tabhost.leaving();
+  hub.shut();
+  begin.show(r, { closable: app.me.start !== 'choose' });
+  app.route = r;
+  syncFocus();
+  renderSide();
+}
+async function openHub(r) {
+  keepUnder();
+  tabhost.leaving();
+  begin.shut();
   const on = hub.show(r);
   app.route = r;
   syncFocus();
@@ -2009,13 +2267,15 @@ async function siliconSettings(r, { box, ctx: own, still }) {
 let unreachable = false;
 let retryTimer = 0;
 let boots = 0;
-async function boot() {
+// `known`: what this browser remembers of the account, when the page goes over to it and doesn't have to ask who it is.
+async function boot(known = null) {
   const run = ++boots;
   unreachable = false;
   clearTimeout(retryTimer);
   for (const fn of app.leave.splice(0)) { try { fn(); } catch { /* leaving anyway */ } }
   tabhost.closeAll();
   hub.shut();
+  begin.shut();
   under = null;
   tabhost.ringsNow([]);                                    // the new stream says what is ringing
   closeFeed();
@@ -2023,59 +2283,84 @@ async function boot() {
   feedSeen = false;
   const note = takeNote();
   if (note) toast(note);
-  let me;
-  try { me = await api('/api/me'); } catch (e) {
+  const asked = api('/api/me');
+  let me = known?.me?.account?.id === whose.account() ? known.me : null;
+  if (me) asked.then((m) => { if (run === boots) tookMe(m); }, (e) => { if (run === boots && e.status === 401) ended(); });
+  else {
+    const name = accounts.here();
+    if (whose.turn() && name) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner(`Opening ${accounts.spaceName(name.space)}…`))); }
+    try { me = await asked; } catch (e) {
+      if (run !== boots) return undefined;
+      if (e.code === 'account_not_here') return notHere();
+      unreachable = true;
+      retryTimer = setTimeout(boot, 15000);
+      delete root.dataset.pane;
+      root.replaceChildren(h('div', { class: 'signin' }, h('div', { class: 'signin-card' }, logo('big'), h('h1', {}, 'Beetle can’t be reached'), h('p', { class: 'signin-lead' }, e.message), h('button', { class: 'btn lg', type: 'button', onclick: () => boot() }, 'Try again'))));
+      return undefined;
+    }
     if (run !== boots) return undefined;
-    unreachable = true;
-    retryTimer = setTimeout(boot, 15000);
-    delete root.dataset.pane;
-    root.replaceChildren(h('div', { class: 'signin' }, h('div', { class: 'signin-card' }, logo('big'), h('h1', {}, 'Beetle can’t be reached'), h('p', { class: 'signin-lead' }, e.message), h('button', { class: 'btn lg', type: 'button', onclick: boot }, 'Try again'))));
-    return undefined;
   }
-  if (run !== boots) return undefined;
   app.me = me;
-  notice.of(me.account?.id);
-  if (!app.me.account) {
+  if (!me.account) {
+    accounts.forget();
+    notice.of('');
     const err = new URLSearchParams(location.search).get('signin_error');
     if (err) history.replaceState(null, '', location.pathname + location.hash);
     renderSignin(err || '');
     return undefined;
   }
+  whose.be(me.account.id);
+  prefs.of(me.account.id, !me.org);
+  notice.of(me.account.id, accounts.ready().map((a) => a.account.id));
+  nameAddress();
+  if (!me.host.dev) accounts.load().catch(() => {});
   tabhost.resumeDrafts(me.account.id, updateDraftRow);
   // What this browser last saw is shown straight away; what the host says now follows.
-  const known = loadSnap();
-  if (!known) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner('Opening Beetle…'))); }
+  const snap = loadSnap();
+  if (!snap) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner(me.org ? `Opening ${me.org.name}…` : 'Opening Beetle…'))); }
   const homeRead = loadHome();
+  const wasNoHome = noHome();
   celebrate.know(me.account);
   const fresh = Promise.all([loadSilicons().catch(oops), loadRail()]);
   app.fresh = fresh.finally(() => { app.fresh = null; });
-  if (!known) await fresh;
+  if (!snap) await fresh;
   if (run !== boots) return undefined;
   renderShell();
   dock.start({ root, items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
-  fresh.then(() => { if (app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
-  homeRead.then(() => {
-    if (run === boots && app.route?.name === 'welcome' && parseRoute().name === 'start' && !app.home?.ready && member() && !mine().length) route();
-  });
+  fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
+  // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.
+  homeRead.then(() => { if (run === boots && app.route?.name === 'new' && noHome() !== wasNoHome) route(); });
+  if (me.org && !snap) fresh.then(() => { if (run === boots) welcomeIn(); });
   // The photo may arrive a moment after sign-in.
-  if (!app.me.account.pfp_url) setTimeout(() => api('/api/me').then((m) => { if (m.account?.pfp_url && m.account.id === app.me?.account?.id) { app.me = m; scheduleSide(); } }).catch(() => {}), 4000);
+  if (!me.account.pfp_url) setTimeout(() => { if (run === boots) readMe(); }, 4000);
   // An invite link opened before signing in comes back once signed in.
   const kept = social.takeInvite();
   if (kept && parseRoute().name !== 'invite') { go(`#/invite/${kept}`); return undefined; }
   const join = group.takeJoin();
   if (join && parseRoute().name !== 'join') { go(`#/join/${join}`); return undefined; }
   await route();
-  if (known) {
+  if (snap) {
     await fresh;
     // A start that was a guess from what the browser remembered is made again from what is true now.
-    if (parseRoute().name === 'start' && app.route?.name === 'welcome') route();
+    if (run === boots && parseRoute().name === 'start' && app.route?.name === 'welcome') route();
   }
+  return undefined;
+}
+// The account the address names isn't signed in here (any more): the one used last opens, and says so.
+async function notHere() {
+  const was = whose.account();
+  await accounts.load().catch(() => {});
+  const next = accounts.ready()[0] && (accounts.last().accounts.find((a) => a.state === 'ok' && a.chosen !== false));
+  if (!next) { whose.be(''); history.replaceState(null, '', `/${location.hash}`); return boot(); }
+  const hash = location.hash || '#/';
+  await switchTo(next.account.id, '#/');
+  toast(`${was.replace(/^c:/, '')} isn’t signed in here.`, '', { action: { label: 'Sign in', run: () => accounts.signInAs(was, { back: hash }) } });
   return undefined;
 }
 
 window.addEventListener('hashchange', route);
-window.addEventListener('beetle:signed-out', () => { if (app.me?.account && !signingOut) startOver('You were signed out.'); });
+window.addEventListener('beetle:signed-out', () => { ended(); });
 // Cmd/Ctrl+K finds a chat (in Settings, a setting); Cmd/Ctrl+comma opens Settings, where the browser lets it.
 document.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !app.search) return;
@@ -2104,7 +2389,7 @@ function onLayout() {
   document.documentElement.classList.toggle('narrow', narrow());
   if (!app.side) return;
   tabhost.layout({ narrow: narrow() });
-  if (parseRoute().name === 'start' || hub.on) route();
+  if (parseRoute().name === 'start' || over()) route();
   else { setPane(); scheduleSide(); }
 }
 if (mq.addEventListener) mq.addEventListener('change', onLayout); else mq.addListener(onLayout);
@@ -2129,7 +2414,7 @@ setInterval(async () => {
 
 // Independent of the rail and its network requests. Home itself owns its checks while on screen.
 function checkHome() {
-  if (member() && app.side && app.route?.name !== 'home' && app.route?.section !== 'home' && !document.hidden) loadHome();
+  if (seesHome() && app.side && app.route?.name !== 'home' && app.route?.section !== 'home' && !document.hidden) loadHome();
 }
 setInterval(checkHome, 300000);                          // the feed says when it changed (`home`)
 document.addEventListener('visibilitychange', checkHome);

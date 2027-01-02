@@ -86,7 +86,7 @@ export function whatIsOn(account, zone, ms = clock()) {
   const found = [];
   if (isBirthday(trust.birthdayOf(account), day) && !off.isOff(off.BIRTHDAY, country, day)) found.push({ kind: 'birthday', celebration: { id: off.BIRTHDAY, look: 'birthday' }, words: WORDS.birthday, first: day, last: day });
   const show = showOf(account);
-  if (show !== 'off') for (const x of days.on(day, country, show === 'all')) if (!off.isOff(x.celebration.id, country, day)) { found.push({ kind: 'celebration', ...x }); break; }
+  if (show !== 'off') for (const x of days.on(day, country, show === 'all')) if (!off.isOff(x.celebration.id, country, day, x.first)) { found.push({ kind: 'celebration', ...x }); break; }
   return { zone: where, day, country, on: found[0] && !done(found[0]) ? found[0] : null };
 }
 

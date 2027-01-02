@@ -213,10 +213,35 @@ test('one celebration, one country, or everything is off at once, until it is ov
   c.pretend({ day: '2028-01-14', zone: KOLKATA });
   assert.equal((await today('cy')).look.title, 'Happy Sankranti and Pongal', 'over, it is on again by itself');
   assert.deepEqual(off.offNow(), []);
+  off.switchOn(all.id, { by });                            // (the tests below go back in time)
   c.pretend({ day: '2028-01-20', zone: KOLKATA });
   assert.throws(() => off.switchOff({ country: 'BR', until: 'over', by }), /Nothing is on there now/);
   assert.throws(() => off.switchOff({ celebration: 'nope', by }), /no such celebration/);
   assert.throws(() => off.switchOff({ celebration: 'diwali' }), /Say who/);
+});
+
+test('of a celebration that comes twice, the one that is meant can be switched off', async () => {
+  c.pretend({ day: '2027-12-20', zone: KOLKATA });
+  const lines = () => off.overview({ days: 30 }).next.filter((x) => x.id === 'christmas').map((x) => [x.first, x.off]);
+  assert.deepEqual(lines(), [['2027-12-24', null], ['2028-01-06', null], ['2028-01-07', null]]);      // on the 6th in Armenia
+  const late = off.switchOff({ celebration: 'christmas', first: '2028-01-07', until: 'over', by });
+  assert.deepEqual([late.first, late.until], ['2028-01-07', '2028-01-07']);
+  assert.deepEqual(lines(), [['2027-12-24', null], ['2028-01-06', null], ['2028-01-07', late.id]]);
+  assert.equal(off.offNow()[0].id, late.id, 'it is in the list before its day comes');
+  c.pretend({ day: '2027-12-25', zone: KOLKATA });
+  assert.equal((await today('cy', 'Europe/Berlin')).look.title, 'Merry Christmas');
+  c.pretend({ day: '2028-01-07', zone: KOLKATA });
+  assert.equal((await today('cy', 'Europe/Belgrade')).look?.title, 'Happy New Year');
+  off.switchOn(late.id, { by });
+  assert.equal((await today('cy', 'Europe/Belgrade')).look.title, 'Merry Christmas');
+  c.pretend({ day: '2027-12-20', zone: KOLKATA });
+  const both = ['2027-12-24', '2028-01-07'].map((first) => off.switchOff({ celebration: 'christmas', first, by }));
+  assert.deepEqual(lines().map(([, line]) => line), [both[0].id, null, both[1].id], 'one does not take the place of the other');
+  const whole = off.switchOff({ celebration: 'christmas', until: 'on', by });
+  assert.deepEqual(off.offNow().map((l) => l.id), [whole.id], 'the whole of it does');
+  off.switchOn(whole.id, { by });
+  assert.throws(() => off.switchOff({ celebration: 'christmas', first: '2027-12-26', by }), /doesn’t begin on that day/);
+  assert.throws(() => off.switchOff({ first: '2027-12-24', by }), /only for a celebration/);
 });
 
 test('birthdays have a switch for everybody too, and everything off is birthdays as well', async () => {

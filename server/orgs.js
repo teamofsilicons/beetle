@@ -274,6 +274,7 @@ export function stateOf(session) {
   if (!auth.hasApp(session, APP)) return 'sign_in';
   return Date.now() - s.at > FRESH * 2 ? 'old' : 'ok';
 }
+export const standings = (org) => Object.values(copies().standings).filter((s) => s.org_id === org);
 export const seenAt = (uuid) => { const s = copies().standings[uuid]; return s ? new Date(s.at).toISOString() : null; };
 
 // What is known of an organization: its name, its people and teams, as far as anyone here sees them.

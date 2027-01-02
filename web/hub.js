@@ -4,7 +4,7 @@
 // so a button, a link or a silicon can open one. A silicon's own settings keep theirs (#/s/<handle>/settings).
 // What stands in each section is hub-sections.js; the shell (app.js) opens and closes it by the address alone.
 import { h, icon, avatar, topLayer } from './ui.js';
-import { SECTIONS, GROUPS, sectionsFor, thingsOf } from './hub-sections.js';
+import { SECTIONS, addressOf, groupsFor, sectionsFor, siliconsAt, thingsOf } from './hub-sections.js';
 import { card, label, row } from './hub-parts.js';
 import { find } from './hub-find.js';
 import * as prefs from './prefs.js';
@@ -27,7 +27,7 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
     get on() { return !!node; },
     show, shut, search, redraw: () => current?.(),
     // Where Settings opens when no section is named: the one that was open last.
-    get last() { return last; },
+    lastOne: () => { const all = sectionsFor(ctx); return all.find((s) => s.id === last) || all[0]; },
   };
   let current = null;                                       // draws the open section again
 
@@ -49,7 +49,7 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
           refs.list, refs.who),
         h('section', { class: 'hub-main' },
           h('header', { class: 'hub-head' },
-            h('button', { class: 'btn ghost sm hub-back', type: 'button', onclick: () => (history.state?.hub > 1 ? history.back() : replace(route?.name === 'settings' ? '#/settings/silicons' : '#/settings')) }, icon('caret-left'), 'Back'),
+            h('button', { class: 'btn ghost sm hub-back', type: 'button', onclick: () => (history.state?.hub > 1 ? history.back() : replace(route?.name === 'settings' ? addressOf(siliconsAt(ctx)) : route?.up || '#/settings')) }, icon('caret-left'), 'Back'),
             refs.crumbs, refs.usual,
             h('button', { class: 'btn icon ghost sm hub-x', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close settings', onclick: close }, icon('x'))),
           refs.body)));
@@ -75,8 +75,8 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
 
   function things() {
     return [
-      ...sectionsFor(ctx).map((s) => ({ title: s.label, words: s.words, where: '', about: s.about || '', icon: s.icon, go: `#/settings/${s.id}` })),
-      ...sectionsFor(ctx).flatMap((s) => thingsOf(s, ctx).map((t) => ({ ...t, where: t.where || s.label, icon: t.icon || s.icon, go: t.go || `#/settings/${s.id}/${t.id}` }))),
+      ...sectionsFor(ctx).map((s) => ({ title: s.label, words: s.words, where: '', about: s.about || '', icon: s.icon, go: addressOf(s) })),
+      ...sectionsFor(ctx).flatMap((s) => thingsOf(s, ctx).map((t) => ({ ...t, where: t.where || s.label, icon: t.icon || s.icon, go: t.go || `${addressOf(s)}/${t.id}` }))),
     ];
   }
   function drawList() {
@@ -92,13 +92,14 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
     }
     found = [];
     index = null;
-    const open = route?.name === 'settings' ? 'silicons' : route?.section;
+    const at = route?.name === 'settings' ? siliconsAt(ctx)?.id : route?.section;
+    const open = sectionsFor(ctx).find((s) => s.id === at)?.under?.(ctx) || at;
     const had = refs.list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    const shown = sectionsFor(ctx);
-    refs.list.replaceChildren(...GROUPS.flatMap(([id, title]) => {
+    const shown = sectionsFor(ctx).filter((s) => !s.under?.(ctx));
+    refs.list.replaceChildren(...groupsFor(ctx).flatMap(([id, title]) => {
       const some = shown.filter((s) => s.group === id);
       return some.length ? [title ? h('div', { class: 'hub-group' }, title) : null, ...some.map((s) => h('button', {
-        class: 'nav-item', type: 'button', 'data-key': s.id, 'aria-current': s.id === open ? 'page' : null, onclick: () => replace(`#/settings/${s.id}`),
+        class: 'nav-item', type: 'button', 'data-key': s.id, 'aria-current': s.id === open ? 'page' : null, onclick: () => replace(addressOf(s)),
       }, icon(s.icon), h('span', { class: 'grow' }, s.label), s.count?.(ctx) ? h('span', { class: 'hub-count' }, String(s.count(ctx))) : null, narrow() ? icon('caret-right', 'tail') : null))] : [];
     }));
     if (had) refs.list.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
@@ -147,22 +148,31 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
     current = null;
     document.title = 'Settings · Beetle';
     if (r.name === 'settings') {
-      last = 'silicons';
+      last = siliconsAt(ctx).id;
       const s = ctx.silicons.find((x) => x.handle === r.handle);
-      crumbs(['Your silicons', '#/settings/silicons'], [s?.displayName || r.handle]);
+      crumbs([siliconsAt(ctx).label, addressOf(siliconsAt(ctx))], [s?.displayName || r.handle]);
       refs.body.replaceChildren();
       return { box: refs.body, ctx: own, still, sorry };
     }
     const s = sectionsFor(ctx).find((x) => x.id === r.section);
-    if (!s) { refs.body.replaceChildren(); return { still }; }
+    if (!s) {
+      refs.body.replaceChildren();
+      // A section of their organization that isn't theirs, from a link somebody sent: it says so, with the way to what is.
+      if (ctx.me.org && r.section?.startsWith('org')) { crumbs([ctx.me.org.name, '#/org']); notTheirs(); }
+      return { still };
+    }
     last = s.id;
     document.title = `${s.label} · Settings · Beetle`;
     draw(s, r, still);
     return { still };
   }
+  function notTheirs() {
+    refs.body.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, h('h1', {}, 'Only owners and admins can see this.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => replace('#/org') }, 'Back')))));
+  }
   function sorry(title, text) {
     refs.body.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, h('h1', {}, title), text ? h('p', {}, text) : null,
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => replace('#/settings/silicons') }, 'Your silicons')))));
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => replace(addressOf(siliconsAt(ctx))) }, siliconsAt(ctx).label)))));
   }
 
   function draw(s, r, still) {
@@ -170,7 +180,7 @@ export function makeHub({ root, ctx, narrow, close, replace }) {
     const inner = h('div', { class: 'hub-in' });
     refs.body.replaceChildren(s.whole ? '' : inner);
     refs.body.scrollTop = 0;
-    const tools = { at: r.at, still, go: replace, titled: (text) => crumbs([s.label, `#/settings/${s.id}`], text && text !== s.label ? [text] : null), redraw: () => current?.() };
+    const tools = { at: r.at, still, go: replace, titled: (text) => crumbs([s.label, addressOf(s)], text && text !== s.label ? [text] : null), redraw: () => current?.() };
     const sub = s.pages?.[r.at];
     const page = sub?.when(ctx) ? sub.page : s.page;
     if (page) {                                             // a page of its own: Home, the devices, the default DNA

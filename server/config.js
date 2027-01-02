@@ -112,9 +112,9 @@ export const config = {
     readKey: env.BEETLE_POSTHOG_READ_KEY || '',
     // Where nobody is counted before they said yes: countries by their two letters, `EEA` for all of it, or `ALL`. Wherever
     // the country is not known it is so too.
-    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH',
-    // The address somebody uses Beetle from goes along, for PostHog to look up their country and city and let go of it. Only
-    // once PostHog is set up to keep nothing finer than that.
+    askFirst: env.BEETLE_ASK_FIRST || 'EEA,GB,CH,IN',
+    // The address somebody uses Beetle from goes along, for PostHog to look up their country and let go of it. Only once
+    // PostHog is set up to keep nothing but that.
     place: env.BEETLE_MEASURE_PLACE === '1',
     show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
   },

@@ -2,15 +2,17 @@
 // panel (admin-celebrations.js draws it). Every open page and app hears of a change right away, and it survives a restart.
 //
 //   overview({ days: 30 })                     what is on now and what comes: { now, next, birthdays, off }
-//   switchOff({ celebration, country, until, why, by })
+//   switchOff({ celebration, country, first, until, why, by })
 //                                              `celebration` an id or null for all, `country` two letters or null for all,
 //                                              `until` 'over': until what is on, or comes next, is over by itself
 //                                                      'on': until somebody switches it on again
+//                                              `first` with 'over': only the days that begin then, as a line of overview() has
+//                                              them (Christmas is in December and in January), or null: the next ones
 //                                              answers the line that was written, as offNow() has it
 //   switchOn(id, { by })                       takes that line back, and answers it
-//   offNow()                                   what is off: [{ id, celebration, country, until, at, by, why }], with names
+//   offNow()                                   what is off: [{ id, celebration, country, first, until, at, by, why }], with names
 //
-//   data/celebrations/off.json  { off: [{ id, celebration, country, until: 'YYYY-MM-DD' | null, at, by: { id, name }, why }] }
+//   data/celebrations/off.json  { off: [{ id, celebration, country, first: 'YYYY-MM-DD' | null, until: the same, at, by: { id, name }, why }] }
 //
 // `until` is the last day it is off, by the clock of whoever looks. Nobody's birthday is here: only whether birthdays are
 // celebrated at all.
@@ -37,7 +39,9 @@ const dayAt = (zone, ms) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, y
 const LATEST = 'Etc/GMT-14'; const EARLIEST = 'Etc/GMT+12';
 
 const holds = (l, day) => !l.until || l.until >= day;
-export const isOff = (celebration, country, day) => lines().some((l) => holds(l, day) && (!l.celebration || l.celebration === celebration) && (!l.country || l.country === country));
+// The line that switches a celebration off in a country on a day; `first` is the first of its days there.
+const offBy = (celebration, country, day, first) => lines().find((l) => holds(l, day) && (!l.celebration || l.celebration === celebration) && (!l.country || l.country === country) && (!l.first || l.first === first));
+export const isOff = (celebration, country, day, first = null) => !!offBy(celebration, country, day, first);
 
 // ---------- what is on, and what comes ----------
 
@@ -61,6 +65,7 @@ function coming(count, ms) {
       if (!found.has(key)) found.set(key, { id: x.celebration.id, name: x.celebration.name, words: x.words, first: x.first, last: x.last, on: false, countries: new Set() });
       const one = found.get(key);
       one.countries.add(country);
+      if (x.last > one.last) one.last = x.last;
       if (day === today) one.on = true;
     }
   }
@@ -74,12 +79,11 @@ const shown = (l) => l && { ...l, name: l.celebration || !l.country ? nameOf(l.c
 // its days there. `picture`: { svg, png, width, height }, one for light and dark.
 export function overview({ days: count = 30 } = {}) {
   const ms = clock();
-  const reason = (celebration, country, day) => lines().find((l) => holds(l, day) && (!l.celebration || l.celebration === celebration) && (!l.country || l.country === country))?.id || null;
   const all = coming(Math.min(Math.max(1, Number(count) || 30), 366), ms).map(({ countries, on, ...x }) => {
-    const list = [...countries].map((c) => ({ ...placeOf(c), off: reason(x.id, c, x.last) })).sort((a, b) => a.name.localeCompare(b.name));
+    const list = [...countries].map((c) => ({ ...placeOf(c), off: offBy(x.id, c, x.last, x.first)?.id || null })).sort((a, b) => a.name.localeCompare(b.name));
     return { ...x, on, everywhere: list.length === COUNTRIES.length, countries: list, off: list.every((c) => c.off) ? list[0].off : null, picture: pictureOf(days.byId.get(x.id).look) };
   });
-  return { now: all.filter((x) => x.on), next: all.filter((x) => !x.on), birthdays: { off: reason(BIRTHDAY, null, dayAt(EARLIEST, ms)), picture: pictureOf(BIRTHDAY) }, off: offNow() };
+  return { now: all.filter((x) => x.on), next: all.filter((x) => !x.on), birthdays: { off: offBy(BIRTHDAY, null, dayAt(EARLIEST, ms))?.id || null, picture: pictureOf(BIRTHDAY) }, off: offNow() };
 }
 
 export function offNow() {
@@ -90,24 +94,27 @@ export function offNow() {
 // ---------- off, and on again ----------
 
 const who = (by) => { if (!by?.id) throw bad('Say who does it.'); return { id: by.id, name: by.name || by.id }; };
-export function switchOff({ celebration = null, country = null, until = 'over', why = '', by }) {
+export function switchOff({ celebration = null, country = null, first = null, until = 'over', why = '', by }) {
   const person = who(by);
   if (celebration && celebration !== BIRTHDAY && !days.byId.has(celebration)) throw bad('There is no such celebration.');
   if (country && !ZONE_OF[country]) throw bad('There is no such country.');
   if (!['over', 'on'].includes(until)) throw bad('until: over or on.');
+  if (first && (!celebration || celebration === BIRTHDAY || until !== 'over')) throw bad('first: only for a celebration, and until it is over.');
   let last = null;
   if (until === 'over') {
     if (celebration === BIRTHDAY) last = dayAt(LATEST, clock());        // birthdays are every day: off for today
     else {
       // The one named, now or the next time. Of a country, or of all: what is on there now.
-      const list = coming(celebration ? 400 : 1, clock()).filter((x) => (!celebration || x.id === celebration) && (!country || x.countries.has(country)) && (celebration || x.on));
+      const list = coming(celebration ? 400 : 1, clock()).filter((x) => (!celebration || x.id === celebration) && (!country || x.countries.has(country)) && (celebration ? !first || x.first === first : x.on));
+      if (!list.length && first) throw bad('It doesn’t begin on that day there.');
       if (!list.length) throw bad(celebration ? 'It isn’t celebrated there in the next year.' : 'Nothing is on there now.', 'Switch it off until somebody switches it on again.');
-      last = celebration ? list.filter((x) => x.first <= days.plus(list[0].last, 3)).map((x) => x.last).sort().at(-1) : list.map((x) => x.last).sort().at(-1);
+      last = first ? list[0].last : celebration ? list.filter((x) => x.first <= days.plus(list[0].last, 3)).map((x) => x.last).sort().at(-1) : list.map((x) => x.last).sort().at(-1);
     }
   }
-  const line = { id: id(6), celebration, country, until: last, at: now(), by: person, why: String(why).trim().slice(0, 500) };
+  const line = { id: id(6), celebration, country, first, until: last, at: now(), by: person, why: String(why).trim().slice(0, 500) };
   const today = dayAt(EARLIEST, clock());
-  keep([...lines().filter((l) => holds(l, today) && !(l.celebration === celebration && l.country === country)), line]);
+  // In the place of what was said of the same before.
+  keep([...lines().filter((l) => holds(l, today) && !(l.celebration === celebration && l.country === country && (!first || l.first === first))), line]);
   return shown(line);
 }
 export function switchOn(which, { by }) {

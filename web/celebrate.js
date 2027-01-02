@@ -5,20 +5,22 @@
 // Nothing here covers, delays or moves what somebody works with. All of it is still, but for a moment the first time it is
 // opened that day; a list is never pushed down or up while it is looked at. What the page doesn't know, it doesn't show.
 import { api, h, icon } from './ui.js';
+import { onSwitch } from './whose.js';
 
 const KINDS = ['celebration', 'birthday'];
 let now = null;                            // the last answer of GET /api/today, for `of`
 let of = null;                             // the account it is for
 let side = null;
-let does = { narrow: () => false, go: () => {}, redraw: () => {} };
+let does = { narrow: () => false, redraw: () => {}, work: () => false };
 let timer = 0;
 let row = null;                            // at the top of the list, on a narrow screen
 const heads = new Set();                   // the pages that have the picture
 
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
 const dayHere = () => new Date().toLocaleDateString('en-CA');
-const remembered = () => { try { const k = JSON.parse(localStorage.getItem('beetle:today')); return k?.of === of && k.on === dayHere() ? k.now : null; } catch { return null; } };
-const remember = () => { try { localStorage.setItem('beetle:today', JSON.stringify({ of, on: dayHere(), now })); } catch { /* full, or private mode: asked each time */ } };
+// For each account apart, and both go when it is signed out (app.js).
+const remembered = () => { try { const k = JSON.parse(localStorage.getItem(`beetle:today:${of}`)); return k?.on === dayHere() ? k.now : null; } catch { return null; } };
+const remember = () => { try { localStorage.setItem(`beetle:today:${of}`, JSON.stringify({ on: dayHere(), now })); } catch { /* full, or private mode: asked each time */ } };
 const pictureOf = (p, attrs = {}) => h('img', { src: p.svg, width: p.width, height: p.height, draggable: 'false', ...attrs });
 const thing = () => now?.place?.find((x) => KINDS.includes(x.kind)) || null;
 
@@ -26,8 +28,10 @@ const thing = () => now?.place?.find((x) => KINDS.includes(x.kind)) || null;
 export function know(account) {
   side = null; row = null;
   if (of !== account.id) { of = account.id; now = remembered(); }
+  since = performance.now();
   ask();
 }
+onSwitch(() => { clearTimeout(timer); of = null; now = null; side = null; row = null; heads.clear(); });
 // The list is there, just drawn.
 export function start(box, can) { side = box; does = can; wear(); open(); }
 
@@ -96,30 +100,42 @@ async function close(x) {
   try { await api(`/api/today/close?zone=${encodeURIComponent(zone())}`, { method: 'POST', body: { id: x.id } }); } catch { ask(); }
 }
 
-// For the page that shows while nothing is open: the picture with its greeting, or `usual` on all other days. What is below it
-// never moves. Beetle opens with this page, so nothing jumps in late: the first answer of a day is waited for, for a moment
-// and with the room kept free; one that takes longer is for the next time the page is drawn. After that it follows by itself,
-// when the day ends or when something is switched off.
+// For the page that shows while nothing is open: the picture with its greeting, or what is there on all other days, which is
+// Beetle's mark, or the organization's, and "Hello, Dev" below it if the page greets. What is below never moves. Beetle opens
+// with this page, so nothing jumps in late: the first answer of a day is waited for, for a moment and with the room kept free,
+// and one that takes longer is for the next time somebody comes to the page. After that it follows by itself, when the day ends
+// or when something is switched off.
 const PATIENCE = 700;
-export function head(...usual) {
-  const box = h('div', { class: 'today' });
+let since = 0;                             // when it was first asked
+let shownLast = '';                        // it comes in softly once, not again each time the page is drawn
+const sigOf = (x) => (x ? x.id + x.title : '');
+export function head(mark, hello = null) {
+  const box = h('div', { class: 'today', style: `--mark:${mark.classList.contains('avatar') ? 88 : 96}px` });
+  const before = [...heads].find((x) => x.isConnected);      // the same page, drawn again
   const draw = (x) => {
-    box.sig = x ? x.id + x.title : '';
+    box.sig = sigOf(x);
     box.classList.toggle('on', !!x);
-    box.replaceChildren(...(x ? [h('div', { class: 'today-in' }, picture(x), closer(x)), h('h1', {}, x.title)] : usual));
+    box.classList.toggle('new', !!x && shownLast !== box.sig);
+    if (x) shownLast = box.sig;
+    box.replaceChildren(...(x ? [h('div', { class: 'today-in' }, picture(x), closer(x)), h(hello ? 'h1' : 'p', { class: 'today-words' }, x.title)] : [mark, hello].filter(Boolean)));
   };
-  const what = () => (does.narrow() ? null : thing());
+  const what = () => { const x = does.narrow() ? null : thing(); return x && box.without === sigOf(x) ? null : x; };
   box.fill = () => {
     if (box.drawn && !box.isConnected) { heads.delete(box); return; }
+    const waited = box.waits && now;
+    if (box.late && now) { box.late = false; box.without = sigOf(thing()); }
+    if (waited) { box.waits = false; box.classList.remove('waits'); }
     const x = what();
-    if (box.waits && now) { box.waits = false; box.classList.remove('waits'); draw(x); return; }
-    if (box.late) { box.late = false; if (x) return; }
-    if (box.sig !== (x ? x.id + x.title : '')) draw(x);
+    if (waited || box.sig !== sigOf(x)) draw(x);
   };
-  box.waits = !now;
+  const left = PATIENCE - (performance.now() - since);
+  box.classList.toggle('greets', !!hello);
+  box.without = before?.without;
+  box.late = !now && (left <= 0 || !!before?.late);
+  box.waits = !now && !box.late;
   box.classList.toggle('waits', box.waits);
   draw(what());
-  if (box.waits) setTimeout(() => { if (box.waits) { box.waits = false; box.late = true; box.classList.remove('waits'); } }, PATIENCE);
+  if (box.waits) setTimeout(() => { if (box.waits) { box.waits = false; box.late = true; box.classList.remove('waits'); } }, left);
   box.drawn = true;
   heads.add(box);
   return box;
@@ -152,18 +168,22 @@ function dropRow() { if (row) { row = null; does.redraw(); } }
 // ---------- the opening ----------
 
 // Once a day on this device: the garland comes down, the beetle puts on what it wears, and where the picture isn't on
-// screen the greeting stands for a few seconds in the place of Beetle's name.
+// screen the greeting stands for a few seconds in the place of Beetle's name (never of an organization's).
 function open() {
   const look = now?.look;
   if (!look?.opening || !side || document.hidden || side.offsetParent === null) return;
-  const mark = `${of} ${now.day}`;
-  try { if (localStorage.getItem('beetle:opened') === mark) return; localStorage.setItem('beetle:opened', mark); } catch { return; }
+  try { if (localStorage.getItem(`beetle:opened:${of}`) === now.day) return; localStorage.setItem(`beetle:opened:${of}`, now.day); } catch { return; }
   const box = side.querySelector('.side-top');
   const { words, moves, shapes, colours } = look.opening;
-  const shown = row?.sig || [...heads].some((x) => x.isConnected && x.sig && x.offsetParent);
-  const hello = shown ? null : h('div', { class: 'worn-words', role: 'status' }, words);      // the picture says it already, where it is on screen
-  if (hello) box.append(hello);
-  side.setAttribute('data-opening', hello ? 'words' : '');
+  let hello = null;
+  side.setAttribute('data-opening', '');
+  // A moment later, when the page beside the list is there too: where the picture is on screen, it says it already.
+  setTimeout(() => {
+    if (!side || does.work() || now?.look !== look || row?.sig || [...heads].some((x) => x.isConnected && (x.sig || x.waits) && x.offsetParent)) return;
+    hello = h('div', { class: 'worn-words', role: 'status' }, words);
+    box.append(hello);
+    side.setAttribute('data-opening', 'words');
+  }, 350);
   const few = ['fall', 'rise', 'burst'].includes(moves) && !matchMedia('(prefers-reduced-motion: reduce)').matches ? bits(moves, shapes, colours) : null;
   if (few) box.append(few);
   setTimeout(() => { side?.removeAttribute('data-opening'); hello?.classList.add('out'); few?.remove(); setTimeout(() => hello?.remove(), 400); }, 5200);
