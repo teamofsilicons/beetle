@@ -78,7 +78,7 @@ export async function createMeasure({ as = 'ask', port = 0, beetle = '', log = (
     if (url.pathname.startsWith('/standin')) { say(200, { as: s.as, asked: s.asked, events: ph.events.map((e) => ({ event: e.event, properties: e.properties })) }); return; }
     const query = Object.fromEntries(url.searchParams);
     const missing = (req.method === 'GET' && url.pathname === '/api/measure' && !query.zone) || (req.method === 'PUT' && !body.zone) || (req.method === 'POST' && !body.about?.zone);
-    if (s.as !== 'visitor') { const zone = zoneFor[s.as] || 'Asia/Kolkata'; if (query.zone) query.zone = zone; if (body.zone) body.zone = zone; }
+    if (s.as !== 'visitor') { const zone = zoneFor[s.as] || 'America/New_York'; if (query.zone) query.zone = zone; if (body.zone) body.zone = zone; }
     let status = 200;
     let answer;
     try { answer = await fn({ session: s.session, req, res, body, query, params: {} }); } catch (e) { status = e.status || 500; answer = { error: { code: e.code || 'internal', message: e.message } }; }

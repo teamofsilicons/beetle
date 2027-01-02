@@ -1,7 +1,7 @@
 // Asking somebody whether Beetle may count how they use it: the cards' words, who has to say yes first, and what their
 // answer means (docs/analytics.md, "Asking"). measure.js asks `silence` before anything is said about anybody.
 //
-//   in the EEA, the UK, Switzerland, and where the country is not known   nothing before a yes
+//   in the EEA, the UK, Switzerland, India, and where it is not known     nothing before a yes
 //   anywhere else                                                         from when the card was shown; a no stops and deletes
 //
 // The list of countries is a setting (BEETLE_ASK_FIRST). A browser that asks not to be tracked (Global Privacy Control, Do
@@ -46,6 +46,11 @@ export const TEXT = {
     copy: { title: 'Get a copy', about: 'Everything we have about how you use Beetle, as a file.' },
     remove: { title: 'Delete what we have', about: 'It starts over after that. To stop it, turn it off above.', ask: 'Delete what we have about how you use Beetle?', yes: 'Delete it', no: 'Keep it', done: 'We’re deleting it. That can take a few days.' },
     on: 'Thank you.', off: OFF,
+  },
+  // For an organization's owner, among its settings: a switch for everyone in it. Off holds for all; on leaves it to each of them.
+  organization: {
+    title: 'Share how people here use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Everyone can turn it off for themself.', more: more('What we see'),
+    on: 'Thank you. Everyone decides for themself again.', off: 'It’s off for everyone here. We’re deleting what we had.',
   },
   // Below `remove` while the switch is off. Something can still be there, when somebody came to a country that asks first.
   removeWhileOff: 'It’s off, so nothing new is added.',

@@ -35,6 +35,16 @@ const WHAT = one('silicon', 'group', 'organization');
 const SOURCE = one('search', 'social', 'ai', 'other_site', 'beetle', 'direct');
 const WHY = one('no_microphone', 'no_connection', 'other');
 
+// A festival's name and anybody's birthday are never counted, wherever a value could hold one: which festival somebody sees says
+// something of their faith and of where they are from. Whoever gives Beetle a new one to celebrate adds its name. A space
+// here is also a line, a dot or nothing in between. `SHORT` are whole words: "pride", and not "prided".
+const LONG = ['birthda', 'birth date', 'birth month', 'festiv', 'new year', 'diwali', 'deepavali', 'navratri', 'navaratri', 'dussehra', 'dasara', 'durga', 'ganesh', 'janmashtami', 'raksha', 'pongal', 'sankranti', 'baisakhi', 'vaisakhi', 'chhath',
+  'gurpurab', 'guru nanak', 'ramadan', 'ramzan', 'muharram', 'ashura', 'mawlid', 'vesak', 'songkran', 'mid autumn', 'dragon boat', 'nowruz', 'christmas', 'good friday', 'epiphany', 'pentecost', 'hanukkah', 'chanukah', 'passover', 'sukkot', 'rosh hashan',
+  'yom kippur', 'thanksgiving', 'halloween', 'valentine', 'carnival', 'mardi gras', 'midsummer', 'patricks day', 'kwanzaa', 'juneteenth', 'bastille', 'mothers day', 'fathers day', 'womens day', 'independence', 'republic day', 'national day', 'unity day', 'constitution day'];
+const SHORT = ['bday', 'dob', 'holi', 'rakhi', 'onam', 'bihu', 'lohri', 'ugadi', 'eid', 'losar', 'obon', 'xmas', 'easter', 'advent', 'purim', 'pesach', 'pride', 'anzac'];
+const DAY = new RegExp(`${LONG.join('|').replaceAll(' ', ' ?')}|\\b(?:${SHORT.join('|')})\\b`);
+export const isDay = (text) => DAY.test(String(text).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z]+/g, ' '));
+
 // What a device is like, with every session: said by the page or app, and held against this.
 export const DEVICE = {
   device: one('phone', 'tablet', 'computer', 'other'),
@@ -77,7 +87,7 @@ export const ALWAYS = {
   platform: PLATFORM,
   version: { kind: 'version', may: true },                  // left out on the web
   account: one('individual', 'work', 'guest'),
-  org: { kind: 'uuid', may: true },                         // for work accounts, and guests of an organization
+  org: { kind: 'uuid', may: true },                         // for work accounts
   who: one('person', 'team'),
   on_day: { kind: 'number' },                               // days since 1 January 1970, where they are
   list: { kind: 'number' },

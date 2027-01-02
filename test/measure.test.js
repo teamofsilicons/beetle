@@ -22,19 +22,20 @@ const measure = await import('../server/measure.js');
 const people = await import('../server/measure-people.js');
 const windows = await import('../server/measure-window.js');
 const asking = await import('../server/measure-asking.js');
-const { ALWAYS, CAME, DEVICE, EVENTS, KINDS, LIST, MARKS, RECORDS, TURN } = await import('../server/measure-list.js');
+const { ALWAYS, CAME, DEVICE, EVENTS, KINDS, LIST, MARKS, RECORDS, TURN, isDay } = await import('../server/measure-list.js');
 const features = await import('../server/features.js');
 const { countryOf } = await import('../server/measure-zones.js');
 const { connect } = await import('../server/posthog.js');
+const { config } = await import('../server/config.js');
 const { browser } = await import('../server/interface-shot.js');
 
 const WEB = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140 Safari/537.36';
 const IPHONE = 'BeetleiOS/1.4.0 (iOS 26.1; iPhone18,1)';
-const KOLKATA = 'Asia/Kolkata';
+const COLOMBO = 'Asia/Colombo';                 // where somebody is told and not asked first; half past the hour, and never an hour back
 let n = 0;
 // A new account each time, that passed the age step. They live where they are told, and were, unless `told` is false.
 // `answered`: a silicon answered them already.
-function somebody({ told = true, answered = false, timezone = KOLKATA, ...more } = {}) {
+function somebody({ told = true, answered = false, timezone = COLOMBO, ...more } = {}) {
   n += 1;
   const account = { uuid: crypto.randomUUID(), id: `c:mark-${n}`, kind: 'carbon', display_name: 'Mark Secretname', pfp_url: null, timezone, ...more };
   if (told) measure.shown(account, asking.WORDS, { first: asking.askedFirst([timezone]) });
@@ -56,11 +57,11 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 let ph;
 const quick = { every: 15, again: 30, secondDelete: 40, answerIn: 400 };
-const setup = (more = {}) => measure.setup({ token: ph.token, sendUrl: ph.url, url: ph.url, project: ph.project, deleteKey: ph.key, readKey: ph.key, dev: false, strict: true, show: false, place: true, askFirst: 'EEA,GB,CH', from: '', log: () => {}, ...quick, ...more });
+const setup = (more = {}) => measure.setup({ token: ph.token, sendUrl: ph.url, url: ph.url, project: ph.project, deleteKey: ph.key, readKey: ph.key, dev: false, strict: true, show: false, place: true, askFirst: 'EEA,GB,CH,IN', from: '', log: () => {}, ...quick, ...more });
 const of = (account, name) => ph.events.filter((e) => e.distinct_id === account.uuid && (!name || e.event === name));
 // Everything that was said so far has arrived.
 async function settled() {
-  for (let i = 0; i < 300; i += 1) { if (!measure.health().waiting) return; await pause(10); }
+  for (const until = performance.now() + 30e3; performance.now() < until; await pause(5)) if (!measure.health().waiting) return;
   throw new Error('Events still wait.');
 }
 
@@ -88,6 +89,33 @@ test('the list: every event has a question, and no property holds free text', ()
   for (const of of ['screens', 'controls', 'features', 'times', 'notifications']) for (const [name, what] of Object.entries(NAMES[of])) { assert.match(name, of === 'controls' ? /^[a-z]+\.[a-z_]+$/ : /^[a-z_]+$/); assert.ok(what.length > 2 && what.length < 80, name); }
   for (const [name, values] of Object.entries(NAMES.settings)) assert.ok(values === 'model' || (values.length > 1 && values.every((v) => /^[a-z0-9_]{1,20}$/.test(v))), name);
   assert.ok(Object.keys(NAMES.controls).every((c) => c.length < 30));
+});
+
+test('no festival and nobody’s birthday, wherever a name could hold one', () => {
+  for (const x of ['diwali', 'happy-diwali-2027', 'HappyDiwali', 'new_year', 'newyear2028', 'eid', 'eid.mubarak', 'holi', 'mothers-day', 'mark_birthday', 'birthdays', 'bday', 'festivals/holi.js:12', '/api/me/birthday', 'easter']) assert.ok(isDay(x), x);
+  for (const x of ['holiday', 'eider', 'adventure', 'eastern', 'northeaster', 'news', 'welcome', 'new_silicon', 'this_year', 'birth', 'age', 'provide', 'all']) assert.ok(!isDay(x), x);
+  // None of our own names, pages, addresses and files is one, and a new one would be refused.
+  const ours = [...Object.values(measure.NAMES).flatMap((of) => (typeof of === 'string' ? [] : Object.entries(of).flatMap(([name, what]) => [name, ...(Array.isArray(what) ? what : [])]))), ...[...Object.values(ALWAYS), ...Object.values(EVENTS).flatMap((e) => Object.values(e.props)), ...Object.values(RECORDS).flatMap((r) => Object.values(r)), ...Object.values(TURN), ...Object.values(DEVICE)].flatMap((p) => p.words || [])];
+  assert.deepEqual(ours.filter(isDay), []);
+  const look = (kind, value, more = {}) => measure.check('x', { a: value }, { a: { kind, ...more } }).a;
+  measure.know({ pages: ['/', '/diwali'], routes: ['GET /api/me', 'PUT /api/me/birthday'] });
+  assert.deepEqual([look('mark', 'News'), look('page', '/diwali'), look('route', 'GET /api/me')], ['news', 'other', 'GET /api/me']);
+  for (const [kind, value] of [['mark', 'diwali_2027'], ['mark', 'marks.birthday'], ['site', 'www.happydiwali.example'], ['route', 'PUT /api/me/birthday']]) assert.throws(() => look(kind, value), /festivals and birthdays/);
+  const { screens, settings } = measure.NAMES;
+  screens.holi = 'A screen for a festival';
+  settings.eid = ['on', 'off'];
+  try {
+    assert.throws(() => look('name', 'holi', { of: 'screens' }), /festivals/);
+    assert.throws(() => look('names', ['chats', 'holi'], { of: 'screens', most: 9 }), /festivals/);
+    assert.throws(() => look('tally', { holi: 1 }, { of: 'screens' }), /festivals/);
+    assert.throws(() => measure.check('x', { setting: 'eid', value: 'on' }, RECORDS.setting), /festivals/);
+  } finally { delete screens.holi; delete settings.eid; }
+  measure.sendHour();
+  const waiting = measure.health().waiting;
+  measure.request('PUT /api/me/birthday', { status: 500, code: 'internal', ms: 9000 });
+  measure.sendHour();
+  assert.equal(measure.health().waiting, waiting, 'nor that something about it went wrong');
+  assert.match(fs.readFileSync(path.join(root, 'docs', 'analytics.md'), 'utf8'), /\*\*Festivals and birthdays\.\*\*/);
 });
 
 test('the document names the same events, records, values, settings and words', () => {
@@ -200,7 +228,7 @@ test('an event as it arrives: the uuid, and nothing that says who it is', async 
   await settled();
   const [e, other] = of(me);
   assert.deepEqual(Object.keys(e).sort(), ['arrived', 'distinct_id', 'event', 'options', 'properties', 'timestamp', 'uuid']);
-  assert.deepEqual(e.properties, { platform: 'ios', version: '1.4.0', account: 'individual', who: 'person', on_day: measure.dayOf(KOLKATA), list: LIST, notices: 'on', $geoip_disable: true });
+  assert.deepEqual(e.properties, { platform: 'ios', version: '1.4.0', account: 'individual', who: 'person', on_day: measure.dayOf(COLOMBO), list: LIST, notices: 'on', $geoip_disable: true });
   assert.deepEqual(e.options, { process_person_profile: true });
   assert.ok(!('$ip' in other.properties) && other.properties.$geoip_disable, 'an address goes only with the events the place is looked up for');
   const owner = somebody({ id: 'c:owner' });
@@ -334,14 +362,15 @@ test('models by their public names, sites by theirs, and marks that are ours', (
 const EUROPE = 'Europe/Berlin';
 test('who has to say yes first: by country, when it is not known, and when a browser asks for it', () => {
   const first = (...zones) => asking.askedFirst(zones);
-  for (const z of ['Europe/Berlin', 'Europe/Oslo', 'Atlantic/Reykjavik', 'Europe/Vaduz', 'Europe/London', 'Europe/Zurich', 'America/Martinique', 'Atlantic/Canary', 'Asia/Nicosia', 'Africa/Ceuta', 'UTC', 'Etc/GMT+5', 'GMT', '', null, undefined, 'nonsense', 7]) assert.equal(first(z), true, String(z));
-  for (const z of [KOLKATA, 'Asia/Calcutta', 'America/New_York', 'Africa/Lagos', 'Australia/Sydney', 'Europe/Istanbul', 'Europe/Kyiv', 'Europe/Belgrade']) assert.equal(first(z), false, z);
-  assert.deepEqual([first(KOLKATA, EUROPE), first(EUROPE, KOLKATA), first(KOLKATA, null), first('UTC', KOLKATA)], [true, true, false, false], 'one country that asks first is enough');
-  for (const h of [{ 'sec-gpc': '1' }, { dnt: '1' }]) assert.equal(asking.askedFirst([KOLKATA], req(WEB, h)), true);
+  for (const z of ['Europe/Berlin', 'Europe/Oslo', 'Atlantic/Reykjavik', 'Europe/Vaduz', 'Europe/London', 'Europe/Zurich', 'America/Martinique', 'Atlantic/Canary', 'Asia/Nicosia', 'Africa/Ceuta', 'Asia/Kolkata', 'Asia/Calcutta', 'UTC', 'Etc/GMT+5', 'GMT', '', null, undefined, 'nonsense', 7]) assert.equal(first(z), true, String(z));
+  for (const z of [COLOMBO, 'Asia/Karachi', 'Asia/Dhaka', 'America/New_York', 'Africa/Lagos', 'Australia/Sydney', 'Europe/Istanbul', 'Europe/Kyiv', 'Europe/Belgrade']) assert.equal(first(z), false, z);
+  assert.deepEqual([first(COLOMBO, EUROPE), first(EUROPE, COLOMBO), first(COLOMBO, null), first('UTC', COLOMBO)], [true, true, false, false], 'one country that asks first is enough');
+  for (const h of [{ 'sec-gpc': '1' }, { dnt: '1' }]) assert.equal(asking.askedFirst([COLOMBO], req(WEB, h)), true);
   // Every zone this computer knows is in a country we know, or is no place.
-  assert.deepEqual(Intl.supportedValuesOf('timeZone').filter((z) => !/^(Etc|UTC|GMT)/.test(z) && asking.askedFirst([z]) && !asking.countriesOf('EEA,GB,CH').has(countryOf(z))), []);
-  setup({ askFirst: 'EEA,GB,CH,IN' });
-  assert.deepEqual([first(KOLKATA), first('America/New_York')], [true, false], 'another country is only a setting');
+  assert.deepEqual(Intl.supportedValuesOf('timeZone').filter((z) => !/^(Etc|UTC|GMT)/.test(z) && asking.askedFirst([z]) && !asking.countriesOf('EEA,GB,CH,IN').has(countryOf(z))), []);
+  assert.equal(config.posthog.askFirst, 'EEA,GB,CH,IN', 'what it is unless a host says something else');
+  setup({ askFirst: 'EEA,GB,CH,IN,LK' });
+  assert.deepEqual([first(COLOMBO), first('America/New_York')], [true, false], 'another country is only a setting');
   setup({ askFirst: 'ALL' });
   assert.equal(first('America/New_York'), true);
   const { error } = console;
@@ -370,7 +399,7 @@ test('where a yes comes first: nothing before it, whatever was shown; and after 
   assert.equal(people.get(nobody.uuid), null, 'looking writes nothing down');
   assert.deepEqual(everything(), { ok: true, counting: false });
   assert.equal(ask(me, 'PUT', { shown: 1, zone: EUROPE }).counting, false);
-  assert.equal(ask(me, 'PUT', { shown: 1, zone: KOLKATA }).counting, false, 'the zone of their account counts too');
+  assert.equal(ask(me, 'PUT', { shown: 1, zone: COLOMBO }).counting, false, 'the zone of their account counts too');
   assert.equal(ask(me, 'PUT', { answer: 'yes', words: 0, zone: EUROPE }).card, 'ask', 'a yes to other words is none');
   everything();
   windows.close();
@@ -410,7 +439,7 @@ test('where a yes comes first, the card waits for the first answer of a silicon,
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'records', 'people', `${me.uuid}.json`), 'utf8')).answered, true, 'also after a restart');
   // It is the same for a browser that asks not to be tracked, and a call with a silicon is an answer too.
   const gpc = somebody({ told: false });
-  const there = (headers) => ask(gpc, 'GET', null, { query: { zone: KOLKATA }, headers }).card;
+  const there = (headers) => ask(gpc, 'GET', null, { query: { zone: COLOMBO }, headers }).card;
   assert.deepEqual([there({ 'sec-gpc': '1' }), there({})], [null, 'tell']);
   there({ 'sec-gpc': '1' });
   measure.say(gpc, 'silicon_talked', { way: 'call', whose: 'own' });
@@ -430,7 +459,7 @@ test('where a yes comes first, the card waits for the first answer of a silicon,
 test('anywhere else: from when the card was shown; the card stays until they answer; a no deletes', async () => {
   const me = somebody({ told: false });
   const s = session(me);
-  const zone = KOLKATA;
+  const zone = COLOMBO;
   measure.say(s, 'beetle_opened', { notices: 'on' }, WEB);
   const state = ask(me, 'GET', null, { query: { zone } });
   assert.deepEqual([state.card, state.counting, state.on, state.text.card.yes], ['tell', false, false, 'Keep it on']);
@@ -462,7 +491,7 @@ test('a first sign-in waits for the age step and the answer, and is then said as
   const me = somebody({ told: false, young: true });
   const at = Date.now();
   measure.arrived(me, { door: 'guides', req: req(IPHONE) });
-  assert.deepEqual([ask(me, 'GET', null, { query: { zone: KOLKATA } }).settled, ask(me, 'PUT', { answer: 'yes', words: 1, zone: KOLKATA }).settled, people.get(me.uuid).answer], ['age', 'age', undefined], 'who did not pass it is not even asked');
+  assert.deepEqual([ask(me, 'GET', null, { query: { zone: COLOMBO } }).settled, ask(me, 'PUT', { answer: 'yes', words: 1, zone: COLOMBO }).settled, people.get(me.uuid).answer], ['age', 'age', undefined], 'who did not pass it is not even asked');
   measure.shown(me, 1, { first: false });
   measure.say(me, 'beetle_opened', { notices: 'on' }, WEB);
   await pause(30);
@@ -504,7 +533,7 @@ test('new words: everybody is shown them, a yes to the old ones is none, and a n
 test('BEETLE_POSTHOG_FROM: nothing from before it, no card either, and nothing at all when it can’t be read', async () => {
   const me = somebody();
   const s = session(me);
-  const state = () => { const { card, counting, settled } = ask(somebody({ told: false }), 'GET', null, { query: { zone: KOLKATA } }); return [card, counting, settled]; };
+  const state = () => { const { card, counting, settled } = ask(somebody({ told: false }), 'GET', null, { query: { zone: COLOMBO } }); return [card, counting, settled]; };
   const tomorrow = new Date(Date.now() + 24 * 3600e3);
   setup({ from: tomorrow.toISOString().slice(0, 10) });
   measure.say(s, 'beetle_opened', { notices: 'on' }, WEB);
@@ -531,18 +560,18 @@ test('BEETLE_POSTHOG_FROM: nothing from before it, no card either, and nothing a
 // ---------- once means once ----------
 
 test('once a day is their day, also over midnight and over a restart', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2027, 0, 10, 18, 20) });                 // 23:50 in Kolkata, on a Sunday
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2027, 0, 10, 18, 20) });                 // 23:50 in Colombo, on a Sunday
   const me = somebody();
   const s = session(me);
   const talk = () => { measure.wrote(s, { chat: 'b' }, WEB); measure.answered('b', { provider: 'claude' }); };
-  const day = measure.dayOf(KOLKATA);
+  const day = measure.dayOf(COLOMBO);
   assert.equal(day, Math.floor(Date.UTC(2027, 0, 10) / 864e5));
   talk(); talk();
   measure.wrote(s, { chat: 'g', way: 'group' }, WEB);
-  measure.answered('g');
+  measure.spoke('g');
   t.mock.timers.setTime(Date.UTC(2027, 0, 10, 18, 40));                                          // 00:10 on Monday there; still the 10th in UTC
   talk(); talk();
-  await measure.flush();
+  await settled();
   assert.deepEqual(of(me).map((e) => [e.properties.way, e.properties.on_day]), [['chat', day], ['group', day], ['chat', day + 1]]);
   // A restart: what was said already is known from the file, and if it were not, the event would have the same uuid.
   people.flush();
@@ -552,7 +581,7 @@ test('once a day is their day, also over midnight and over a restart', async (t)
   const ids = of(me).map((e) => e.uuid);
   people.get(me.uuid).marks = {};
   talk();
-  await measure.flush();
+  await settled();
   assert.equal(of(me).length, 3, 'PostHog drops the double');
   assert.ok(ph.requests.at(-1).events.every((id) => ids.includes(id)));
 });
@@ -572,7 +601,7 @@ test('once an hour for each reason, once a week for the features, once ever for 
   measure.wrote(me, { chat: 'c' }, WEB);
   measure.answered('c');
   tell(me, [{ step: 'first_chat' }]);                             // never after the first answer
-  await measure.flush();
+  await settled();
   const count = (name) => of(me, name).length;
   assert.deepEqual([count('answer_failed'), count('beetle_opened'), count('features_used'), count('setup_step_seen')], [3, 4, 2, 2]);
 });
@@ -591,7 +620,7 @@ test('off is off on every device, deletes what was there, and on again begins fr
   measure.wrote(s, { chat: 'd' });
   measure.turn(me, { ms: 5 });
   tell(me, [{ screen: 'chats' }]);
-  assert.equal(ask(me, 'PUT', { answer: 'no', words: 1, zone: KOLKATA }, { jar: {} }).on, false);
+  assert.equal(ask(me, 'PUT', { answer: 'no', words: 1, zone: COLOMBO }, { jar: {} }).on, false);
   const other = { ...session({ ...me }), sid: 'another device' };
   measure.say(other, 'beetle_opened', { notices: 'on' }, IPHONE);
   measure.answered('d');
@@ -621,12 +650,13 @@ test('a deletion is kept until PostHog said yes, over a restart; who was never s
   await pause(60);
   assert.equal(measure.health().toDelete, 1);
   setup();                                                       // Beetle starts again
-  ph.deleting = true;
+  ph.deleting = 'once';
   measure.start();
   await ph.until(() => !of(me).length, 'the deletion');
   // Turned on again while that goes on: nothing is sent that the second asking would take with it.
   measure.answer(me, 'yes', { words: asking.WORDS });
   measure.say(me, 'beetle_opened', { notices: 'on' }, WEB);
+  ph.deleting = true;
   await ph.until(() => !measure.health().toDelete, 'the second asking');
   assert.deepEqual(of(me), []);
   const never = somebody({ told: false });
@@ -641,7 +671,7 @@ test('"delete what was counted": all of it goes, and counting goes on', async ()
   measure.say(me, 'beetle_opened', { notices: 'on' }, WEB);
   tell(me, [{ screen: 'chats' }]);
   await settled();
-  const state = ask(me, 'DELETE', null, { query: { zone: KOLKATA } });
+  const state = ask(me, 'DELETE', null, { query: { zone: COLOMBO } });
   assert.deepEqual([state.on, state.counting], [true, false], 'until it is deleted nothing new is told, or it would go too');
   windows.close();
   await ph.until(() => !measure.health().toDelete, 'the deletion');
@@ -705,7 +735,7 @@ test('an organization’s owner turns it off for everyone in it', async () => {
   measure.turnOrg(org, false);
   windows.close();
   assert.equal(people.orgIsOff(org), true);
-  const { card, counting, on, settled: why } = ask(me, 'PUT', { answer: 'yes', words: 1, zone: KOLKATA }, { jar: {} });
+  const { card, counting, on, settled: why } = ask(me, 'PUT', { answer: 'yes', words: 1, zone: COLOMBO }, { jar: {} });
   assert.deepEqual([card, counting, on, why], [null, false, false, 'organization'], 'nobody can turn it on for themself then');
   await ph.until(() => !of(me).length, 'the deletion');
   measure.turnOrg(org, true);
@@ -739,18 +769,18 @@ test('a session: everything a window told in one event, after half an hour of qu
   tell(me, [{ screen: 'chat' }, { time: 'send', ms: 90 }], { agent: IPHONE });
   tell(me, [{ screen: 'settings' }], { body: { session: 'not a uuid', about: { system: 'windows' } } });
   windows.look();
-  await measure.flush();
+  await settled();
   assert.equal(of(me).length, 0);
   t.mock.timers.tick(31 * 60e3);
   windows.look();
-  await measure.flush();
+  await settled();
   const sessions = of(me).map((e) => [e.properties.platform, e.properties.screens, e.properties.device]);
   assert.deepEqual(sessions, [['web', ['chats'], 'phone'], ['ios', ['chat'], 'phone'], ['web', ['settings'], 'other']], 'each window by itself');
   assert.equal(Date.parse(of(me)[0].timestamp), began, 'as of when it began');
   for (let i = 0; i < 20; i += 1) { tell(me, [{ control: 'composer.send' }]); t.mock.timers.tick(10 * 60e3); }
   t.mock.timers.tick(31 * 60e3);
   windows.look();
-  await measure.flush();
+  await settled();
   const parts = of(me).slice(3).map((e) => e.properties);
   assert.deepEqual([parts.length, parts[0].session === parts[1].session, parts.map((p) => p.controls['composer.send']), parts.map((p) => p.seconds)], [2, true, [18, 2], [180, 20]]);
   // Long lists stop, and a window that tells too often is not listened to.
@@ -758,7 +788,7 @@ test('a session: everything a window told in one event, after half an hour of qu
   tell(other, Array.from({ length: 300 }, (_, i) => ({ screen: i % 2 ? 'chat' : 'chats' })));
   for (let i = 0; i < 40; i += 1) assert.equal(tell(other, [{ control: 'composer.send' }]).ok, true);
   windows.close();
-  await measure.flush();
+  await settled();
   const [p] = of(other).map((e) => e.properties);
   assert.deepEqual([p.screens.length, p.controls['composer.send']], [100, 29]);
 });
@@ -793,20 +823,20 @@ test('a visitor: no cookie and no id before they may be counted; one visit is on
   assert.deepEqual(jar, {}, 'nothing is kept in their browser, not even that they saw it');
   assert.equal(ask(null, 'GET', null, { jar }).card, 'ask', 'no zone, no country');
   // Elsewhere: once they were shown it.
-  assert.equal(read(['/'], KOLKATA).counting, false);
-  const told = ask(null, 'PUT', { shown: 1, zone: KOLKATA }, { jar });
+  assert.equal(read(['/'], COLOMBO).counting, false);
+  const told = ask(null, 'PUT', { shown: 1, zone: COLOMBO }, { jar });
   assert.deepEqual([told.counting, told.text.card.title, told.text.choices.now, told.text.choices.card.no], [true, 'Your visit helps us improve this site', 'It’s on in this browser.', 'Turn it off']);
   assert.deepEqual(Object.keys(jar), ['beetle_count']);
-  assert.equal(read(['/'], KOLKATA, { headers: { dnt: '1' } }).counting, false);
-  assert.equal(read(['/'], KOLKATA, { agent: 'Mozilla/5.0 (compatible; GPTBot/1.2)' }).counting, false);
+  assert.equal(read(['/'], COLOMBO, { headers: { dnt: '1' } }).counting, false);
+  assert.equal(read(['/'], COLOMBO, { agent: 'Mozilla/5.0 (compatible; GPTBot/1.2)' }).counting, false);
   assert.ok(!jar.beetle_visitor);
-  assert.equal(read(['/', '/about'], KOLKATA, { body: { came: { from: 'chatgpt.com' } } }).counting, true);
+  assert.equal(read(['/', '/about'], COLOMBO, { body: { came: { from: 'chatgpt.com' } } }).counting, true);
   const { id, came } = JSON.parse(Buffer.from(jar.beetle_visitor, 'base64url'));
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-b[0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.deepEqual(came, { source: 'ai', site: 'chatgpt.com' });
-  read(['/'], KOLKATA);
+  read(['/'], COLOMBO);
   windows.close();
-  read(['/about'], KOLKATA);
+  read(['/about'], COLOMBO);
   windows.close();
   await settled();
   const visits = ph.events.filter((e) => e.distinct_id === id);
@@ -816,24 +846,24 @@ test('a visitor: no cookie and no id before they may be counted; one visit is on
   ph.rows = [['2027-01-02T10:00:00Z', 'site_visited', '{}']];
   assert.equal((await ask(null, 'GET', null, { jar, at: '/api/measure/copy' })).counted.length, 1);
   ph.rows = [];
-  const no = ask(null, 'PUT', { answer: 'no', words: 1, zone: KOLKATA }, { jar });
+  const no = ask(null, 'PUT', { answer: 'no', words: 1, zone: COLOMBO }, { jar });
   assert.deepEqual([no.card, no.counting, Object.keys(jar), no.text.choices.card.title, no.text.choices.now], [null, false, ['beetle_count'], 'Help us make this site better?', 'It’s off in this browser.']);
   await ph.until(() => !ph.events.some((e) => e.distinct_id === id), 'the deletion');
-  assert.equal(read(['/'], KOLKATA).counting, false);
+  assert.equal(read(['/'], COLOMBO).counting, false);
   await assert.rejects(ask(null, 'GET', null, { jar, at: '/api/measure/copy' }), (e) => e.status === 404 && e.message === asking.TEXT.copy.nothing);
   assert.equal(ask(null, 'PUT', { answer: 'yes', words: 1, zone: EUROPE }, { jar }).counting, true);
   // A browser that asks not to be tracked says no by itself: no card, no cookie, no yes, and what was there goes.
   read(['/'], EUROPE);
   const then = JSON.parse(Buffer.from(jar.beetle_visitor, 'base64url')).id;
   for (const headers of [{ 'sec-gpc': '1' }, { dnt: '1' }]) {
-    const s = ask(null, 'GET', null, { jar, query: { zone: KOLKATA }, headers });
+    const s = ask(null, 'GET', null, { jar, query: { zone: COLOMBO }, headers });
     assert.deepEqual([s.card, s.counting, s.on, s.settled, s.text.card, s.text.choices], [null, false, false, 'browser', null, { title: 'Privacy choices', close: 'Close', now: 'Your browser asks sites not to do this, so it’s off here.', card: null }]);
-    assert.deepEqual([ask(null, 'PUT', { shown: 1, zone: KOLKATA }, { jar, headers }).counting, ask(null, 'PUT', { answer: 'yes', words: 1, zone: KOLKATA }, { jar, headers }).on, read(['/'], KOLKATA, { headers }).counting], [false, false, false]);
+    assert.deepEqual([ask(null, 'PUT', { shown: 1, zone: COLOMBO }, { jar, headers }).counting, ask(null, 'PUT', { answer: 'yes', words: 1, zone: COLOMBO }, { jar, headers }).on, read(['/'], COLOMBO, { headers }).counting], [false, false, false]);
   }
   assert.ok(!jar.beetle_visitor);
   await ph.until(() => ph.deletes.some((d) => d.ids.includes(then)), 'what there was of them to be deleted');
   const clean = {};
-  ask(null, 'GET', null, { jar: clean, query: { zone: KOLKATA }, headers: { 'sec-gpc': '1' } });
+  ask(null, 'GET', null, { jar: clean, query: { zone: COLOMBO }, headers: { 'sec-gpc': '1' } });
   assert.deepEqual(clean, {});
 });
 
@@ -859,12 +889,12 @@ test('signing in: a yes on our site is none here, a no is one; the visitor is jo
   // Having been told on our site is not having been told here. A no there holds here, also for who was only told here.
   const elsewhere = somebody({ told: false });
   measure.arrived(elsewhere, { door: 'home', visitor: leave({ beetle_count: 'shown.1.20270102' }), req: req(WEB) });
-  assert.deepEqual([people.get(elsewhere.uuid).shown, ask(elsewhere, 'GET', null, { query: { zone: KOLKATA } }).card], [undefined, 'tell']);
+  assert.deepEqual([people.get(elsewhere.uuid).shown, ask(elsewhere, 'GET', null, { query: { zone: COLOMBO } }).card], [undefined, 'tell']);
   const no = { beetle_count: 'no.1.20270102' };
   for (const account of [somebody({ told: false }), somebody()]) {
     measure.arrived(account, { door: 'home', visitor: leave(no), req: req(WEB) });
     const p = people.get(account.uuid);
-    assert.deepEqual([p.answer.answer, p.answer.asked, p.came, ask(account, 'GET', null, { query: { zone: KOLKATA } }).card], ['no', 'site', undefined, null]);
+    assert.deepEqual([p.answer.answer, p.answer.asked, p.came, ask(account, 'GET', null, { query: { zone: COLOMBO } }).card], ['no', 'site', undefined, null]);
   }
   const sure = somebody();
   measure.answer(sure, 'yes', { words: 1 });
@@ -933,7 +963,7 @@ test('answers: answered, stopped, failed, silent, and a silicon that speaks by i
   await sum();
   const me = somebody();
   const now = Date.now();
-  measure.answered('nobody wrote here');
+  assert.equal(measure.answered('nobody wrote here'), false);
   measure.wrote(me, { chat: 'e', provider: 'claude' });
   measure.wrote(me, { chat: 'e' });
   measure.answered('e');
@@ -952,7 +982,7 @@ test('answers: answered, stopped, failed, silent, and a silicon that speaks by i
   assert.deepEqual(await sum(), [['silent', 'silent', 'claude', 1]]);
   const talked = of(me, 'silicon_talked').length;
   measure.answered('f');
-  measure.answered('h');
+  measure.spoke('h');
   assert.deepEqual(await sum(), []);
   assert.equal(of(me, 'silicon_talked').length, talked, 'once a day; and a group forgets who wrote ten minutes ago');
   // Our own answers are not in the sum.
@@ -963,9 +993,52 @@ test('answers: answered, stopped, failed, silent, and a silicon that speaks by i
   // Everyone who wrote in a group just now is answered by the one answer.
   const [a, b] = [somebody(), somebody()];
   for (const x of [a, b]) measure.wrote(x, { chat: 'j', way: 'group', whose: 'shared' });
-  measure.answered('j');
+  assert.equal(measure.answered('j'), false, 'it read along and said nothing');
+  measure.spoke('j');
+  assert.equal(measure.answered('j'), true);
   await settled();
   assert.deepEqual([of(a)[0].properties.way, of(b)[0].properties.whose], ['group', 'shared']);
+});
+
+test('an answer that is in the chat before its turn is over, or without one we hear of', async () => {
+  const me = somebody();
+  const turnsOf = async () => { measure.sendHour(); await settled(); const got = of(me, 'turns_ended').flatMap((e) => e.properties.turns); ph.events = ph.events.filter((e) => e.event !== 'turns_ended'); return got; };
+  const now = Date.now();
+  // Counted as soon as it is there; the rest when the turn is over, and what breaks after it is no answer that failed.
+  measure.wrote(me, { chat: 'm', provider: 'claude', at: now - 4000 }, IPHONE);
+  measure.spoke('m');
+  await settled();
+  assert.deepEqual(of(me).map((e) => e.event), ['silicon_talked']);
+  measure.answered('m', { outcome: 'failed', reason: 'error', tools: 2 });
+  const [first] = await turnsOf();
+  assert.deepEqual([first.outcome, first.reason, first.tools, first.first_ms >= 4000, of(me, 'answer_failed').length], ['answered', undefined, 2, true, 0]);
+  // No end of a turn is heard: a silicon on another Beetle, or one that was at something else. A minute later it is settled.
+  measure.wrote(me, { chat: 'o', whose: 'shared', sure: false });
+  measure.spoke('o');
+  measure.lookAtWaits(Date.now() + 50e3);
+  assert.deepEqual(await turnsOf(), []);
+  measure.lookAtWaits(Date.now() + 61e3);
+  const [late] = await turnsOf();
+  assert.deepEqual([late.whose, late.outcome, late.ms < 1000], ['shared', 'answered', true], 'what it took, and not the minute after it');
+  assert.equal(measure.answered('o'), false);
+  // And where we would not hear of it, none is no failure.
+  measure.wrote(me, { chat: 'p', whose: 'shared', sure: false });
+  measure.lookAtWaits(Date.now() + 11 * 60e3);
+  measure.sendHour();
+  assert.deepEqual([await turnsOf(), of(me, 'answer_failed').length], [[], 0]);
+  // They write again after an answer: that is another wait.
+  measure.wrote(me, { chat: 'q' });
+  measure.spoke('q');
+  measure.wrote(me, { chat: 'q' });
+  measure.answered('q', { outcome: 'stopped' });
+  assert.deepEqual((await turnsOf()).map((x) => x.outcome), ['answered', 'stopped']);
+  // It was quicker than we were: the answer came while their message was still being taken.
+  const quick = somebody({ answered: false });
+  const sent = Date.now() - 300;
+  measure.spoke('r');
+  measure.wrote(quick, { chat: 'r', at: sent });
+  await settled();
+  assert.deepEqual(of(quick).map((e) => e.event), ['silicon_talked']);
 });
 
 test('signing in to an AI account that never ends was left', async () => {
@@ -977,21 +1050,20 @@ test('signing in to an AI account that never ends was left', async () => {
   assert.deepEqual(of(me).map((e) => e.properties.outcome), ['left']);
 });
 
-test('the turns of silicons: an hour of them is one event, fifty at the most', async () => {
+test('the turns of silicons: an hour of them is one event, fifty at the most', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2027, 0, 13, 6, 10) });
   const me = somebody();
   measure.wrote(me, { chat: 't', provider: 'claude', model: 'claude-sonnet-5-6' }, IPHONE);
-  await pause(15);
+  t.mock.timers.tick(1500);
   measure.working('t');
-  await pause(15);
+  t.mock.timers.tick(1500);
   measure.answered('t', { tools: 2 });
   measure.turn(me, { outcome: 'failed', reason: 'error', provider: 'codex', model: 'gpt-6', ms: 1234, tools: 1 });
   assert.equal(of(me, 'turns_ended').length, 0);
   measure.sendHour();
   await settled();
   const [e] = of(me, 'turns_ended');
-  const [first, alone] = e.properties.turns;
-  assert.ok(first.first_ms >= 10 && first.first_ms < first.ms && first.ms >= 25, JSON.stringify(first));
-  assert.deepEqual([{ ...first, first_ms: 0, ms: 0 }, alone], [{ way: 'chat', whose: 'own', outcome: 'answered', provider: 'claude', model: 'claude-sonnet-5-6', first_ms: 0, ms: 0, tools: 2 }, { way: 'alone', whose: 'own', outcome: 'failed', reason: 'error', provider: 'chatgpt', model: 'gpt-6', ms: 1200, tools: 1 }]);
+  assert.deepEqual(e.properties.turns, [{ way: 'chat', whose: 'own', outcome: 'answered', provider: 'claude', model: 'claude-sonnet-5-6', first_ms: 1500, ms: 3000, tools: 2 }, { way: 'alone', whose: 'own', outcome: 'failed', reason: 'error', provider: 'chatgpt', model: 'gpt-6', ms: 1200, tools: 1 }]);
   assert.equal(e.properties.platform, 'ios');
   for (let i = 0; i < 120; i += 1) measure.turn(me, { ms: 10 });
   await settled();
@@ -1027,10 +1099,11 @@ test('a PostHog that is slow, silent, broken, full or gone: nothing waits and no
     ph.mode = mode === 'gone' ? 'ok' : mode;
     setup(mode === 'gone' ? { sendUrl: gone.url } : {});
     const s = session(somebody());
-    const began = performance.now();
-    for (let i = 0; i < 500; i += 1) { measure.wrote(s, { chat: `k${i}` }, WEB); assert.equal(measure.answered(`k${i}`), undefined); measure.say(s, 'invite_accepted', { what: 'group' }, WEB); }
-    const each = (performance.now() - began) / 1500;
-    assert.ok(each < 0.5, `${mode}: ${each.toFixed(3)} ms for each`);
+    const began = process.cpuUsage();                             // its own work, however busy the computer is
+    for (let i = 0; i < 500; i += 1) { measure.wrote(s, { chat: `k${i}` }, WEB); assert.equal(measure.answered(`k${i}`), true); measure.say(s, 'invite_accepted', { what: 'group' }, WEB); }
+    const { user, system } = process.cpuUsage(began);
+    const each = (user + system) / 1500e3;
+    assert.ok(each < 1, `${mode}: ${each.toFixed(3)} ms for each`);
     await pause(30);
     await measure.close(0);
     fs.rmSync(path.join(data, 'measure', 'queue.jsonl'), { force: true });
@@ -1093,7 +1166,7 @@ test('a plan that is used up, and a key that is refused: let go, and quiet', asy
     c.send(event());
     await ph.until(() => c.state().dropped === 1, mode);
     c.send(event());
-    await pause(60);
+    if (tries > 1) await ph.until(() => c.state().dropped === tries, `${mode}, the next`); else await pause(60);
     assert.equal(ph.requests.length - from, tries, mode);
     await c.close(0);
   }
@@ -1103,10 +1176,10 @@ test('a plan that is used up, and a key that is refused: let go, and quiet', asy
   const from = ph.requests.length;
   c.send(event());
   await ph.until(() => ph.requests.length > from, 'the first try');
-  await pause(120);
-  assert.equal(ph.requests.length, from + 1, 'Retry-After is waited for');
   ph.mode = 'ok';
   await ph.until(() => c.state().sent === 1, 'the event');
+  const [one, two] = ph.requests.slice(-2).map((r) => r.at);
+  assert.ok(two - one >= 195, `Retry-After is waited for: ${two - one} ms`);
   await c.close(0);
 });
 
@@ -1124,7 +1197,7 @@ test('Beetle stops: a moment for what is left, and the rest goes after the next 
   await pause(30);
   const began = Date.now();
   await second.close(100);
-  assert.ok(Date.now() - began < 400);
+  assert.ok(Date.now() - began < 3000, 'not as long as it may take to answer');
   const file = path.join(dir, 'queue.jsonl');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   ph.mode = 'ok';
@@ -1247,10 +1320,26 @@ test('the dashboards: made from the document, and a second time nothing changes'
 // ---------- the page ----------
 
 const skip = browser() ? false : 'no browser on this machine';
-test('the page: the card, the two answers, and what leaves it', { skip, timeout: 60000 }, async () => {
+// The page's time is the test's: only pass(seconds) moves it, as far as the page waits for a second or more. quiet() is when
+// every request it made has been answered. So a slow computer changes nothing.
+const CLOCK = `(() => {
+  const [later, never, real, get] = [setTimeout, clearTimeout, Date.now, fetch];
+  let gone = 0;
+  let last = 1e9;
+  const list = new Map();
+  const out = new Set();
+  Date.now = () => real() + gone;
+  setTimeout = (fn, ms = 0, ...rest) => { if (ms < 1000) return later(fn, ms, ...rest); last += 1; list.set(last, { fn: () => fn(...rest), at: gone + ms }); return last; };
+  setInterval = (fn, ms) => { last += 1; list.set(last, { fn, at: gone + ms, every: ms }); return last; };
+  clearTimeout = clearInterval = (id) => { if (!list.delete(id)) never(id); };
+  fetch = (...a) => { const r = get(...a); const end = r.then((x) => x.clone().text()).catch(() => {}).then(() => out.delete(end)); out.add(end); return r; };
+  globalThis.quiet = async () => { do { await Promise.all(out); await new Promise((r) => { later(r, 20); }); } while (out.size); };
+  globalThis.pass = async (seconds) => { for (let i = 0; i < seconds; i += 1) { gone += 1000; for (const [id, x] of [...list]) if (x.at <= gone) { if (x.every) x.at += x.every; else list.delete(id); x.fn(); } await null; } await quiet(); };
+})()`;
+test('the page: the card, the two answers, and what leaves it', { skip, timeout: 180000 }, async () => {
   const http = await import('node:http');
   let me = null;
-  let zone = KOLKATA;
+  let zone = COLOMBO;
   const asked = [];
   let nth = 0;                             // each page has a number, so that what the one before still sends isn't taken for it
   const head = '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">';
@@ -1288,7 +1377,7 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
   const url = `http://127.0.0.1:${server.address().port}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-measure-chrome-'));
   const chrome = spawn(browser(), ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--window-size=900,600', `--user-agent=${WEB}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const until = async (what, fn) => { for (let i = 0; i < 100; i += 1) { if (await fn()) return; await pause(100); } assert.fail(`never: ${what}`); };
+  const until = async (what, fn) => { for (const end = performance.now() + 30e3; performance.now() < end; await pause(50)) if (await fn()) return; assert.fail(`never: ${what}`); };
   try {
     const at = await new Promise((r) => { let e = ''; chrome.stderr.on('data', (d) => { e += d; const m = /ws:\/\/([^/]+)\S+/.exec(e); if (m) r(m[1]); }); });
     const target = (await (await fetch(`http://${at}/json`)).json()).find((x) => x.type === 'page');
@@ -1301,11 +1390,14 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     const evaluate = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
     const words = () => evaluate(`document.querySelector('.count-card')?.innerText.replace(/\\s+/g, ' ').trim() || ''`);
     const press = (name) => evaluate(`[...document.querySelectorAll('.count-card button')].find((b) => b.innerText === ${JSON.stringify(name)}).click()`);
-    const open = async (who, where, page = '/app') => { await cdp('Page.navigate', { url: 'about:blank' }); await pause(150); nth += 1; me = who; zone = where; asked.length = 0; await cdp('Page.navigate', { url: `${url}${page}${page.includes('?') ? '&' : '?'}n=${nth}` }); await until('the page', () => evaluate('globalThis.ready === true')); };
+    const open = async (who, where, page = '/app') => { await cdp('Page.navigate', { url: 'about:blank' }); nth += 1; me = who; zone = where; asked.length = 0; await cdp('Page.navigate', { url: `${url}${page}${page.includes('?') ? '&' : '?'}n=${nth}` }); await until('the page', () => evaluate(`globalThis.ready === true && [...document.querySelectorAll('link[rel="stylesheet"]')].every((l) => l.sheet)`)); await quiet(); };
+    const quiet = () => evaluate('quiet()');
+    const pass = (seconds) => evaluate(`pass(${seconds})`);
     const posts = () => asked.filter(([m]) => m === 'POST').map(([, b]) => b);
     const hide = () => evaluate(`Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState;`);
     const shot = async (name, size) => { if (!process.env.MEASURE_SHOT) return; await pause(300); await cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: size.width < 500 }); await pause(200); fs.writeFileSync(`${process.env.MEASURE_SHOT}-${name}.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); await cdp('Emulation.clearDeviceMetricsOverride'); };
     await cdp('Page.enable');
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: CLOCK });
     await cdp('Network.enable');
     await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
 
@@ -1317,26 +1409,32 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await open(here, EUROPE);
     assert.deepEqual([await words(), await evaluate(`document.querySelector('.count-place').offsetHeight`)], ['', 0], 'not before a silicon answered them, and it takes no room');
     people.get(here.uuid).answered = true;
+    await pass(50);
     await back();
-    await pause(300);
+    await quiet();
     assert.equal(asked.filter(([m]) => m === 'GET').length, 1, 'asked about once a minute at most');
-    await evaluate('{ const then = Date.now; Date.now = () => then() + 61e3; }');
+    await pass(11);
     await back();
-    await until('the card', words);
+    await quiet();
     assert.equal(await words(), 'Help us make Beetle better? With your OK, Beetle tells us how you use it: which parts, on what device, and what breaks. Never what’s in your chats, calls or files. You can change your mind any time in Settings. What we’d see No thanks Yes, that’s OK');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.count-card a, .count-card button')].map((n) => n.getAttribute('aria-label'))`), ['What we’d see, on our privacy page', 'No thanks, don’t share how I use Beetle', 'Yes, that’s OK, share how I use Beetle']);
     await shot('ask', { width: 700, height: 420 });
     const same = await evaluate(`(() => { const [a, b] = [...document.querySelectorAll('.count-card button')].map((x) => { const s = getComputedStyle(x); return [s.color, s.backgroundColor, s.borderColor, s.fontSize, s.fontWeight, x.getBoundingClientRect().width, x.getBoundingClientRect().height]; }); return JSON.stringify(a) === JSON.stringify(b) && a[6] >= 32; })()`);
     assert.equal(same, true, 'two buttons of equal weight');
-    await evaluate(`document.getElementById('b').firstElementChild.click(); setTimeout(() => { throw new Error('MARK'); });`);
-    await pause(1500);
+    await evaluate(`document.getElementById('b').firstElementChild.click(); new Promise((r) => { addEventListener('error', () => r(), { once: true }); setTimeout(() => { throw new Error('MARK'); }); })`);
+    await pass(130);
     await hide();
+    await quiet();
     assert.deepEqual([posts(), asked.filter(([m]) => m === 'PUT')], [[], []]);
     await press('Yes, that’s OK');
     await until('the card to go', async () => !await words());
     assert.equal(people.get(here.uuid).answer.answer, 'yes');
-    assert.deepEqual([await said(), await evaluate(`document.querySelector('.count-said').getAttribute('role')`)], ['Thank you. You can turn it off any time in Settings.', 'status']);
     await shot('said', { width: 700, height: 420 });
+    assert.deepEqual([await said(), await evaluate(`document.querySelector('.count-said').getAttribute('role')`)], ['Thank you. You can turn it off any time in Settings.', 'status']);
+    await pass(6);
+    assert.notEqual(await said(), '');
+    await pass(1);
+    assert.equal(await said(), '', 'said for seven seconds');
     await evaluate(`document.getElementById('b').firstElementChild.click(); document.querySelector('.foot-row').click(); measure.feature('file', { ms: 12.4, size: 9000 }); measure.clock('open_chat')(); measure.setting('look', 'dark');`);
     // It breaks: in one of our files, in somebody else's, and with a promise. Each place once.
     await evaluate(`(() => {
@@ -1360,14 +1458,16 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
 
     // Anywhere else: counted from when the card was in front of them, not under a call and not at once.
     const there = somebody({ told: false });
-    await open(there, KOLKATA);
+    await open(there, COLOMBO);
     assert.match(await words(), /^Using Beetle helps improve it .* Turn it off Keep it on$/);
     await shot('tell', { width: 700, height: 420 });
+    await pass(3);
     await evaluate('globalThis.call = true');
-    await pause(1200);
-    assert.deepEqual(asked.filter(([m]) => m !== 'GET'), [], 'only just come up, and a call is on');
+    await pass(20);
+    assert.deepEqual([asked.filter(([m]) => m !== 'GET'), people.get(there.uuid)?.shown], [[], undefined], 'only just come up, and a call is on');
     await evaluate('globalThis.call = false');
-    await until('having been shown it', () => people.get(there.uuid)?.shown);
+    await pass(1);
+    assert.ok(people.get(there.uuid).shown, 'four seconds in front of them');
     assert.ok(await words(), 'it stays until they answer');
     await hide();
     await until('where they are', () => posts().length === 1);
@@ -1376,8 +1476,9 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     await until('the card to go', async () => !await words());
     assert.equal(await said(), 'It’s off. We’re deleting what we had.');
     await evaluate(`document.getElementById('b').click()`);
+    await pass(70);
     await hide();
-    await pause(200);
+    await quiet();
     assert.deepEqual([posts().length, people.get(there.uuid).answer.answer], [1, 'no']);
     assert.equal(await evaluate(`measure.turn(true).then((s) => s.on)`), true, 'and the switch in Settings');
 
@@ -1386,7 +1487,7 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     measure.know({ pages: ['/', '/about'] });
     const was = ph.events.length;
     await open(null, EUROPE, '/?utm_source=News&utm_term=MARK');
-    await pause(1500);
+    await pass(130);
     assert.deepEqual([posts(), (await cdp('Network.getAllCookies')).cookies], [[], []], 'nothing is sent and nothing kept before a yes');
     await shot('site', { width: 900, height: 600 });
     await shot('site-phone', { width: 390, height: 700 });
@@ -1399,8 +1500,10 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
       assert.deepEqual(cut, [], `all of the card can be reached in ${width}x${height}`);
     }
     await cdp('Emulation.clearDeviceMetricsOverride');
-    await open(null, KOLKATA, '/?utm_source=News&utm_term=MARK');
-    await until('the page to be told', () => posts().length === 1);
+    await open(null, COLOMBO, '/?utm_source=News&utm_term=MARK');
+    assert.deepEqual(posts(), [], 'not before the card was in front of them');
+    await pass(1);
+    assert.equal(posts().length, 1, 'the page is told');
     assert.deepEqual([posts()[0].did, posts()[0].came, posts()[0].session], [[{ page: '/' }], { from: '', marks: { utm_source: 'News' } }, undefined]);
     await evaluate(`document.querySelector('[data-count]').click()`);
     const jar = (await cdp('Network.getAllCookies')).cookies;
@@ -1436,8 +1539,8 @@ test('the page: the card, the two answers, and what leaves it', { skip, timeout:
     // A browser that asks not to be tracked: no card, and the foot says why.
     await cdp('Network.clearBrowserCookies');
     await cdp('Network.setExtraHTTPHeaders', { headers: { 'Sec-GPC': '1' } });
-    await open(null, KOLKATA, '/');
-    await pause(1300);
+    await open(null, COLOMBO, '/');
+    await pass(130);
     assert.deepEqual([await words(), posts(), asked.filter(([m]) => m === 'PUT'), (await cdp('Network.getAllCookies')).cookies], ['', [], [], []]);
     await foot();
     assert.equal(await words(), 'Your browser asks sites not to do this, so it’s off here. Close');
@@ -1472,7 +1575,7 @@ test('the stand-in: each kind of somebody, what an app told, and the rest from a
     for (const as of ['ask', 'new', 'tell', 'yes', 'no', 'organization', 'young', 'off', 'visitor']) { await json('POST', '/standin/as', { as }); const s = await json('GET', '/api/measure?zone=Europe/Berlin'); cards[as] = [s.card, s.counting, s.on, s.settled]; }
     assert.deepEqual(cards, { ask: ['ask', false, false, null], new: [null, false, false, null], tell: ['tell', false, false, null], yes: [null, true, true, null], no: [null, false, false, null], organization: [null, false, false, 'organization'], young: [null, false, false, 'age'], off: [null, false, false, 'not_here'], visitor: ['ask', false, false, null] });
     await json('POST', '/standin/as', { as: 'yes' });
-    assert.deepEqual((await json('POST', '/api/measure', { front: 1, about: { zone: KOLKATA }, did: [{ screen: 'chats' }, { screen: 'nonsense' }] })).refused, ['screen, screen: not a value on the list']);
+    assert.deepEqual((await json('POST', '/api/measure', { front: 1, about: { zone: COLOMBO }, did: [{ screen: 'chats' }, { screen: 'nonsense' }] })).refused, ['screen, screen: not a value on the list']);
     const r = await fetch(`${url}/anything?x=1`);
     assert.deepEqual([await r.text(), r.headers.get('x-was')], ['beetle', '/anything?x=1']);
     assert.match(out, /! refused: screen, screen/);

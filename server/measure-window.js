@@ -266,6 +266,22 @@ function letGo(id, req, res) {
   setCookie(res, 'beetle_visitor', '', { secure: isSecure(req) });
 }
 
+// ---------- for everyone in an organization ----------
+
+// Its owner's to decide, and nobody else's to see. `on`: false is off for everyone; true leaves it to each of them.
+function ownedBy(session) {
+  const { org, role } = people.whose(session.account);
+  if (!org || role !== 'owner') throw new HttpError(403, 'owners_only', 'Only an owner of the organization can do that.');
+  return org;
+}
+const organization = (org) => ({ on: !people.orgIsOff(org), here: measure.isSetUp() && measure.counting(), text: asking.TEXT.organization });
+function putOrganization({ session, body }) {
+  const org = ownedBy(session);
+  if (typeof body?.on !== 'boolean') throw bad('Say `on`, true or false.');
+  if (body.on === people.orgIsOff(org)) measure.turnOrg(org, body.on);
+  return organization(org);
+}
+
 // ---------- what is counted, for whoever wants to know ----------
 
 const valuesOf = (spec) => (spec.kind === 'word' ? spec.words : spec.kind === 'records' ? Object.fromEntries(Object.entries(spec.of).map(([k, v]) => [k, valuesOf(v)])) : spec.kind === 'name' || spec.kind === 'names' || spec.kind === 'tally' ? `one of our ${spec.of}` : KIND_WORDS[spec.kind]);
@@ -305,6 +321,8 @@ export function register(on) {
   on('POST', '/api/measure', told, opts);
   on('DELETE', '/api/measure', ({ session, req, res, query }) => { if (session) measure.wipe(session.account); else letGo(visitorOf(req).id, req, res); return stateFor({ session, req, res, zone: zoneOf(query) }); }, opts);
   on('GET', '/api/measure/copy', copy, opts);
+  on('GET', '/api/measure/organization', ({ session }) => organization(ownedBy(session)));
+  on('PUT', '/api/measure/organization', putOrganization);
   on('GET', '/api/measure/list', list, opts);
 }
 measure.onLettingGo((uuid) => { for (const [key, s] of open) if (s.account?.uuid === uuid) open.delete(key); });

@@ -17,9 +17,11 @@
 //   again      how often they began anew: after a no or a deletion, or a year away
 //   seen       the last day they were here
 //
-// organizations.json beside them: those that turned it off for everyone in them. before.json: who was here when this began.
+// Beside them: orgs.json, the uuid of each organization; organizations.json, those that turned it off for everyone in them;
+// before.json, who was here when this began.
 // visitors/2027-01.txt: the ids of visitors of our site who were here in that month and are nobody's account, a line for each,
 // to have them deleted after a year.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as auth from './auth.js';
@@ -36,11 +38,11 @@ const fileOf = (uuid) => path.join(dir, `${uuid}.json`);
 
 // ---------- whose an account is ----------
 
-// THE ONE FUNCTION that says what kind of account this is, which organization it belongs to and whether it is one of
-// ours. The organizations' work gives the rest of it, with whoseIs((account) => ({ account: 'work', org })) or null; until
-// then there are individuals and guests.
+// THE ONE FUNCTION that says what kind of account this is, which organization it belongs to and whether it is one of ours.
+// What organizations know of it is given by measure-hooks.js, with whoseIs((account) => ({ account: 'work', org, role })) or null.
 //   account  'individual', 'work' (a member of an organization) or 'guest' (came to somebody's silicon, has no Home)
-//   org      the organization's uuid, for a work account and a guest of an organization; else null
+//   org      the organization's uuid, for a work account; else null
+//   role     what they are in it: 'owner', 'admin', 'team_admin' or 'member'
 //   who      'team' for Beetle's own people: this host's owners, and the members of BEETLE_ADMIN_ORG
 let more = () => null;
 export function whoseIs(fn) { more = fn; }
@@ -171,7 +173,19 @@ export function oldVisitors() {
   return [...new Set(seen.filter((id) => isUuid(id) && !stay.has(id)))];
 }
 
-// ---------- organizations that don't want it ----------
+// ---------- organizations ----------
+
+// Silicon Organizations names an organization by words its owner chose ("acme"). What goes to PostHog is a uuid made here for it,
+// which means nothing anywhere else. orgs.json: { <its id>: uuid }.
+const idsFile = path.join(dir, 'orgs.json');
+let ids = null;
+export function orgUuid(org, { make = true } = {}) {
+  ids ||= new Map(Object.entries(readJson(idsFile, {})));
+  if (!ids.has(org) && make) { ids.set(org, crypto.randomUUID()); writeJson(idsFile, Object.fromEntries(ids)); }
+  return ids.get(org) || null;
+}
+
+// Those that don't want it.
 
 const orgsFile = path.join(dir, 'organizations.json');
 let orgs = null;
