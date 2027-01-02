@@ -485,7 +485,7 @@ A test reads the sources and fails when `spec.owner ===`, `.owner !==` or `.gues
 
 ### New files on the server
 
-`may.js` · `orgs.js` (Silicon Organizations: calls, short copy) · `org-listen.js` (its stream of changes) · `org-taken.js` (what ends with a right) · `org-settings.js` · `org-links.js` · `org-activity.js` · `org-news.js` and `org-pushes.js` (who is told) · `people.js` (uuid to file, who chose what) · `renames.js` · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
+`may.js` · `orgs.js` (Silicon Organizations: calls, short copy) · `org-listen.js` (its stream of changes) · `org-taken.js` (what ends with a right) · `org-settings.js` · `org-links.js` · `org-activity.js` · `org-forget.js` (nothing of somebody under 18 stays) · `org-news.js` and `org-pushes.js` (who is told) · `people.js` (uuid to file, who chose what) · `renames.js` · `device-accounts.js` · `notify.js` · `routes-orgs.js`. In the runner: `door.py`.
 
 ### Asking Silicon Organizations
 
@@ -519,9 +519,11 @@ All in files, as now.
 | `org-copies.json` | The last answers of Organizations, and `left:{"<uuid>":{id,name,at}}` for each organization | So a restart while it doesn't answer locks nobody out, and the log can name who left. Names of who left: 12 months, as the log |
 | `notify/<person>.json` | `{mute:null\|{until:ISO\|null,calls:true}, quiet:null\|{days:[1..7],from:"22:00",to:"07:00",tz,calls:false}}` | |
 | `org-activity/<org_id>/<day>.jsonl` | one line for each person, device kind, silicon and day, written again through the day: `{who,uuid,device,app,silicon,sent,got,calls,seconds,first,last}` | 90 days, then deleted |
-| `org-log/<org_id>/<month>.jsonl` | `{id,at,by:{uuid,id,name},what,about,text}` | Beetle's own changes. 12 months |
+| `org-log/<org_id>/<month>.jsonl` | `{id,at,by:{uuid,id,name},what,about,text}` | Beetle's own changes. 12 months. Whom `text` names besides `by` is in `about`: `person`, `guest` or `who`, and `name` |
 | `sessions.json` | as it is; adds `device:{kind,app}`, `blocked?` | An older Beetle reads it |
 | In memory | open streams | |
+
+**Who deletes their account** stays in an organization's log and activity for as long as those are kept: they are the organization's record. **Of somebody under 18 nothing stays** (`org-forget.js`): their activity goes, and the log goes on without them, as "Somebody made Quill." What they made stays the organization's, and the links they made end.
 
 **Coming in.** At the first start, `people.json` is written once: everybody with a sign-in, a Home, a silicon or a phone gets `chose:"individual"` for their individual account. No other file is touched. Nobody is signed out.
 

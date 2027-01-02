@@ -770,6 +770,22 @@ export function forget(spec) {
   }
 }
 
+// Somebody of whom nothing may stay (org-forget.js): what they asked an organization for goes, and what they answered was answered by
+// somebody. Answers the names they had.
+export function forgetPerson({ uuid, id }) {
+  const names = [];
+  for (const carbon of everyone().filter(rights.isOrg)) {
+    for (const e of of(carbon).list.filter((x) => x.by.kind === 'carbon' && x.by.uuid === uuid)) { names.push(e.by.name); drop(carbon, e); }
+    const answered = of(carbon).list.filter((e) => e.answeredBy?.uuid === uuid);
+    for (const e of answered) { names.push(e.answeredBy.name); e.answeredBy = { uuid: null, id: null, name: 'Somebody' }; delete e.reason; }
+    const { blocked } = of(carbon);
+    const out = [uuid, id].filter((k) => blocked[k]);
+    for (const k of out) { names.push(blocked[k].name); delete blocked[k]; }
+    if (answered.length || out.length) { save(carbon); tell(carbon); }
+  }
+  return names;
+}
+
 // Beetle stopped while some were being made: one that runs is made, and another says it stopped.
 function resume() {
   for (const carbon of everyone()) {

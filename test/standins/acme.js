@@ -130,7 +130,7 @@ export function files({ accounts, orgs, dir, url }) {
       owner, ...(maker ? { maker: who(maker), use: { who: null, teams: [], people: [], ...use }, open: !!open } : { ownerUuid: a(owner).uuid }), ...(guests ? { guests } : {}),
       createdAt: ago(days), stage: 'deployed', desired: 'running', deployedAt: ago(days), base: null, entry: 'main', isis: [], genes: [], apps: ['write', 'present'], omni: { mode: 'home', models: [{ name: 'claude' }], default: 'claude' }, stream: true, fileMode: 'managed', models: [], updatedAt: ago(days),
     });
-    const login = { silicon: `si:${handle}`, handle, carbon: maker || owner, url, token };
+    const login = { silicon: `si:${handle}`, handle, carbon: maker ? null : owner, url, token };
     put(`records/silicons/${handle}/interface.json`, login);
     put(`logins/${handle}.json`, login);
   };

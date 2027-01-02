@@ -395,7 +395,7 @@ export default function routes(on, { bring }) {
     const list = spec.use?.people || [];
     if (on ? !why : list.includes(p.uuid)) {
       setUse(session, spec, { use: { people: on ? [...list, p.uuid] : list.filter((x) => x !== p.uuid) } });
-      activity.log(s.org, session.account, 'silicon.who', on ? `${nameOf(session)} let ${p.name} use ${spec.displayName || spec.id}.` : `${nameOf(session)} took ${spec.displayName || spec.id} back from ${p.name}.`, { person: p.uuid, silicon: spec.handle });
+      activity.log(s.org, session.account, 'silicon.who', on ? `${nameOf(session)} let ${p.name} use ${spec.displayName || spec.id}.` : `${nameOf(session)} took ${spec.displayName || spec.id} back from ${p.name}.`, { person: p.uuid, name: p.name, silicon: spec.handle });
     } else if (!on && why) throw new HttpError(409, 'by_team_or_everyone', why === 'everyone' ? `${spec.displayName || spec.id} is for everyone.` : `${p.name} can use ${spec.displayName || spec.id} by ${why.startsWith('team:') ? `the team ${s.look.teams[why.slice(5)]?.name}` : 'their role'}.`, 'Change who can use it.', { why });
     return { silicons: canUse(s.org, p) };
   };
@@ -429,7 +429,7 @@ export default function routes(on, { bring }) {
     if (one && !list.length) throw notFound('That sign-in ended already.');
     const self = p.uuid === session.account.uuid;
     const ended = await endAll(list, self ? 'signed_out' : 'by_admin');
-    if (ended) activity.log(org, session.account, 'signed_out', self ? `${nameOf(session)} signed themself out${one ? ' on one device' : ' everywhere'}.` : `${nameOf(session)} signed ${p.name} out${one ? ` on ${list[0].device.name || 'one device'}` : ' everywhere'}.`, { person: p.uuid });
+    if (ended) activity.log(org, session.account, 'signed_out', self ? `${nameOf(session)} signed themself out${one ? ' on one device' : ' everywhere'}.` : `${nameOf(session)} signed ${p.name} out${one ? ` on ${list[0].device.name || 'one device'}` : ' everywhere'}.`, { person: p.uuid, name: p.name });
     orgs.changed(org, 'members', { by: session.account.uuid });
     return { ok: true, ended };
   };

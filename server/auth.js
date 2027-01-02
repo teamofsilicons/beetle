@@ -293,6 +293,14 @@ function remember(sid, s, why) {
 }
 function endedFor(sid) { over ||= readJson(endedFile, {}); return (!sessions[sid] && over[sid]?.account?.id && over[sid]) || null; }
 function forgetEnded(sid) { delete over[sid]; writeJson(endedFile, over); }
+// Whoever goes from Beetle (org-forget.js). Answers the names they had.
+export function forgetEndedOf({ uuid, id: who }) {
+  over ||= readJson(endedFile, {});
+  const theirs = Object.entries(over).filter(([, e]) => e.account?.uuid === uuid || (!e.account?.uuid && e.account?.id === who));
+  for (const [sid] of theirs) delete over[sid];
+  if (theirs.length) writeJson(endedFile, over);
+  return theirs.map(([, e]) => e.account.display_name);
+}
 export const endedHere = (req) => (config.dev ? [] : sidsOf(req).map(endedFor).filter(Boolean));
 // The organization of a sign-in doesn't allow an app Beetle needs, as of its last renewal: { org, app, at }.
 export const blockedOf = (session) => sessions[session?.sid]?.blocked || null;

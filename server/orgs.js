@@ -143,7 +143,11 @@ const personOf = (m) => ({
 const teamOf = (t) => ({ id: t.id, name: t.name, description: t.description || '', members: t.members || [], admins: t.admins || [], admin_team: !!t.admin_team });
 
 // Who was in it and isn't any more, for the log and the activity of before: uuid -> { id, name, at }, as long as the log is kept.
-const keep = (l, p, at = now()) => { if (p?.name) (l.left ||= {})[p.uuid] = { id: p.id, name: p.name, at }; };
+const keep = (l, p, at = now()) => { if (p?.name && keeps(p)) (l.left ||= {})[p.uuid] = { id: p.id, name: p.name, at }; };
+// Whether anything of somebody ({ uuid, id }) may be written down: handed in by routes-trust.js, which knows who was turned away.
+let mayKeep = () => true;
+export const keepsOf = (fn) => { mayKeep = fn; };
+export const keeps = (p) => mayKeep(p);
 export const left = (org, uuid) => look(org)?.left?.[uuid] || null;
 export function pruneLeft(before) {
   let any = false;
@@ -320,6 +324,23 @@ export function changed(org, change, { by, known = false } = {}) {
 }
 // Somebody has another handle from now on: their sign-ins, and what goes by their id, follow.
 export const idChanged = (org, uuid, id) => say({ org, change: 'id', uuid, id });
+// Somebody of whom nothing may stay, in any organization (org-forget.js). Answers the names they had.
+export function forgetPerson({ uuid }) {
+  const c = copies();
+  const names = [c.standings[uuid]?.id];
+  delete c.standings[uuid];
+  failed.delete(uuid);
+  mineKept.delete(uuid);
+  for (const l of Object.values(c.looks)) {
+    for (const p of [l.people?.[uuid], l.left?.[uuid]]) if (p) names.push(p.name, p.id);
+    delete l.people?.[uuid];
+    delete l.left?.[uuid];
+    for (const t of Object.values(l.teams || {})) { t.members = t.members.filter((u) => u !== uuid); t.admins = t.admins.filter((u) => u !== uuid); }
+  }
+  save();
+  flush();
+  return names;
+}
 // A person who is out: nothing of them is gone by any more.
 export function forget(uuid) {
   const s = copies().standings[uuid];
