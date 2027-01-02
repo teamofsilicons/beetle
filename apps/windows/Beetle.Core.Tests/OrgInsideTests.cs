@@ -46,6 +46,28 @@ public class OrgInsideTests
         Assert.Equal(3, n);
     });
 
+    /// <summary>Two pages read the same, or something was changed meanwhile: what was asked for last is what stays.</summary>
+    [Fact]
+    public void An_older_answer_that_comes_late_changes_nothing() => In(async (t, _, hub) =>
+    {
+        var (n, late) = (0, new TaskCompletionSource<J>());
+        t.B.On("GET", "/api/org/guests", _ => ++n == 1 ? late.Task : (object)O(("is", "new")));
+        var first = hub.Org.Read("/api/org/guests");
+        await Until.True(() => n == 1);
+        await hub.Org.Read("/api/org/guests");
+        late.SetResult(O(("is", "old")));
+        await first;
+        Assert.Equal("new", hub.Org.Known("/api/org/guests")!.S("is"));
+        // The same for a change that was answered while a page was being read.
+        (n, late) = (0, new());
+        first = hub.Org.Read("/api/org/guests");
+        await Until.True(() => n == 1);
+        hub.Org.Keep("/api/org/guests", O(("is", "changed")));
+        late.SetResult(O(("is", "old")));
+        await first;
+        Assert.Equal("changed", hub.Org.Known("/api/org/guests")!.S("is"));
+    });
+
     [Fact]
     public void A_page_says_when_it_isnt_theirs_or_isnt_there_or_is_from_before() => In(async (t, _, hub) =>
     {

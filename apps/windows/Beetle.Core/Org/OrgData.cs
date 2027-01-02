@@ -29,9 +29,14 @@ public sealed class OrgData
     }
 
     public J? Known(string path) => _kept.GetValueOrDefault(path);
-    public J Keep(string path, J said)
+    public J Keep(string path, J said) => Keep(path, said, ++_turn);
+    // Which of two answers is the newer one: by when it was asked for, as they can come in another order.
+    private int _turn;
+    private readonly Dictionary<string, int> _of = [];
+    private J Keep(string path, J said, int turn)
     {
-        _kept[path] = said;
+        if (turn < _of.GetValueOrDefault(path)) return said;
+        (_of[path], _kept[path]) = (turn, said);
         // Somebody who owns nothing has the page about owners only while they are asked to be one.
         if (path == "/api/org/owners") _hub.Repo.Offers(Offer.All(said).Any(o => o.Mine));
         return said;
@@ -42,9 +47,9 @@ public sealed class OrgData
     public string? TeamCalled(string id) => Known("/api/org/teams") is { } all ? Team.All(all).FirstOrDefault(t => t.Id == id)?.Name : null;
     public async Task<J> Read(string path)
     {
-        var who = _hub.Session.Current;
+        var (who, turn) = (_hub.Session.Current, ++_turn);
         var said = await _hub.Api.Get(path);
-        return who?.Is(_hub.Session.Current) == true ? Keep(path, said) : said;
+        return who?.Is(_hub.Session.Current) == true ? Keep(path, said, turn) : said;
     }
 
     private void Heard(J ev)
