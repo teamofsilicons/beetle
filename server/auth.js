@@ -74,8 +74,13 @@ function wantedIn(req) {
   const as = q && /(?:^|&)as=/.test(q) ? new URLSearchParams(q).get('as') : null;
   if (as) return { id: as.trim().toLowerCase() };
   if (!['GET', 'HEAD', undefined].includes(req.method)) return null;
-  const page = /^https?:\/\/[^/]+\/@([\w.-]{1,78})(?:[/?#]|$)/.exec(req.headers.referer || '');
-  return page ? { id: `c:${page[1].toLowerCase()}`, page: true } : null;
+  const from = req.headers.referer || '';
+  const page = /^https?:\/\/[^/]+\/@([\w.-]{1,78})(?:[/?#]|$)/.exec(from);
+  if (page) return { id: `c:${page[1].toLowerCase()}`, page: true };
+  // A page that shows a file (/open/) has no account in its path: it is opened as /open/?as=c:alex.acme.
+  const shown = /^https?:\/\/[^/]+\/open\/[^?#]*\?([^#]*)/.exec(from);
+  const whose = shown && new URLSearchParams(shown[1]).get('as');
+  return whose ? { id: whose.trim().toLowerCase(), page: true } : null;
 }
 const cookie = (name, value, secure) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${value ? 60 * 60 * 24 * 60 : 0}${secure ? '; Secure' : ''}`;
 // What this browser holds from now on: `first` is the one used last.
@@ -190,9 +195,14 @@ function open(res, account, mode, tokens, secure, req = null, add = false) {
   const old = !mine && !add && again ? sessions[again] : null;
   if (old) sayGoodbye(again, old);                              // someone else signs in here: this is no device of the first one's now
   const sid = mine || create(account, mode, tokens, req ? { device: deviceOf(req.headers['user-agent']), seen_at: now() } : {});
-  keepHere(req, res, sid, old ? here.filter((x) => x !== again) : here, secure);
+  const others = old ? here.filter((x) => x !== again) : here;
+  keepHere(req, res, sid, others, secure);
+  if (!mine && add) for (const fn of adding) fn([sid, ...others]);
   return sessions[sid];
 }
+// fn(sids): an account joined the others of a browser.
+const adding = [];
+export const onAdded = (fn) => { adding.push(fn); };
 // The sign-in this account has here already, with the new tokens. Null when it has none.
 function renew(sids, account, mode, tokens) {
   const sid = sids.find((x) => sessions[x]?.mode === mode && sessions[x].account?.uuid && sessions[x].account.uuid === account.uuid);

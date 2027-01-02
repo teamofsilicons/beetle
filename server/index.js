@@ -25,6 +25,7 @@ import * as deviceAccounts from './device-accounts.js';
 import registerOrgs from './routes-orgs.js';
 import * as activity from './org-activity.js';
 import './org-news.js';                     // what open pages hear of an organization
+import './org-pushes.js';                   // and what the phones of its people are told
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
@@ -49,6 +50,8 @@ import * as versions from './versions.js';
 import * as creature from './creature.js';
 import * as logbook from './logbook.js';
 import * as admin from './admin.js';
+import registerTrust, { start as startTrust } from './routes-trust.js';
+import * as trust from './trust.js';
 import { HttpError, bad, decoded, id, notFound, readRaw, realPhoto, run } from './util.js';
 
 const routes = [];
@@ -71,7 +74,7 @@ if (config.open && !config.isolate && !config.dev && !config.standin) {
 
 // ---------- account ----------
 
-on('GET', '/api/me', async ({ session: s }) => {
+on('GET', '/api/me', async ({ session: s, req }) => {
   return {
     // With the carbon's photo (and name) from Silicon DM when the sign-in did not carry them.
     account: s ? await social.withPhoto(s) : null,
@@ -86,6 +89,7 @@ on('GET', '/api/me', async ({ session: s }) => {
     },
     // The app this host hands out, and whether their phone has it yet.
     download: s ? downloadApp(s.account.id) : null,
+    ...trust.brief(s, req),                                            // whether a step waits for them (docs/trust.md, "The shapes")
     ...(s && !s.old ? deviceAccounts.aboutMe(s) : {}),                // where they work, and what they may do there
   };
 }, { open: true });
@@ -816,6 +820,7 @@ siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which 
 
 deviceAccounts.routes(on);        // several accounts on one device (device-accounts.js)
 if (config.standin) (await import('./dev-orgs.js')).default(on);      // trying them out beside the stand-ins
+registerTrust(on);                // age, terms, reports, blocking, one's data and leaving (docs/trust.md)
 registerOrgs(on, { bring: (session, p) => adopt({ session, body: { handle: p.id, confirm: p.id, uuid: p.uuid, rotate: true } }) });      // organizations (routes-orgs.js)
 
 // ---------- http ----------
@@ -972,6 +977,8 @@ async function handle(req, res) {
       if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session, { now: req.method === 'GET' && /^\/api\/org(\/|$)|\/who$/.test(url.pathname) });
     }
     if (route.opts.member) auth.requireMember(session);
+    // Whoever hasn't passed the age step and the terms, or whose account is paused, gets no further (trust.js).
+    if (session && !route.opts.silicon && !route.opts.open && !route.opts.device) trust.pass(session, req, url.pathname);
     // A route with rawBody reads or streams the upload itself.
     const body = !route.opts.rawBody && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : {};
     // Somebody of an organization is here, on this kind of device. A page that is only open isn't somebody.
@@ -1012,6 +1019,7 @@ server.listen(config.port, config.bind, () => {
   linkInterfaceApp();
   sup.boot(() => updates.beforeStart(withDeployment)).then(() => { updates.start(); return home.warm(); }).catch((e) => console.error('[beetle] Could not start the silicons or warm Homes:', e));
   people.begin();                 // everybody who is here already is written down
+  startTrust();                   // who was here before there were terms, and what is cleaned up each hour
   activity.begin();               // what an organization keeps, for as long as it keeps it
   admin.start();
   phone.boot();                   // pushes to the carbons' phones, for what comes while no page is open

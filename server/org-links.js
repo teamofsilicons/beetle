@@ -11,6 +11,7 @@ import { config } from './config.js';
 import * as activity from './org-activity.js';
 import * as may from './may.js';
 import * as orgs from './orgs.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, id, notFound, now, readJson, realPhoto, writeJson } from './util.js';
 
 const file = path.join(config.dataDir, 'org-links.json');
@@ -96,6 +97,7 @@ export async function make(session, body, origin) {
   const week = body.ends_at === undefined ? { ends_at: new Date(Date.now() + 7 * DAY).toISOString() } : {};
   const l = { id: id(6), token: id(20), org, by: me(session), teams: readTeams(session, body.teams), ...choices({ ...body, ...week }), used: 0, off: false, made_at: now(), joined: [] };
   const d = read();
+  guard.take(session, 'links');
   d.links.push(l);
   write(d);
   activity.log(org, session.account, 'link.made', `${l.by.name} made a link that lets people in${l.teams.length ? ` to ${teamsOf(org, l.teams).map((t) => t.name).join(', ')}` : ''}.`, { link: l.id });
@@ -169,7 +171,12 @@ const taken = (e) => (e.code === 'conflict' && /handle/i.test(e.message) ? new H
 export const welcome = (session, org, work) => ({ state: 'in', org: { org_id: org, name: orgs.nameOf(org), logo_url: orgs.look(org)?.logo_url || null }, work_account: work ? { id: work.id, uuid: work.uuid } : null, next: `/auth/start?add=1&want=${encodeURIComponent(work?.id || '')}` });
 // Both halves: invited with `by`'s sign-in, accepted with theirs when it is here. Answers the work account, or null when the invitation waits for them.
 async function bringIn(by, theirs, { who, handle, teams, key }) {
-  const d = await orgs.act(by, { action: 'invite', target: who.id, handle, teams }, { key, change: 'invites' }).catch((e) => { throw taken(e); });
+  let had = null;                          // somebody invited them already: that invitation is the one they accept
+  const d = await orgs.act(by, { action: 'invite', target: who.id, handle, teams }, { key, change: 'invites' }).catch(async (e) => {
+    had = e.code === 'conflict' ? (await orgs.view(by).catch(() => null))?.invites?.find((i) => i.status === 'pending' && i.expires_at * 1000 > Date.now() && (i.target === who.id || i.target_uuid === who.uuid)) : null;
+    if (!had) throw taken(e);
+    return { invite: had.id };
+  });
   if (!theirs) return null;
   try {
     const got = await orgs.ask(theirs, 'POST', `/invites/${encodeURIComponent(d.invite)}/accept`, { json: {}, key: `${key}-yes` });
@@ -178,7 +185,7 @@ async function bringIn(by, theirs, { who, handle, teams, key }) {
     return got.work_account || { id: `c:${handle}.${orgs.orgOf(by.account.id)}`, uuid: null };
   } catch (e) {
     // They can't accept it now: no invitation is left behind that nobody knows of.
-    await orgs.act(by, { action: 'invite_cancel', invite: d.invite }, { change: 'invites' }).catch(() => {});
+    if (!had) await orgs.act(by, { action: 'invite_cancel', invite: d.invite }, { change: 'invites' }).catch(() => {});
     throw taken(e);
   }
 }
@@ -232,6 +239,8 @@ const askers = new Set();
 const answered = new Set();
 // fn(org, request): somebody asks to come in. fn(org, request, yes, work): who asked was answered.
 export const onAsked = (fn) => askers.add(fn);
+// Whether this account of the organization is one of those who answer a request to come in.
+export const mayAnswer = (id, r) => { const p = orgs.person(r.org, id); return !!p && (p.admin || (r.teams?.length > 0 && r.teams.every((t) => p.team_admin.includes(t)))); };
 export const onAnswered = (fn) => answered.add(fn);
 
 // Somebody who may says yes or no. They are let in with that person's own sign-in.

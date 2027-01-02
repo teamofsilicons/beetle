@@ -94,6 +94,7 @@ import * as feed from './feed.js';
 import * as attention from './attention.js';
 import * as working from './live.js';
 import * as mutes from './mutes.js';
+import * as loudness from './notify.js';
 import * as push from './push.js';
 import * as sealed from './sealed.js';
 import * as ringing from './ringing.js';
@@ -106,6 +107,7 @@ import * as nearby from './nearby.js';
 import { keyFor, worded } from './news.js';
 import * as conditions from './conditions.js';
 import { fits, newer } from './newer.js';
+import * as guard from './trust-guard.js';
 import { HttpError, bad, decoded, id, notFound, now, readJson, webLink, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'records', 'phones');
@@ -288,6 +290,7 @@ function handheld(r) {
 export function select(spec, carbon = spec.owner, target, listing = false, computer = false) {
   if (rights.isOrg(carbon)) throw bad(`Whose ${computer ? 'computer' : 'phone'}?`, 'Add --carbon c:ID. You belong to an organization, and every person has their own.');
   if (carbon !== spec.owner && (typeof carbon !== 'string' || !/^c:[\w.-]{1,78}$/.test(carbon))) throw bad('Use a Beetle account ID such as c:ana.');
+  guard.refuseSilicon(spec, carbon);
   const r = read(carbon);
   const phones = computer ? devicesOf(r).filter(([, d]) => isComputer(d)) : devicesOf(handheld(r));
   if (target !== undefined && !deviceFor(r, target)) throw noDevice();
@@ -629,7 +632,7 @@ function computerOf(body, can, signals) {
     app: clip(body.app, 20),
     app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
     tz: signals?.tz ?? SIGNALS.tz(body.tz),
-    can: Object.fromEntries(CAP_IDS.filter((c) => Object.hasOwn(can, c)).map((c) => [c, c === 'location' ? (['off', 'foreground', 'always'].includes(can[c]) ? can[c] : 'off') : answerOf(can[c])]).filter(([, v]) => v !== null).concat(can.choices === true ? [['choices', true], ...(can.permits === true ? [['permits', true]] : [])] : [])),
+    can: Object.fromEntries(CAP_IDS.filter((c) => Object.hasOwn(can, c)).map((c) => [c, c === 'location' ? (['off', 'foreground', 'always'].includes(can[c]) ? can[c] : 'off') : answerOf(can[c])]).filter(([, v]) => v !== null).concat(can.choices === true ? [['choices', true], ...(can.permits === true ? [['permits', true]] : [])] : []).concat(can.orgs === true ? [['orgs', true]] : [])),
     wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
     battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
     charging: flag(body.charging) ?? signals?.charging ?? null,
@@ -665,7 +668,7 @@ function device(body) {
     app_code: Number.isSafeInteger(body.app_code) && body.app_code > 0 ? body.app_code : null,
     tz: typeof body.tz === 'string' && body.tz.length < 64 && validZone(body.tz) ? body.tz : null,
     can: { notify: can.notify === true, location: ['off', 'foreground', 'always'].includes(can.location) ? can.location : 'off', exact_alarms: can.exact_alarms === true, places: can.places !== false, bluetooth: can.bluetooth === true, wifi: can.wifi === true, ...(ios ? { live: can.live === true } : {}),
-      ...Object.fromEntries(CAP_IDS.filter((c) => isNew(c) && !COMPUTER_ONLY.has(c) && Object.hasOwn(can, c)).map((c) => [c, answerOf(can[c])]).filter(([, v]) => v !== null)), ...(can.choices === true ? { choices: true, ...(can.permits === true ? { permits: true } : {}) } : {}) },
+      ...Object.fromEntries(CAP_IDS.filter((c) => isNew(c) && !COMPUTER_ONLY.has(c) && Object.hasOwn(can, c)).map((c) => [c, answerOf(can[c])]).filter(([, v]) => v !== null)), ...(can.choices === true ? { choices: true, ...(can.permits === true ? { permits: true } : {}) } : {}), ...(can.orgs === true ? { orgs: true } : {}) },
     // The Wi-Fi network it is on, only while it lets Beetle see that.
     wifi: can.wifi === true ? clip(body.wifi, 60) || null : null,
     battery: num(body.battery, 0, 1) ?? signals?.battery ?? null,
@@ -788,7 +791,8 @@ function tellPlaced(carbon, firsts) {
   }
 }
 
-export function register(session, deviceId, body) {
+// `beside`: every account this device is signed in with (auth.beside), where its app says so.
+export function register(session, deviceId, body, beside = []) {
   if (!DEVICE.test(deviceId) || deviceId in Object.prototype) throw bad('That is not a device id.');
   const carbon = session.account.id;
   const known = read(carbon).devices[deviceId];
@@ -797,7 +801,9 @@ export function register(session, deviceId, body) {
   if (known && isComputer(known) !== isComputer(body)) throw bad('That device id belongs to another kind of device.', 'Make a new one.');
   const d = device(body);
   // A push token is one install's: if another carbon had it (this phone changed accounts), it is theirs no more.
-  for (const t of TOKENS) if (d[t]) forgetToken(d[t], carbon);
+  // Unless that one is signed in on it as well, side by side.
+  const sids = beside.map((x) => x.sid);
+  for (const t of TOKENS) if (d[t]) forgetToken(d[t], carbon, sids);
   const firsts = [];                       // widgets on a home screen for the first time: their silicons hear of it
   const turnedOn = [];                     // a setting a silicon was waiting on is on now: [handle, cap]
   let appChanged;
@@ -866,18 +872,29 @@ feed.phonesAre((carbon) => devicesOf(read(carbon)).sort(([, a], [, b]) => (a.see
 }));
 const TOKENS = ['push', 'voip', 'widgets_push', 'live_start'];
 
-function forgetToken(token, carbon) {
+function forgetToken(token, carbon, beside) {
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return; }
   for (const f of names) {
     const r = readJson(path.join(dir, f), null);
     if (!r?.carbon || r.carbon === carbon) continue;
-    const held = Object.entries(r.devices || {}).filter(([, d]) => TOKENS.some((t) => d[t] === token));
+    const held = Object.entries(r.devices || {}).filter(([, d]) => TOKENS.some((t) => d[t] === token) && !beside.includes(d.sid));
     if (!held.length) continue;
     change(r.carbon, (x) => { for (const [k] of held) for (const t of TOKENS) if (x.devices[k]?.[t] === token) x.devices[k][t] = null; });
     keepFor(r.carbon);
   }
 }
+
+// A sign-in ended: nothing more is sent to what it was on. An app that knows several accounts is told first, once, so that it
+// takes the account away, and what it showed of it.
+auth.onEnd(async ({ sid, account, why }) => {
+  const carbon = account?.id;
+  if (!carbon || !Object.values(peek(carbon)?.devices || {}).some((d) => d.sid === sid && TOKENS.some((t) => d[t]))) return;
+  const ends = (d) => d.sid === sid;
+  await pushAll(carbon, (d) => (d.can?.orgs ? { type: 'account.gone', why: why || 'ended' } : null), { ttl: 86400 }, ends).catch(() => {});
+  change(carbon, (r) => { for (const d of Object.values(r.devices)) if (ends(d)) for (const t of TOKENS) if (d[t]) d[t] = null; });
+  keepFor(carbon);
+});
 
 // ---------- the carbon's own changes, from the app ----------
 
@@ -1813,6 +1830,9 @@ export function showOnPhones(carbon, spec, item) {
 function nudge(carbon, urgent, show = null, target = null) {
   feed.tell(carbon, { type: 'phone' });
   const item = show ? read(carbon).inbox.find((i) => i.id === show) : null;
+  // A muted account shows nothing: it is in Beetle when they look.
+  const loud = loudness.now(carbon);
+  if (show && loud.muted) return;
   if (!target) target = item?.target;
   if (item && (target || ['notify', 'ask', 'access'].includes(item.kind))) {
     const key = `item:${show}`;
@@ -1822,8 +1842,12 @@ function nudge(carbon, urgent, show = null, target = null) {
     else { sendOn(carbon, key, { type: 'phone', item: show }, { only }); attention.save(carbon); }
     return;
   }
-  pushAll(carbon, { type: 'phone', ...(show ? { item: show } : {}) }, { urgent, show: !!show, ttl: 3600, collapse: show || 'phone' }, target).catch(() => {});
+  const data = { type: 'phone', ...(show ? { item: show } : {}) };
+  pushAll(carbon, show && loud.quiet ? softly(data) : data, { urgent, show: !!show, ttl: 3600, collapse: show || 'phone' }, target).catch(() => {});
 }
+
+// In quiet hours: without a sound. An app that can't do that gets none, as of a muted chat, and finds it when it next looks.
+const softly = (data) => (d) => (d.hushes ? { ...data, quiet: true } : null);
 
 // For no device in particular, and shown where they are: their phones needn't sound as well.
 function waitsHere(carbon, item) {
@@ -2737,14 +2761,15 @@ async function sendOn(carbon, key, data, { quiet = false, but = [], only = null,
   const phone = devicesOf(read(carbon)).some(([, d]) => push.reaches(d) && !tablet(d) && d.can?.notify !== false);
   const item = data.type === 'phone';
   const kept = attention.keptFor(carbon);
+  const still = loudness.now(carbon).quiet;
   if (!item) kept.told.add(key);
   // Kept (whoever calls saves) until it is known to have gone: Beetle may end meanwhile.
   const going = { data, at: Date.now(), last: Date.now() };
   if (!able) kept.sending.set(key, going);
   const missed = await pushAll(carbon, (d, deviceId) => {
-    if (but.includes(deviceId) || (only && !only.includes(deviceId)) || (able && !d.hushes)) return null;
+    if (but.includes(deviceId) || (only && !only.includes(deviceId)) || ((able || still) && !d.hushes)) return null;
     const said = d.words_key && data.type === 'message' ? sealed.seal(d.words_key, carbon, data, feed.listOf(carbon)?.find((i) => i.key === key)) : null;
-    return { ...data, ...(d.hushes && (quiet || (tablet(d) && phone && !only)) ? { quiet: true } : {}), ...(said ? { words: said } : {}) };
+    return { ...data, ...(d.hushes && (quiet || still || (tablet(d) && phone && !only)) ? { quiet: true } : {}), ...(said ? { words: said } : {}) };
   }, item ? { urgent: true, show: true, ttl: 3600, collapse: data.item } : { replaces: `${key}|${data.at}` }).catch((e) => { console.error('[beetle] a push:', e); return []; });
   // Google or Apple did not take it: it waits for those phones, and is tried again (lookAt), for a day.
   if (kept.sending.get(key) === going) kept.sending.delete(key);
@@ -2782,11 +2807,12 @@ const waitsForThem = (carbon, w) => w.data.type === 'phone' && ['ask', 'access']
 // Read, answered, muted or taken back meanwhile: nothing to tell any more.
 function settled(carbon, key, w) {
   if (w.data.type === 'phone') {
+    if (loudness.now(carbon).muted) return true;
     const r = read(carbon);
     const item = r.inbox.find((i) => i.id === w.data.item);
     return !item || !!item.answered || (item.kind === 'access' && !waitingOf(r).some((q) => q.id === item.id));
   }
-  if (mutes.muted(carbon, key)) return true;
+  if (mutes.muted(carbon, key) || loudness.now(carbon).muted) return true;
   const item = feed.listOf(carbon)?.find((i) => i.key === key);
   if (!item?.cid || Number(item.unread) > 0) return false;
   // Nothing unread in a list that doesn't have the message yet says nothing of it. (After a minute, it was taken back.)
@@ -2864,7 +2890,7 @@ export function catchUp(carbon) {
     if (at <= before + (i.cid ? 0 : 1000)) continue;               // without Silicon DM the two times are taken apart
     kept.last.set(i.key, at);
     if (first || i.last.mine || !(Number(i.unread) > 0) || i.request || Date.now() - at > 86400000) continue;
-    if (mutes.muted(carbon, i.key) || feed.onScreen(carbon, i.cid)) continue;
+    if (mutes.muted(carbon, i.key) || loudness.now(carbon).muted || feed.onScreen(carbon, i.cid)) continue;
     arrived(carbon, i.key, { type: 'message', key: i.key, at });
   }
   attention.save(carbon);
@@ -2891,6 +2917,7 @@ const signInKey = (d) => { const s = signInOf(d); return s ? auth.installOf(s) :
 const isInstall = (d, install) => signInKey(d) === install;
 const waitFor = (ms, other) => Math.max(5, Math.ceil((Number(ms) || other) / 1000));
 export function onFeed(carbon, k, e) {
+  if (guard.quiet(carbon, e)) return;                                     // from somebody they blocked
   if (e.type === 'hello') { catchUpSoon(carbon); return; }
   if (e.type === 'message' && e.entry && !e.changed) {
     const en = e.entry;
@@ -2900,7 +2927,7 @@ export function onFeed(carbon, k, e) {
     const kept = attention.keptFor(carbon);
     kept.last.set(e.key, Math.max(at || Date.now(), kept.last.get(e.key) || 0));
     if (feed.onScreen(carbon, e.cid)) { attention.save(carbon); return; }            // they are reading it on a page now
-    if (mutes.muted(carbon, e.key)) { attention.save(carbon); return; }              // a muted chat is never pushed (mutes.js): the phone hears of it when it next looks
+    if (mutes.muted(carbon, e.key) || loudness.now(carbon).muted) { attention.save(carbon); return; }              // a muted chat or account is never pushed (mutes.js): the phone hears of it when it next looks
     // Only that something came, and in which chat: the words, and who sent them, reach the phone from Beetle
     // itself (the app asks for the chat), or in the push so that only the phone can read them (sealed.js).
     sealed.keep(carbon, e.key, en);
@@ -2926,6 +2953,8 @@ export function onFeed(carbon, k, e) {
     const kept = attention.keptFor(carbon);
     if (kept.waits.delete(e.key)) attention.save(carbon);
   } else if (e.type === 'call.ring' && e.call?.ringid) {
+    // Nor in an account whose calls they don't want to hear now: it is among the missed ones.
+    if (!loudness.now(carbon).rings) return;
     // Not to a phone Ring was told not to ring. `install`: the one phone this is about, else all.
     pushAll(carbon, { type: 'call', ringing: e.call, video: e.call.video }, { ttl: waitFor(e.call.expires_in_ms, 45000) }, (d) => (e.install ? isInstall(d, e.install) : ringing.ringsOn(carbon, signInKey(d)))).catch(() => {});
   } else if (e.type === 'call.gone' && e.ringid) {
@@ -2936,6 +2965,22 @@ export function onFeed(carbon, k, e) {
   } else if (e.type === 'call.offer.gone' && e.install) {
     pushAll(carbon, { type: 'call.offer.gone', ringid: e.ringid, reason: e.reason }, { ttl: 60 }, (d) => isInstall(d, e.install)).catch(() => {});
   }
+}
+
+// What happens in an organization and is for them to answer or to know (org-pushes.js), to the phones whose app knows of such a
+// thing. Its words are sealed as a message's are; an app that gave no key for them says a sentence of its own for `what`.
+// `open`: the address in Beetle a tap opens.
+export function tellOf(carbon, { what, title, text = '', open }) {
+  const loud = loudness.now(carbon);
+  if (loud.muted || guard.rests({ id: carbon })) return;
+  const at = Date.now();
+  const where = feed.place(carbon);
+  const quiet = loud.quiet || (!!where?.sure && !attention.isHandheld(where.kind));
+  pushAll(carbon, (d) => {
+    if (!d.can?.orgs || d.can.notify === false || (loud.quiet && !d.hushes)) return null;
+    const words = d.words_key ? sealed.sealWords(d.words_key, carbon, { key: `org:${what}`, at }, { title, text }) : null;
+    return { type: 'org', what, open, at, ...(quiet && d.hushes ? { quiet: true } : {}), ...(words ? { words } : {}) };
+  }, { ttl: 86400 }).catch(() => {});
 }
 
 // ---------- time rules, where every phone is an iPhone ----------
@@ -3014,7 +3059,7 @@ export function routes(on, iface) {
   on('PUT', '/api/phone/attention', ({ session, body }) => setAttention(session, body));
   on('PUT', '/api/phone/devices/:device/spots', ({ session, params, body }) => setSpots(session, decoded(params.device), body));
   on('POST', '/api/phone/near', ({ session, body }) => near(session, body));
-  on('PUT', '/api/phone/devices/:device', ({ session, params, body }) => register(session, decoded(params.device), body));
+  on('PUT', '/api/phone/devices/:device', ({ session, params, body, req }) => register(session, decoded(params.device), body, auth.beside(req)));
   on('DELETE', '/api/phone/devices/:device', ({ session, params }) => unregister(session, decoded(params.device)));
   on('PUT', '/api/phone/silicons/:h', ({ session, params, body }) => allow(session, decoded(params.h), body.allowed));
   on('PUT', '/api/phone/access/caps/:cap', ({ session, params, body }) => setMode(session, decoded(params.cap), body.mode, askerOf(body)));

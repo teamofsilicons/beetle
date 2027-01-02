@@ -1,5 +1,6 @@
 // Turns a silicon's settings (its spec) into the .silicon file the interpreter runs.
 // The file is plain and commented, because people read and edit it from the interface.
+import { SILICON } from './trust-words.js';
 
 const word = (s) => /^[A-Za-z_][\w]*(?:-\w+)*$/.test(s);
 const quote = (s) => JSON.stringify(String(s));
@@ -499,7 +500,8 @@ benefit the work the two of you are doing right now.
 - Write in your memories what you showed them, what they liked and what they said no to.
 - Beetle grows. The full list, with what is new marked, is always at ${site}/all-features
   Read it again every week or so, and whenever they ask what is possible.
-`;
+
+${SILICON}`;
 }
 
 function stripComment(line) {
