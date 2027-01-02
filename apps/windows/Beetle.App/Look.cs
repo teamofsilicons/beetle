@@ -201,10 +201,24 @@ internal static class Look
                 Here.Repo.OnFeed(ev);
                 chat.OnEvent(ev);
             }
-            State("running");
-            Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
+            void Works()
+            {
+                State("running");
+                Here.Repo.OnFeed(J.Obj(("type", "doing"), ("handle", "scout-look"), ("doing", J.Obj(("say", "Using git"), ("since", When.Iso(DateTimeOffset.UtcNow))))));
+            }
+            bool Shows() => Under(shell).OfType<Avatar>().Count(a => a.Works.At && a.ToolTip is "Using git") >= 2 && Said("chat-state") == "Using git";
+            // The server behind this is a real one, and may say meanwhile how Scout really is: that is shown then, as it should be, and this is said again.
+            var shown = false;
+            for (var i = 0; i < 4; i++)
+            {
+                Works();
+                await Settle();
+                // (Still at work and not shown: that is Beetle's own fault.)
+                if ((shown = Shows()) || Here.Repo.Item(key)?.State == "running") break;
+                log.Add($"note  the server said how Scout is: {Here.Repo.Item(key)?.State}");
+            }
             await Shot("chat-at-work");
-            Must(Under(shell).OfType<Avatar>().Count(a => a.Works.At && a.ToolTip is "Using git") >= 2 && Said("chat-state") == "Using git", "a silicon at work says so in the list and over its chat", log);
+            Must(shown, "a silicon at work says so in the list and over its chat", log);
             State(was);
             await Settle();
             Must(!Under(shell).OfType<Avatar>().Any(a => a.Works.At), "and no longer once it isn't", log);
