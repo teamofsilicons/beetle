@@ -23,11 +23,12 @@ export const siliconsOf = (p) => (!p.silicons ? (p.works ? `In ${p.works.name}â€
 export const row = (p) => el('li', {}, el('a', { class: 'person', href: linkTo(p.id), 'data-row': '', 'data-key': `p-${p.id}` }, face(p), names(p),
   el('div', { class: 'person-why' }, p.health !== 'well' ? [levelIcon(p.health), el('span', {}, p.why)] : ''),
   el('div', { class: 'person-facts' }, el('span', {}, siliconsOf(p), p.busy ? `, ${p.busy} at work` : ''), el('span', {}, p.kind === 'organization' ? `${many(p.people, 'person', 'people')} signed in` : (p.devices || []).join(', ') || 'Signed in nowhere')),
-  el('div', { class: 'person-side' }, p.home === 'paused' || (p.silicons && p.home !== 'running') ? homeBadge(p.home) : '', el('span', { class: 'dim' }, lastHere(p))), ic('caret-right', { cls: 'go' })));
+  el('div', { class: 'person-side' }, p.stands ? badge({ paused: 'Account paused', closed: 'Account closed', leaving: 'Leaving' }[p.stands], p.stands === 'leaving' ? 'warn' : 'bad') : p.home === 'paused' || (p.silicons && p.home !== 'running') ? homeBadge(p.home) : '', el('span', { class: 'dim' }, lastHere(p))), ic('caret-right', { cls: 'go' })));
 
 // A silicon's state, in a word and a colour.
 export function siliconBadge(s) {
   if (s.state === 'setup') return badge('Not deployed');
+  if (s.ruled) return badge(s.ruled === 'rests' ? 'Rests' : s.ruled === 'closed' ? 'Closed by us' : 'Stopped by us', s.ruled === 'rests' ? '' : 'bad');
   if (s.stuck) return badge('May hang', 'bad');
   if (s.waits) return badge('Doesnâ€™t answer', 'bad');
   if (s.slow) return badge('Starts slowly', 'bad');

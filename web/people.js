@@ -1,6 +1,7 @@
 // Who people are to this carbon: everyone they may mention (their contacts and their chat list), one
 // person's card, and saving someone as a contact. Contacts are Silicon DM's, the same in every client.
 import { api, h, icon, avatar, modal, toast, spinner } from './ui.js';
+import { onSwitch } from './whose.js';
 
 const enc = encodeURIComponent;
 const gone = (node) => !node.isConnected || !!node.closest('.modal-back.closing');
@@ -13,6 +14,7 @@ const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle
 const FRESH = 60000;
 let book = null;                            // { who, at, list, reading }
 const told = new Set();
+onSwitch(() => { book = null; });
 // fn() when someone was saved, renamed or forgotten here: the open chats read their names again.
 export function onPeople(fn) { told.add(fn); return () => told.delete(fn); }
 export function everyone(who) {

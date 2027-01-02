@@ -211,6 +211,7 @@ function renew(sids, account, mode, tokens) {
   const { blocked, ...old } = sessions[sid];
   sessions[sid] = { ...old, account, tokens };
   save();
+  if (blocked) saidNo(sid, null);
   return sid;
 }
 
@@ -295,6 +296,13 @@ function forgetEnded(sid) { delete over[sid]; writeJson(endedFile, over); }
 export const endedHere = (req) => (config.dev ? [] : sidsOf(req).map(endedFor).filter(Boolean));
 // The organization of a sign-in doesn't allow an app Beetle needs, as of its last renewal: { org, app, at }.
 export const blockedOf = (session) => sessions[session?.sid]?.blocked || null;
+// fn({ sid, account, app }): an organization stopped allowing that app, or allows it again (`app` null). The sign-in isn't over.
+const blocking = [];
+export const onBlocked = (fn) => { blocking.push(fn); };
+const saidNo = (sid, app) => { for (const fn of blocking) { try { fn({ sid, account: sessions[sid]?.account, app }); } catch (e) { console.error('[beetle] a blocked app:', e); } } };
+// Nothing works for such a sign-in until the organization allows the app. Silicon Accounts is asked again at most every `after`.
+export async function unblock(session, after = 30000) { if (Date.now() - (blockedOf(session)?.at ?? Infinity) >= after) await refresh(session.sid, after); }
+export function needsApps(session) { const no = blockedOf(session); if (no) throw blocked(no); }
 
 // Ends a sign-in from here, whoever asks for it: its person is no longer in the organization, or an admin signed them out.
 // `why` is what its devices are told (onEnd).
@@ -320,6 +328,14 @@ function accountFrom(me) {
   const a = me.account || me;
   return { uuid: a.uuid, id: a.id, kind: a.kind || (String(a.id).startsWith('si:') ? 'silicon' : 'carbon'), display_name: a.display_name || a.name || a.id, pfp_url: a.pfp_url || a.photo_url || null, timezone: a.timezone || null };
 }
+
+// What Silicon Accounts says of somebody with each sign-in and each fresh token, for who has to know more of it than is kept
+// here (trust.js: whether they are of age). fn(account, said): `said` is its answer as it came, and is written down nowhere.
+const hearing = [];
+export const onSaid = (fn) => { hearing.push(fn); };
+async function heard(account, said) { if (said) for (const fn of hearing) await Promise.resolve(fn(account, said)).catch((e) => console.error(`[beetle] What Silicon Accounts said of an account was not understood: ${e.message}`)); }
+// Something of an account is different there: the next thing done with its sign-ins asks for it.
+export function askSoon(uuid) { for (const s of Object.values(sessions)) if (s?.account?.uuid === uuid && s.tokens?.refreshed_at) s.tokens.refreshed_at = 0; }
 
 // ---------- account management for an Interface sign-in ----------
 // For a carbon who did not allow "Create and manage your Silicons" when they signed in through
@@ -401,14 +417,15 @@ async function manageToken(sid) {
 // `app`: the sign-in is the Android app's ({ scheme, challenge }), handed back to it at the end.
 // `back`: where in Beetle the carbon was, for signing in again from there. `add`: it joins the accounts of this device, so
 // Silicon Accounts is opened at its own page for choosing one; `want` is the one meant, which it can't be told.
-export function interfaceStart(origin, app = null, back = '', { add = false, want = '' } = {}) {
+export function interfaceStart(origin, app = null, back = '', { add = false, want = '', from = '', req = null } = {}) {
   if (!config.interfaceId) throw new HttpError(400, 'not_configured', 'No Silicon Interface is registered for this host.');
   const state = id(16);
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   const redirect_uri = `${config.publicUrl || origin}/auth/callback`;
   for (const [k, p] of pending) if (p.expires < Date.now()) pending.delete(k);
-  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back), add, want: /^c:[\w.-]{1,78}$/.test(want) ? want : '' });
+  pending.set(state, { kind: 'interface', verifier, redirect_uri, expires: Date.now() + 600000, app, asked: ASKED, back: samePath(back), add, want: /^c:[\w.-]{1,78}$/.test(want) ? want : '', from: from || back });
+  goes('started', pending.get(state), { req });
   const q = new URLSearchParams({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge, code_challenge_method: 'S256' });
   if (add) {
     const request = JSON.stringify({ interface_id: config.interfaceId, redirect_uri, state, code_challenge: challenge });
@@ -420,9 +437,17 @@ export function interfaceStart(origin, app = null, back = '', { add = false, wan
 // A path of Beetle's own to come back to, or ''.
 const samePath = (p) => { const s = String(p || ''); return /^\/(?![/\\])[^\u0000-\u001f\\]{0,2000}$/.test(s) && !/^\/(api|auth)(\/|$)/.test(s) ? s : ''; };
 
+// How a sign-in goes, for whoever counts it (measure-hooks.js): fn(step, sign-in, { account, fresh, req, res }). `step`: 'started',
+// 'finished' (in the browser), 'redeemed' (an app has it), 'refused', 'expired' or 'failed'. `fresh`: no sign-in of theirs was here.
+const going = [];
+export const onSignIn = (fn) => { going.push(fn); };
+const goes = (step, p, more) => { for (const fn of going) fn(step, p, more); };
 export async function interfaceCallback(query, res, secure, req = null) {
   const p = pending.get(query.state);
   pending.delete(query.state);
+  try { return await finish(p, query, res, secure, req); } catch (e) { goes(e?.code === 'bad_state' ? 'expired' : query.error ? 'refused' : 'failed', p, { req }); throw e; }
+}
+async function finish(p, query, res, secure, req) {
   if (!p || p.kind !== 'interface' || p.expires < Date.now()) throw new HttpError(400, 'bad_state', 'That sign-in expired or was already used.');
   if (query.error === 'organization_app_not_allowed') throw blocked(query);
   if (query.error) throw new HttpError(403, query.error, 'The sign-in was not approved.');
@@ -434,15 +459,18 @@ export async function interfaceCallback(query, res, secure, req = null) {
   if (!r.ok && r.error.code === 'organization_app_not_allowed') throw blocked(r.error.details);
   if (!r.ok) throw new HttpError(502, r.error.code, `Silicon Accounts refused the sign-in: ${r.error.message}`);
   const account = accountFrom(r.data.account || {});
+  await heard(account, r.data.account);
   const apps = {};
   for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token, expires_at: v.expires_at || Date.now() + 1500000 };
   const tokens = { refresh_token: r.data.refresh_token, apps, asked: p.asked, refreshed_at: Date.now() };
-  if (p.app) return { account, back: handOff(p.app, account, 'interface', tokens) };
+  const fresh = !req || !beside(req).some((s) => s.account.uuid === account.uuid);
+  if (p.app) { goes('finished', p, { req, res }); return { account, back: handOff(p.app, account, 'interface', tokens, p) }; }
   if (p.add && req && beside(req).length >= MOST && !beside(req).some((s) => s.account.uuid === account.uuid)) {
     giveBack({ mode: 'interface', tokens });
     throw new HttpError(409, 'too_many_accounts', 'Ten accounts fit on one device.', 'Sign out of one first.');
   }
   open(res, account, 'interface', tokens, secure, req, p.add);
+  goes('finished', p, { account, fresh, req, res });
   if (!p.add) return { account, back: p.back || null };
   // Back in the account that was added: its own page address, and said when it is another than the one meant.
   const hash = p.want && p.want !== account.id ? `#/signed-in?want=${encodeURIComponent(p.want)}` : p.back.includes('#') ? p.back.slice(p.back.indexOf('#')) : '';
@@ -468,28 +496,28 @@ export function blocked(d) {
 // with that secret (PKCE: RFC 7636, as RFC 8252 has native apps do it).
 
 export const APPS = ['com.teamofsilicons.beetle', 'com.teamofsilicons.beetle.debug'];
-const handoffs = new Map();               // code -> { account, mode, tokens, challenge, expires }
+const handoffs = new Map();               // code -> { account, mode, tokens, challenge, expires, p: the sign-in it comes from }
 
 // The app's scheme, when the sign-in `state` names is one of the app's.
 export const appFlow = (state) => pending.get(String(state || ''))?.app?.scheme || null;
 
-export const appError = (scheme, e) => `${scheme}://signed-in?error=${encodeURIComponent(e?.code || 'failed')}&message=${encodeURIComponent(e?.message || 'The sign-in did not finish.')}`;
+export const appError = (scheme, e) => `${scheme}://signed-in?error=${encodeURIComponent(e?.code || 'failed')}&message=${encodeURIComponent([e?.message, e?.hint].filter(Boolean).join(' ') || 'The sign-in did not finish.')}`;
 
-function handOff(app, account, mode, tokens) {
+function handOff(app, account, mode, tokens, p = null) {
   for (const [k, h] of handoffs) if (h.expires < Date.now()) handoffs.delete(k);
   const code = id(24);
-  handoffs.set(code, { account, mode, tokens, challenge: app.challenge, expires: Date.now() + 120000 });
+  handoffs.set(code, { account, mode, tokens, challenge: app.challenge, expires: Date.now() + 120000, p });
   return `${app.scheme}://signed-in?code=${code}`;
 }
 
 // Where the browser goes to sign the app in: Silicon Accounts (or, in dev mode, straight back).
-export function appStart(origin, query) {
+export function appStart(origin, query, req = null) {
   const scheme = String(query.app || '');
   const challenge = String(query.challenge || '');
   if (!APPS.includes(scheme)) throw new HttpError(400, 'unknown_app', 'That app can’t sign in to Beetle.');
   if (!/^[\w-]{43}$/.test(challenge)) throw new HttpError(400, 'invalid_input', 'The sign-in needs the app’s challenge.', 'Start again from the app.');
   if (config.dev) return handOff({ scheme, challenge }, DEV, 'dev', {});
-  return interfaceStart(origin, { scheme, challenge }, '', { add: query.add === '1', want: String(query.want || '') });
+  return interfaceStart(origin, { scheme, challenge }, '', { add: query.add === '1', want: String(query.want || ''), req });
 }
 
 // `req`: an app that has accounts already sends their sign-ins with it. One that is there already is renewed, not made twice.
@@ -503,7 +531,10 @@ export function appRedeem(body, req = null) {
   // Dev mode has no sign-ins to keep: every request is the dev carbon's.
   if (h.mode === 'dev') return { sid: id(24), account: h.account };
   const device = req ? { device: deviceOf(req.headers['user-agent']), seen_at: now() } : {};
-  return { sid: renew(req ? sidsOf(req) : [], h.account, h.mode, h.tokens) || create(h.account, h.mode, h.tokens, { client: 'android', ...device }), account: h.account };
+  const renewed = renew(req ? sidsOf(req) : [], h.account, h.mode, h.tokens);
+  const sid = renewed || create(h.account, h.mode, h.tokens, { client: 'android', ...device });
+  goes('redeemed', h.p, { account: h.account, fresh: !renewed, req });
+  return { sid, account: h.account };
 }
 
 // ---------- tokens for calls made on the carbon's behalf ----------
@@ -515,11 +546,11 @@ const refreshing = new Map();
 const isOver = (r) => r.status >= 400 && r.status < 500 && r.error.code === 'invalid_grant';
 const withTokens = (r, key) => (r.ok && typeof r.data?.[key] !== 'string' ? { ok: false, status: 502, data: null, error: { code: 'bad_answer', message: 'It answered without a token.' } } : r);
 
-async function refresh(sid) {
+async function refresh(sid, after = 30000) {
   const s = sessions[sid];
   if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in again.');
   if (refreshing.has(sid)) return refreshing.get(sid);
-  if (Date.now() - (s.blocked?.at || 0) < 30000) throw blocked(s.blocked);
+  if (Date.now() - (s.blocked?.at || 0) < after) throw blocked(s.blocked);
   const work = (async () => {
     let r;
     if (s.mode === 'device') {
@@ -531,9 +562,10 @@ async function refresh(sid) {
         const apps = {};
         for (const [app, v] of Object.entries(r.data.apps || {})) apps[app] = { access_token: v.access_token };
         s.tokens = { refresh_token: r.data.refresh_token, apps, ...(s.tokens.asked ? { asked: s.tokens.asked } : {}), refreshed_at: Date.now() };
+        heard(s.account, r.data.account);
       }
     }
-    if (r.ok) delete s.blocked;
+    if (r.ok) { if (s.blocked) { delete s.blocked; if (sessions[sid] === s) saidNo(sid, null); } }
     else {
       if (isOver(r)) {
         if (sessions[sid] !== s) return;                                                      // they signed in again meanwhile: that one stands
@@ -545,8 +577,10 @@ async function refresh(sid) {
       }
       if (r.error.code === 'organization_app_not_allowed') {                 // it isn't over: it goes on once the organization allows the app
         const no = blocked(r.error.details);
+        const before = !!s.blocked;
         s.blocked = { ...no.details, at: Date.now() };
         save();
+        if (!before && sessions[sid] === s) saidNo(sid, s.blocked.app || 'an app');
         throw no;
       }
       throw new HttpError(503, 'accounts_unavailable', `Silicon Accounts is not answering: ${r.error.message}`);

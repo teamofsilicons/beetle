@@ -3,6 +3,7 @@
 //
 // BEETLE_LIMITS changes them: "invites=100/day, calls=200/hour". Off in dev mode, unless that is set.
 import { config } from './config.js';
+import { LIMITS } from './trust-words.js';
 import { HttpError } from './util.js';
 
 const SPAN = { minute: 60e3, hour: 3600e3, day: 86400e3 };
@@ -20,11 +21,6 @@ export const USUAL = {
   age_from: '40/hour',        // accounts that go through the age step, by where they ask from
   copies: '3/day',            // copies of one's data
   objections: '10/day',
-};
-const WHAT = {
-  invites: 'You invited a lot of people today.', links: 'You made a lot of links today.', added: 'You asked a lot of people into groups today.', chats: 'You began a lot of chats today.',
-  calls: 'You called a lot in the last hour.', rung: 'You called a lot of people today.', reports: 'You sent a lot of reports today.', reports_open: 'A lot of reports came from here.', looks_open: 'That was asked a lot from here.',
-  age: 'That was tried too often.', age_from: 'That was tried too often from here.', copies: 'You asked for your data a few times today.', objections: 'You wrote to us a few times today.',
 };
 function parse(text) {
   const out = {};
@@ -55,11 +51,16 @@ export function wait(what, who, n = 1, at = Date.now()) {
   for (const x of list) { left -= x.n; if (left <= 0) return x.at + ms; }
   return at + ms;
 }
+// "in 20 minutes", "in 3 hours": no time of day, as nobody has told us for sure where they are.
+export function when(ms) {
+  const n = Math.max(1, Math.ceil(ms / 60e3));
+  return n < 90 ? `in ${n === 1 ? 'a minute' : `${n} minutes`}` : `in ${Math.ceil(n / 60)} hours`;
+}
 // Counts it, or refuses it with when it can be tried again.
 export function take(what, who, n = 1, { at = Date.now(), force = false } = {}) {
   if (off() && !force) return;
   const until = wait(what, who, n, at);
-  if (until) throw new HttpError(429, 'too_many', WHAT[what], 'Try again later.', { again_at: new Date(until).toISOString() });
+  if (until) throw new HttpError(429, 'too_many', LIMITS[what].replace('{when}', when(until - at)), undefined, { again_at: new Date(until).toISOString() });
   used.set(`${what}|${who}`, [...recent(what, who, at), { at, n }]);
   if (at - swept > SPAN.hour) { swept = at; for (const [k, list] of used) if (!list.some((x) => x.at > at - SPAN.day)) used.delete(k); }
 }

@@ -48,6 +48,7 @@ export async function inOrgs(session, wait = 3000) {
 
 async function list(req) {
   const here = auth.beside(req);
+  await Promise.race([Promise.allSettled(here.filter(auth.blockedOf).map((s) => auth.unblock(s, 5000))), late(2000)]);          // is it allowed now?
   const accounts = await Promise.all(here.map(async (s) => {
     const blocked = auth.blockedOf(s);
     return {

@@ -99,6 +99,15 @@ test('an invitation: by anybody who has the link, who then asks with their key w
   assert.equal((await post(null, '/api/reports/look', { about: { type: 'person', id: 'c:bo' } })).status, 401);
 });
 
+test('what is said about an organization’s silicon is found with the organization', async () => {
+  t.silicon('wren.acme', { owner: 'org:acme', guests: ['c:ana'] });
+  const { look: l, sends } = await look({ type: 'silicon', id: 'si:wren.acme' });
+  assert.equal(sends.find((s) => s.label === 'Whose it is').value, 'org:acme');
+  const { report } = (await post('ana', '/api/reports', { look: l, kind: 'scam' })).body;
+  assert.deepEqual(reports.about({ id: 'org:acme' }).map((r) => r.id), [report.id]);
+  assert.deepEqual(reports.open(TEAM, report.id).whom.account, { id: 'org:acme', uuid: null });
+});
+
 test('copyright asks what the law asks', async () => {
   const { look: l } = await look({ type: 'silicon', id: 'si:pebble' });
   const asks = { work: 'My poem, example.org/poem', name: 'Ana Ruiz', reach: 'ana@example.org', faith: true };

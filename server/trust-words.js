@@ -6,8 +6,12 @@ export const AI = 1;
 
 export const AGE = {
   title: 'When were you born?',
-  text: 'We ask everyone once. We only check your age, and don’t keep the date.',
-  why: { link: 'Why do you ask?', text: 'The law has different rules for different ages, so we ask before anyone begins. We work out your age from the date, then forget the date. Nobody else sees it.' },
+  text: 'Your birth date lets us check your age, and wish you a happy birthday when the day comes. Beetle keeps the day and the month, not the year.',
+  // {silicons}: left out for an account in an organization, whose silicons aren't told.
+  why: {
+    link: 'Why do you ask?', silicons: ', and your own silicons know about it',
+    text: 'For two reasons. The law has different rules for different ages, so we ask everybody. And we like birthdays: on yours, Beetle looks a little festive for you{silicons}. You can turn that off in Settings. We don’t show the day to anybody else, and Beetle doesn’t keep the year.',
+  },
   fields: { day: 'Day', month: 'Month', year: 'Year' },                   // the month is chosen by its name
   says: { day: 'Day you were born', month: 'Month you were born', year: 'Year you were born' },      // for a screen reader
   button: 'Continue',
@@ -21,6 +25,8 @@ export const AWAY = {
   title: 'See you when you’re 18',
   text: 'Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date.',
   slip: 'Typed the wrong date? Write to [privacy] with your id, {id}, and we’ll look at it.',
+  // When the date came from Silicon Accounts, which keeps it.
+  accounts: { text: 'Beetle is for people who are 18 or older, so we can’t let you in yet. Your birth date is in your Silicon Account. Beetle hasn’t kept it.', slip: 'Typed the wrong date? Silicon Accounts can correct it once. Write to [support] with your id, {id}.' },
   things: 'What you made here will be deleted on {day}. Until then you can get a copy.',      // only for somebody who has something here
   button: 'OK', copy: 'Get a copy', out: 'Sign out',
 };
@@ -40,50 +46,67 @@ export const TERMS = {
   out: 'Sign out',
   links: { terms: '/terms', rules: '/rules', privacy: '/privacy' },
 };
-export const COMING = { title: { terms: 'Our terms change on {day}', rules: 'Our rules change on {day}', privacy: 'Our privacy page changes on {day}' }, button: 'OK', read: 'Read it' };
+export const COMING = {
+  title: { terms: 'Our terms change on {day}', rules: 'Our rules change on {day}', privacy: 'Our privacy page changes on {day}' },
+  text: 'Here’s what’s different:', after: 'You don’t have to do anything today.', button: 'OK', read: 'Read all of it',
+};
 export const REMIND = {
-  title: 'A short reminder',
-  text: 'Beetle has [rules], and [terms]. Whoever breaks them can lose what they shared here, or their account. You can report anything that isn’t right.',
+  title: 'Our rules, as a reminder',
+  text: 'These are our [rules] and our [terms]. When somebody breaks them, we can take down what they shared, or close their account. If you see something that isn’t right, please report it.',
   button: 'OK', links: { rules: '/rules', terms: '/terms' },
 };
-export const LEAVING = { title: 'Your account is being deleted', text: 'Everything of yours here goes on {day}. Until then you can keep it.', keep: 'Keep my account', copy: 'Get a copy', out: 'Sign out' };
+export const LEAVING = {
+  title: 'Your account will be deleted on {day}', text: 'Until then everything is still here, and your silicons rest.', mind: 'You can change your mind.', keep: 'Keep my account', copy: 'Get a copy', out: 'Sign out',
+  back: 'Good to have you back. Your silicons are waking up.',
+};
 export const STOPPED = {
-  paused: { title: 'Your account is paused', text: 'Your silicons have stopped, and you can’t use Beetle until this is settled. Nothing was deleted.', until: 'It ends by itself on {day}.' },
-  closed: { title: 'Your account is closed', text: 'You can’t use Beetle any more. What you have here is deleted on {day}. Until then you can get a copy.' },
-  why: 'Why', object: 'I don’t agree', copy: 'Get a copy', out: 'Sign out',
+  paused: { title: 'We’ve paused your account', text: 'Everything of yours is still here. But you can’t use Beetle for now, and your silicons have stopped.', until: 'On {day} it all goes on by itself.', open: 'It stays like this until we’ve settled it with you.' },
+  closed: {
+    title: 'We’ve closed your account', text: 'You can’t use Beetle any more. What you made is still here until {day}, and you can get a copy. After that it’s deleted.',
+    waits: 'You can’t use Beetle any more. What you made stays here until you have our answer, and you can get a copy.', gone: 'You can’t use Beetle any more. What you made here was deleted on {day}.',
+  },
+  why: 'Why we did this', object: 'I don’t agree', copy: 'Get a copy', out: 'Sign out',
 };
 
 // ---------- a copy, and leaving ----------
 export const DATA = {
   title: 'Your data',
-  copy: { title: 'A copy of everything', text: 'Your chats, calls, silicons and settings, as a file. It takes a few minutes.', button: 'Make a copy', making: 'Making it. You can go on.', ready: 'Ready until {day}.', get: 'Download', again: 'It didn’t work. Try again.' },
+  birthday: { title: 'Your birthday: {date}', text: 'From the birth date you gave, Beetle kept the day and the month.' },      // {date}: as their language writes it, without a year
+  copy: {
+    title: 'A copy of what’s yours', text: 'Your chats, calls, silicons and settings, as a file. It takes a few minutes.', button: 'Make a copy', making: 'We’re making it. You can go on: it’ll be here when it’s done.',
+    ready: 'It’s ready, until {day}. Keep it somewhere safe: your chats are in it.', get: 'Download', again: 'That didn’t work, and it’s on our side. Please try again.', retry: 'Try again',
+  },
   leave: {
-    title: 'Delete my Beetle account', text: 'You have {days} days to change your mind. Then it is gone for good.', confirm: 'Type {id} to confirm.', button: 'Delete my account',
-    goes: ['Your silicons, with their memories, prompts, files and logs', 'Your Home and the AI accounts in it', 'Your list of chats, your settings, and what your phones and computers told Beetle', 'What was counted about you'],
+    title: 'Delete my Beetle account', text: 'You have {days} days to change your mind. After that we can’t bring it back.', confirm: 'Type {id} to confirm.', button: 'Delete my account', keep: 'Keep my account',
+    goes_title: 'What’s deleted',
+    goes: ['Your silicons, with their memories, prompts, files and logs', 'Your Home, and its link to your AI accounts. The accounts themselves stay yours', 'Your list of chats, your settings, and what your phones and computers told Beetle', 'What we know about how you used Beetle'],
+    stays_title: 'What stays, and where',
+    // What is before the first colon is where it stays: the apps make it bold.
     stays: [
-      'Messages you sent stay with the people who got them, in Silicon DM. Calls stay in Silicon Ring and files in Silicon Briefcase: you delete those there.',
-      'Your Silicon Accounts sign-in stays. You delete it at accounts.teamofsilicons.com/settings, and then it goes everywhere.',
-      'Copies of our server go after 7 days. Your id and the day you left stay for 180 days, and a report you made or that is about you for up to a year, because the law or the safety of others asks for it.',
+      'With the people you wrote to: your messages, as with any letter. They’re in Silicon DM. Calls are in Silicon Ring and files in Silicon Briefcase, and you can delete those there.',
+      'Your sign-in: it belongs to Silicon Accounts and opens other apps too. You can delete it there, at accounts.teamofsilicons.com/settings. Then it’s gone everywhere.',
+      'With us, for a while: safety copies of our server, for 7 days. Your id and the day you left, for 180 days, because the law asks for it. And if there was a report by you or about you, that report, for up to a year after we settled it, so that people stay safe and we can answer for what we did. Then all of that is gone too.',
     ],
     orgs: 'Your account in {name} stays. You leave {name} in its settings.',
     // {name}: an organization of which they are the only owner, or may be.
-    offer: { text: 'You’re the only owner of {name}. Somebody else has to take it on first.', hint: 'Offer it to them in the settings of {name}. If there’s nobody, write to us.' },
+    offer: { text: '{name} needs an owner, and you’re the only one.', hint: 'Hand it on first, in the settings of {name}. If there’s nobody, write to us.' },
     sign_in: { text: 'We can’t tell from here whether {name} has another owner.', hint: 'Sign in with your account in {name}, then try again.' },
-    silicons: { title: 'Your silicons’ own accounts', keep: 'Keep them, so I can use them elsewhere', delete: 'Delete them too' },
+    silicons: { title: 'And your silicons’ ids?', keep: 'Keep them, for other apps', delete: 'Delete them too' },
   },
 };
 
 // ---------- what can be reported ----------
 // `look`, `settle`: hours within which a person of ours looks at it, and decides. They are the shortest any of the rules we
 // follow asks for (docs/trust.md, "The clocks"). `top`: before everything else. `safety`: opened with a right of its own only.
+// `always`: no limit ever stops one.
 export const KINDS = [
-  { id: 'child', label: 'A child’s safety', about: 'Sexual content with a child, grooming, or a child in danger', look: 2, settle: 24, top: true, safety: true },
-  { id: 'danger', label: 'Somebody is in danger', about: 'A threat to somebody’s life, or somebody who may hurt themself', look: 2, settle: 24, top: true },
+  { id: 'child', label: 'A child’s safety', about: 'A child shown in a sexual way, approached by an adult, or in danger', look: 2, settle: 24, top: true, safety: true, always: true },
+  { id: 'danger', label: 'Somebody is in danger', about: 'A threat to somebody’s life, or somebody who may hurt themself', look: 2, settle: 24, top: true, always: true },
   { id: 'intimate', label: 'Intimate pictures without consent', about: 'Real or made with AI, of you or of somebody else', look: 2, settle: 2, top: true },
-  { id: 'impersonation', label: 'Pretending to be somebody', about: 'Somebody else’s name, face or voice, or an AI that says it is a person', look: 2, settle: 2 },
+  { id: 'impersonation', label: 'Pretending to be somebody else', about: 'Somebody else’s name, face or voice, or an AI that says it is a person', look: 2, settle: 2 },
   { id: 'hate', label: 'Harassment or hate', about: 'Bullying, threats, stalking, or hate against a group', look: 24, settle: 36 },
   { id: 'violence', label: 'Violence or terror', about: 'Calls for violence, or praise for it', look: 24, settle: 36 },
-  { id: 'scam', label: 'Scam or spam', about: 'Tricks for money or passwords, or messages in bulk', look: 24, settle: 168 },
+  { id: 'scam', label: 'Scam or spam', about: 'Tricks to get money or passwords, or the same message to lots of people', look: 24, settle: 168 },
   { id: 'privacy', label: 'Somebody’s private details', about: 'An address, a number, papers or pictures shared without being asked', look: 24, settle: 36 },
   { id: 'copyright', label: 'Copyright', about: 'Your work, used without your permission', look: 24, settle: 168, asks: [
     { id: 'work', label: 'Which work is it, and where can we see it?', long: true }, { id: 'name', label: 'Your full name' }, { id: 'reach', label: 'An email or address where we reach you' },
@@ -95,18 +118,44 @@ export const KINDS = [
 export const kindOf = (id) => KINDS.find((k) => k.id === id) || null;
 export const HELP = {
   child: 'If a child is in danger right now, call the police: 112 in India and the EU, 999 in the UK, 911 in the US. In India, Childline is 1098.',
-  danger: 'If somebody is in danger right now, call for help first: 112 in India and the EU, 999 in the UK, 911 in the US. findahelpline.com lists people to talk to, by country.',
-  intimate: 'You don’t need to send us the picture. If you are under 18 in it, takeitdown.ncmec.org can help to stop it elsewhere, and stopncii.org if you are an adult.',
+  danger: 'If somebody is in danger right now, call for help first: 112 in India and the EU, 999 in the UK, 911 in the US. You can talk to somebody too, also if it’s about you: findahelpline.com has numbers for many countries.',
+  intimate: 'You don’t need to send us the picture. To have it taken down elsewhere too: takeitdown.ncmec.org if you’re under 18 in it, stopncii.org if you’re older.',
 };
 export const REPORT = {
-  title: 'Report', text: 'A person of our team reads it. Whoever you report isn’t told it was you.',
-  sent: { title: 'This is what we get', text: 'Nothing else from your chats.', without: 'Leave the message out' },
-  thanks: { title: 'Thank you. We have it.', text: 'Your number is {no}. You’ll hear here what came of it.' },
+  title: 'What’s wrong?', text: 'Somebody on our team reads every report. We don’t tell the person it’s about who sent it.',
+  sent: { title: 'This is what we’ll see', text: 'This, and nothing else from your chats.', without: 'Leave the message out' },
+  words: 'Anything you’d like to add? You don’t have to.', send: 'Send', cancel: 'Cancel',
+  thanks: { title: 'Thank you for telling us', text: 'We’ll answer you here. Your report is number {no}.', key: 'Your report is number {no}. Keep the key below: with it you can see here what came of it.', block: 'Block {name}', button: 'Done' },
+  again: 'Do you see it differently? Tell us until {day}, and we’ll look again.',
 };
-// What came of a report, as its reporter reads it. They are not told more about somebody else than this.
+// What came of a report, as its reporter reads it. They are not told more about somebody else than this. {name}: whom they can block.
 export const RESULTS = {
-  removed: 'We removed what you reported.', warned: 'We spoke to them about our rules.', paused: 'We stopped them for now.', closed: 'They can’t use Beetle any more.',
-  passed: 'We passed it on to those who have to know.', nothing: 'We looked at it, and it doesn’t break our rules.', not_ours: 'It isn’t in Beetle, so we can’t act on it ourselves.',
+  removed: 'Thank you. We’ve taken it down.', warned: 'Thank you. We’ve told them that this isn’t OK here.', paused: 'Thank you. We’ve stopped them for now.', closed: 'Thank you. They can’t use Beetle any more.',
+  passed: 'Thank you. We’ve passed it on to the people outside Beetle who deal with this.', nothing: 'We’ve looked at it, and it doesn’t break our rules. That doesn’t mean you have to put up with it: you can block {name}.',
+  nothing_group: 'We’ve looked at it, and it doesn’t break our rules. That doesn’t mean you have to put up with it: you can leave the group.',
+  not_ours: 'This didn’t happen in Beetle, so we can’t do anything about it ourselves.',
+};
+
+// ---------- blocking: {name} and {silicon} are filled in by the app ----------
+export const BLOCK = {
+  title: 'Blocked', none: 'You haven’t blocked anybody.',
+  ask: {
+    title: 'Block {name}?', text: 'You won’t get messages, calls or invitations from {name} in Beetle any more. We don’t tell {name}, but they may notice.',
+    more: 'In groups you share, what {name} writes is folded up, and they still see what you write. Other apps that show Silicon DM still show their messages.', cancel: 'Cancel', button: 'Block {name}',
+  },
+  done: '{name} is blocked.', undo: 'Undo', calls: '{name} is blocked. Calls may still get through for a moment.',
+  still: { text: '{name} can still talk to {silicon}.', leave: 'Leave it', out: 'Take {name} out' },
+  unblock: { title: 'Unblock {name}?', text: '{name} can write to you and call you again.', cancel: 'Cancel', button: 'Unblock' },
+};
+
+// ---------- too much in one go: what is used up, and when it goes on ({when}: "in 3 hours") ----------
+export const LIMITS = {
+  invites: 'That’s all the invitations for today. You can send more {when}.', links: 'That’s all the links for today. You can make more {when}.', added: 'That’s all the people you can ask into groups today. You can go on {when}.',
+  chats: 'That’s all the new chats for today. You can start more {when}.', calls: 'That’s a lot of calls in an hour. You can call again {when}.', rung: 'That’s everybody you can call today. You can call more people {when}.',
+  reports: 'That’s a lot for one day, and we’re reading all of it. You can send more {when}. If somebody is in danger, please call for help now.',
+  reports_open: 'That’s a lot of reports from this connection. You can send more {when}. If somebody is in danger, please call for help now.',
+  looks_open: 'Too many tries from this connection. Please try again {when}.', age: 'That’s a lot of tries. Please try again {when}.', age_from: 'Too many tries from this connection. Please try again {when}.',
+  copies: 'That’s all the copies for today. You can make the next one {when}.', objections: 'We have what you wrote, and we’re reading it. You can add more {when}.',
 };
 
 // ---------- what we can do about somebody, and why ----------
@@ -116,12 +165,28 @@ export const RULES = {
   violence: 'No violence, no terror', scam: 'No scams, no spam', privacy: 'Respect what is private', copyright: 'Respect other people’s work', ai: 'What silicons may not be used for',
   machine: 'Don’t attack Beetle or its people', age: 'Beetle is for people of 18 and over', law: 'The law, or an order of a court or an authority',
 };
+// `text`: what it means for them now. {name}: the silicon's, or the organization's.
 export const ACTS = {
-  warned: 'A word about our rules', account_paused: 'Your account is paused', account_closed: 'Your account is closed', silicon_paused: '{name} is stopped', silicon_closed: '{name} is closed', link_removed: 'A link of yours no longer works',
+  warned: { title: 'A word about our rules', text: 'This is only a word: nothing has changed in your account.' },
+  account_paused: { title: 'We’ve paused your account', text: 'Everything of yours is still here. But you can’t use Beetle for now, and your silicons have stopped.' },
+  account_closed: { title: 'We’ve closed your account', text: 'You can’t use Beetle any more.' },
+  home_paused: { title: 'We’ve paused the silicons of {name}', text: 'None of them runs for now. Nothing was deleted.' },
+  home_closed: { title: 'We’ve stopped the silicons of {name} for good', text: 'None of them runs any more. Nothing was deleted.' },
+  silicon_paused: { title: 'We’ve paused {name}', text: 'It doesn’t run for now. Nothing of it was deleted.' },
+  silicon_closed: { title: 'We’ve closed {name}', text: 'It doesn’t run any more.' },
+  link_removed: { title: 'We’ve switched off a link of yours', text: 'Nobody can come in by it any more.' },
+};
+// Once it is over: because we were wrong (they objected, and were right), or because its time was up or we took it back.
+export const OVER = {
+  account_paused: 'Your account is open again', account_closed: 'Your account is open again', home_paused: 'The silicons of {name} can run again', home_closed: 'The silicons of {name} can run again',
+  silicon_paused: '{name} can run again', silicon_closed: '{name} can run again', warned: 'We’ve taken this back', link_removed: 'We’ve taken this back. You can make a new link',
+  wrong: 'We were wrong. {title}', sorry: 'We’re sorry.', gone: 'What you made was deleted on {day}, and we can’t bring it back.',
 };
 export const OBJECT = {
-  text: 'You can tell us why we are wrong, until {day}. Somebody reads it who can change it.', button: 'Send',
-  elsewhere: 'You can also go to a court. In India you can go to the Grievance Appellate Committee, at gac.gov.in.',
+  text: 'Tell us what we got wrong. Somebody on our team reads it, and can change it. You have until {day}.',
+  closed: 'Tell us what we got wrong. Somebody on our team reads it, and can change it. Write before {deleted_day}, and nothing is deleted until you have our answer. You can still write until {day}, but by then what you made is gone.',
+  button: 'Send', sent: 'Thank you. We have it, and we’ll answer you here.', kept: 'We’ve looked again, and it stays as it is',
+  elsewhere: 'You can also turn to somebody else: in India the Grievance Appellate Committee, at gac.gov.in, and anywhere a court.',
 };
 
 // ---------- what every silicon is told ----------

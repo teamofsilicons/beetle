@@ -273,8 +273,30 @@ test('an organization that doesn’t allow one of Beetle’s apps is said, and t
   assert.deepEqual(list.accounts.map((a) => a.state), ['blocked', 'ok', 'ok']);
   assert.equal(list.accounts[0].why, 'silicon-contacts');
   assert.equal((await ok('c:dev', 'GET', '/api/me')).account.id, 'c:dev');
+  // Nothing of Beetle is open to that account, and it says why. It is no sign-in that ended.
+  const no = await w.as(three, 'GET', '/api/rail');
+  assert.deepEqual([no.status, no.body.error.code, no.body.error.message.replace(' Labs', ''), no.body.error.hint], [403, 'organization_blocks_app', 'Acme hasn’t allowed an app that Beetle needs.', 'An owner or admin can turn it on.']);
+  const me = await ok(three, 'GET', '/api/me');
+  assert.deepEqual([me.account.id, me.org.state], ['c:dev.acme', 'blocked']);
   await ok(three, 'POST', '/api/dev/orgs', { blocked: false });
   assert.equal((await ok(three, 'GET', '/api/device/accounts')).accounts[0].state, 'ok');
+  assert.ok((await ok(three, 'GET', '/api/rail')).items.length);
+});
+test('a page open while that happens goes on with the other accounts, and has it back once it is allowed', async () => {
+  const mine = await page('c:dev.acme');
+  const other = await page(['c:dev', 'c:dev.acme'], { beside: true });
+  await ok('c:dev.acme', 'POST', '/api/dev/orgs', { blocked: 'ring' });
+  await mine.until((e, over) => over);
+  const gone = (p) => p.events.filter((e) => e.type === 'account.gone').map((e) => [e.for, e.why]);
+  assert.deepEqual(gone(mine), [['c:dev.acme', 'blocked']]);
+  await other.heard('account.gone');
+  assert.deepEqual(gone(other), [['c:dev.acme', 'blocked']]);
+  assert.equal(other.over(), false);
+  assert.match((await w.as('c:dev.acme', 'GET', '/api/rail')).body.error.message, /^Acme( Labs)? hasn’t allowed Ring, and Beetle needs it\.$/);
+  await ok('c:dev.acme', 'POST', '/api/dev/orgs', { blocked: false });
+  await other.heard('accounts');
+  await other.until((all) => all.slice(all.findIndex((e) => e.type === 'accounts')).some((e) => e.type === 'rail.unread' && e.for === 'c:dev.acme'));
+  mine.close(); other.close();
 });
 test('who was removed at Organizations’ own site is out here as well, and is told why', async () => {
   const mila = await page('c:mila.acme');

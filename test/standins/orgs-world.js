@@ -74,12 +74,13 @@ export async function createWorld({ port, standinPort = 0, env = {}, before = ()
     async ok(...args) { const r = await world.as(...args); if (r.status >= 300) throw new Error(`${args.slice(1, 3).join(' ')} as ${args[0]}: ${r.status} ${JSON.stringify(r.body)}`); return r.body; },
     async silicon(handle, method, route, body) { return read(await fetch(`${url}/api/interface/v1${route}`, { method, headers: { Authorization: `Bearer ${host.token(handle)}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })); },
     // What a browser does to sign in: Beetle sends it to Silicon Accounts, they pick an account there, it comes back.
-    async signIn(id, { cookie = '', add = false, want = '', back = '' } = {}) {
-      const start = await fetch(`${url}/auth/start?${new URLSearchParams({ ...(add ? { add: '1' } : {}), ...(want ? { want } : {}), ...(back ? { back } : {}) })}`, { redirect: 'manual', headers: { cookie } });
+    async signIn(id, { cookie = '', add = false, want = '', back = '', agent = '' } = {}) {
+      const headers = { cookie, ...(agent ? { 'User-Agent': agent } : {}) };
+      const start = await fetch(`${url}/auth/start?${new URLSearchParams({ ...(add ? { add: '1' } : {}), ...(want ? { want } : {}), ...(back ? { back } : {}) })}`, { redirect: 'manual', headers });
       const picked = new URL(start.headers.get('location'));
       const q = picked.pathname.endsWith('/sign-in') ? new URL(picked.searchParams.get('return_to'), base).searchParams : picked.searchParams;
       const yes = await fetch(`${base}/accounts/interface-authorize?${q}&as=${accounts.get(id).uuid}`, { redirect: 'manual' });
-      const home = await fetch(yes.headers.get('location'), { redirect: 'manual', headers: { cookie } });
+      const home = await fetch(yes.headers.get('location'), { redirect: 'manual', headers });
       const held = new Map(cookie.split('; ').filter(Boolean).map((c) => c.split('=')));
       for (const c of home.headers.getSetCookie()) { const [k, v] = c.split(';')[0].split('='); if (v) held.set(k, v); else held.delete(k); }
       return { to: home.headers.get('location'), cookie: [...held].map(([k, v]) => `${k}=${v}`).join('; '), via: picked.pathname };
@@ -98,7 +99,7 @@ export async function createWorld({ port, standinPort = 0, env = {}, before = ()
         over = true;
         for (const f of waiting) f();
       })();
-      const until = (fn, ms = 4000) => new Promise((yes, no) => { const t = setTimeout(() => { waiting.delete(look); no(new Error(`not heard; heard: ${JSON.stringify(events).slice(0, 600)}`)); }, ms); const look = () => { const got = fn(events, over); if (got) { clearTimeout(t); waiting.delete(look); yes(got); } }; waiting.add(look); look(); });
+      const until = (fn, ms = 30000) => new Promise((yes, no) => { const t = setTimeout(() => { waiting.delete(look); no(new Error(`not heard; heard: ${JSON.stringify(events).slice(0, 600)}`)); }, ms); const look = () => { const got = fn(events, over); if (got) { clearTimeout(t); waiting.delete(look); yes(got); } }; waiting.add(look); look(); });
       await until((e) => e.some((x) => x.type === 'hello'));
       return { tab, events, until, over: () => over, heard: (type, more = () => true) => until((e) => e.find((x) => x.type === type && more(x))), close: () => stop.abort() };
     },

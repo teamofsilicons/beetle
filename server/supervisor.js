@@ -202,6 +202,7 @@ function onOmni(s, session, u) {
   }
   const t = turnFor(s, session, kind !== 'turn_end');
   if (!t) return undefined;
+  if (kind !== 'turn_end') for (const fn of turning) fn(s.handle, carbon, t);
   if (kind === 'agent_thought_chunk') {
     const text = u.content?.text || '';
     let step = t.steps[t.steps.length - 1];
@@ -256,6 +257,10 @@ const shortInput = (text) => short(String(text || '').replace(/^\[Beetle chat\][
 // fn(handle, carbon): a silicon finished an answer to somebody.
 const answers = new Set();
 export const onAnswer = (fn) => answers.add(fn);
+// fn(handle, carbon, turn, over): at each step and word of a turn, and when it ended: `over` is then { stopReason, error }. `carbon`
+// is null where it is not known that it answers somebody.
+const turning = new Set();
+export const onTurn = (fn) => turning.add(fn);
 // Whose turn it is, for its lines in the log: the carbon it answers, else the session it runs in.
 const turnWords = (carbon, session) => (carbon ? `for ${carbon}` : `in the background (${short(String(session || 'no session'), 60)})`);
 
@@ -275,6 +280,7 @@ function endTurn(s, session, { stopReason, error, cause, detail }) {
   }
   for (const x of t.steps) if (x.status !== 'failed') x.status = 'completed';
   if (carbon && !error) for (const fn of answers) fn(s.handle, carbon);
+  for (const fn of turning) fn(s.handle, carbon, t, { stopReason, error });
   // Over DM the reply is the message the silicon sends there. What is left of the turn here is
   // the work it took, shown above that message, or nothing when there was none.
   if (dmOf(s, session) && !carbonOf(session)) {
@@ -457,6 +463,18 @@ export function refreshModelOptions(owner) {
   }
 }
 
+// Whose messages and calls an organization's silicon takes (door.js says it, runner/door.py goes by it).
+let doorOf = () => null;
+export const doorBy = (fn) => { doorOf = fn; };
+export function tellDoor(spec) {
+  const s = procs.get(spec.handle);
+  if (!s?.child?.stdin.writable || s.stopping) return;
+  const door = doorOf(spec);
+  if (JSON.stringify(door) === s.door) return;
+  s.door = JSON.stringify(door);
+  s.child.stdin.write(`${JSON.stringify({ door })}\n`);
+}
+
 const HELD = 'Beetle’s team paused this Home. Its silicons start again when the pause is lifted.';
 export function start(handle) {
   const spec = silicons.load(handle);
@@ -534,9 +552,12 @@ export function start(handle) {
   // Its key is the first line it reads: never in its arguments or its environment, where others on
   // this host could see it.
   child.stdin.on('error', () => {});
+  const door = doorOf(spec);
+  s.door = JSON.stringify(door);
   child.stdin.write(JSON.stringify({
     token: silicons.keyOf(handle) || '', token_env: `SI_${handle.replace(/\W/g, '_').toUpperCase()}_TOKEN`,
     mindOptions: deployedOptions(spec), categoryOptions: records.home(s.owner)?.categoryOptions || {},
+    ...(door ? { door } : {}),
   }) + '\n');
   log(s, 'start', `Starting ${spec.id}${s.fake ? ' (stand-in mode: no models)' : ''}`);
   // What it writes is read in bounded lines: a runner (or anything in its Home) that writes more

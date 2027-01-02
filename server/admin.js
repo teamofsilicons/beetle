@@ -13,7 +13,9 @@ import * as door from './admin-auth.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
 import * as numbers from './admin-numbers.js';
+import * as notice from './admin-notice.js';
 import * as people from './admin-people.js';
+import * as trusted from './admin-trust.js';
 import * as watch from './admin-watch.js';
 import { Said, bad, kindOf, notFound, sealed } from './admin-safe.js';
 import { address, isHost, org } from './admin-settings.js';
@@ -45,14 +47,20 @@ const text = (v, n = 200) => String(v ?? '').slice(0, n);
 const whole = (v, least, most, or) => { const n = Number(v); return Number.isInteger(n) ? Math.min(most, Math.max(least, n)) : or; };
 const LOOKS = {
   me: (q, me) => ({ id: me.id, name: me.name, role: me.role, may: me.role !== 'member', rights: me.rights, org, until: me.until }),
-  now: async () => { const rows = people.everyone(); const [host, all] = [await machine.troubles(), people.needs(rows)]; return { at: new Date().toISOString(), host, needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows) }; },
+  now: async (q, me) => { const rows = people.everyone(); const [host, all] = [await machine.troubles(), people.needs(rows)]; return { at: new Date().toISOString(), host, needs: all.slice(0, 50), more: Math.max(0, all.length - 50), counts: people.counts(rows), reports: trusted.counts(me) }; },
   people: (q) => people.list({ q: text(q.q), show: text(q.show, 20), sort: text(q.sort, 10), limit: whole(q.limit, 1, 200, 50), from: whole(q.from, 0, 1e6, 0) }),
-  person: (q) => people.person(text(q.id, 90)),
+  person: (q, me) => people.person(text(q.id, 90), me),
+  waiting: (q, me) => trusted.counts(me),
+  reports: (q, me) => trusted.queue(q, me),
+  report: (q, me) => trusted.report({ id: text(q.id, 40), open: text(q.open, 1) }, me),
+  decisions: (q, me) => trusted.decisions(q, me),
+  decision: (q, me) => trusted.opened({ id: text(q.id, 40) }, me),
+  leaving: (q, me) => trusted.leavings(q, me),
   machine: () => machine.page(people.everyone()),
   numbers: (q) => numbers.part(text(q.part, 20) || 'regulars_now'),
   log: (q) => log.read({ q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
 };
-const CHANGES = { check: (body) => actions.check(body), do: (body, me) => actions.act(me, body) };
+const CHANGES = { check: (body, me) => actions.check(body, me), do: (body, me) => actions.act(me, body) };
 
 // How often: a sign-in by who asks and by everybody, a look and a change by who is signed in, and a request nobody is
 // signed in for by who asks.
@@ -176,5 +184,5 @@ export function serve(req, res, url) {
   return true;
 }
 
-export const start = () => watch.start();
-export function stop() { door.close(); watch.stop(); }
+export function start() { watch.start(); notice.start(); }
+export function stop() { door.close(); watch.stop(); notice.stop(); }

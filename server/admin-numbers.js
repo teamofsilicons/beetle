@@ -85,7 +85,7 @@ GROUP BY week_after
 ORDER BY week_after
 `,
   way_in: `
--- New accounts by the week they first signed in. \`too_early\`: their first seven days are not over.
+-- New accounts by the week they first signed in, without those who were asked later. \`too_early\`: their first seven days are not over.
 SELECT
   toMonday(came) AS week,
   kind,
@@ -110,7 +110,7 @@ FROM (
   WHERE event IN ('signed_in', 'ai_account_tried', 'silicon_started', 'silicon_talked')
     AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
   GROUP BY distinct_id
-  HAVING countIf(event = 'signed_in' AND properties.visit = 'first') > 0
+  HAVING countIf(event = 'signed_in' AND properties.visit = 'first' AND properties.counted = 'start') > 0
 )
 GROUP BY week, kind
 ORDER BY week, kind
@@ -127,7 +127,7 @@ FROM (
   WHERE event IN ('signed_in', 'setup_step_seen', 'silicon_talked')
     AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
   GROUP BY distinct_id
-  HAVING countIf(event = 'signed_in' AND properties.visit = 'first') > 0 AND countIf(event = 'silicon_talked') = 0
+  HAVING countIf(event = 'signed_in' AND properties.visit = 'first' AND properties.counted = 'start') > 0 AND countIf(event = 'silicon_talked') = 0
 )
 GROUP BY last_step, kind
 ORDER BY accounts DESC
@@ -195,7 +195,7 @@ FROM (
     argMax(properties.account, timestamp) AS kind,
     groupUniqArrayIf(toInt(properties.on_day), event = 'silicon_talked') AS days,
     ifNull(maxIf(toInt(properties.on_day), event = 'silicon_talked'), 0) AS last_day,
-    ifNull(minIf(toInt(properties.on_day), event = 'signed_in' AND properties.visit = 'first'), 0) AS came_day,
+    ifNull(minIf(toInt(properties.on_day), event = 'signed_in' AND properties.visit = 'first' AND properties.counted = 'start'), 0) AS came_day,
     maxIf(toDate(timestamp), event = 'beetle_opened') AS last_opened,
     argMaxIf(properties.platform, timestamp, event = 'beetle_opened') AS last_platform,
     argMaxIf(properties.version, timestamp, event = 'beetle_opened') AS last_version
@@ -412,7 +412,7 @@ GROUP BY what, platform
 ORDER BY what, platform
 `,
   sources: `
--- Where people came from the very first time, who of them signed in, and who of those talked, on one day and on a second one.
+-- Where people came from the very first time, who of them signed in, and who of those talked, on one day and on a second one. Who was asked later is among the visitors alone.
 SELECT
   source,
   name,
@@ -439,7 +439,7 @@ FROM (
   FROM events
   WHERE event IN ('signed_in', 'silicon_talked') AND properties.who = 'person' AND timestamp >= now() - INTERVAL 90 DAY
   GROUP BY distinct_id
-  HAVING countIf(event = 'signed_in' AND properties.visit = 'first') > 0
+  HAVING countIf(event = 'signed_in' AND properties.visit = 'first' AND properties.counted = 'start') > 0
 )
 GROUP BY source, name
 ORDER BY signed_in DESC, visitors DESC

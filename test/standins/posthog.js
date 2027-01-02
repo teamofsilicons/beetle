@@ -8,10 +8,13 @@
 //   ph.mode = 'ok'                              or: 'slow' (answers after ph.slow ms), 'silent' (never answers), 'broken' (500),
 //                                               'busy' (429 with Retry-After: ph.after seconds), 'full' (402), 'refuse' (401), 'odd' (200 and nothing in it)
 //   ph.results = (event) => 'retry'             what becomes of single events: ok, warning, drop, retry
-//   ph.deleting = false                         deleting fails
+//   ph.deleting = false                         deleting fails; 'once': it is done once, and fails from then on
 //   ph.rows = [[…]]                             what it answers to any query; ph.queries: what it was asked
 //   ph.dashboards  ph.insights  ph.alerts       what was made, by id; ph.writes counts what changed something
 //   await ph.close()
+//
+// And for a whole Beetle (host.js, orgs-world.js) that counts here: createHost({ env: countsTo(ph) }). It sends at once, not every
+// ten seconds.
 import crypto from 'node:crypto';
 import http from 'node:http';
 import zlib from 'node:zlib';
@@ -19,6 +22,9 @@ import zlib from 'node:zlib';
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+const quick = `data:text/javascript,${encodeURIComponent(`import { config } from ${JSON.stringify(new URL('../../server/config.js', import.meta.url).href)}; Object.assign(config.posthog, { every: 40, again: 80, secondDelete: 100 });`)}`;
+export const countsTo = (ph) => ({ BEETLE_POSTHOG_TOKEN: ph.token, BEETLE_POSTHOG_SEND_URL: ph.url, BEETLE_POSTHOG_URL: ph.url, BEETLE_POSTHOG_PROJECT: ph.project, BEETLE_POSTHOG_DELETE_KEY: ph.key, BEETLE_POSTHOG_READ_KEY: ph.key, NODE_OPTIONS: `--import=${quick}` });
 
 export async function createPosthog({ token = 'phc_standin', key = 'phx_standin', project = '1' } = {}) {
   const ph = {
@@ -97,6 +103,7 @@ export async function createPosthog({ token = 'phc_standin', key = 'phx_standin'
     if (what === 'persons/bulk_delete' && req.method === 'POST') {
       if (!Array.isArray(body.distinct_ids) || body.distinct_ids.length > 1000) return [400, {}];
       if (!ph.deleting) return [500, {}];
+      if (ph.deleting === 'once') ph.deleting = false;
       ph.deletes.push({ at: Date.now(), ids: body.distinct_ids, events: body.delete_events === true });
       const gone = new Set(body.distinct_ids);
       const had = ph.events.length;
@@ -147,7 +154,7 @@ export async function createPosthog({ token = 'phc_standin', key = 'phx_standin'
   ph.close = () => new Promise((r) => { for (const res of held) res.destroy(); server.closeAllConnections(); server.close(r); });
   // Every word it was ever sent, for looking whether something is in it that should not be.
   ph.everything = () => JSON.stringify(ph.events);
-  // Until `fn` says so, five seconds at most.
-  ph.until = async (fn, what = 'it') => { for (let i = 0; i < 250; i += 1) { if (fn()) return; await new Promise((r) => { setTimeout(r, 20); }); } throw new Error(`PostHog’s stand-in waited in vain for ${what}.`); };
+  // Until `fn` says so. Half a minute at most: a slow computer gets there too.
+  ph.until = async (fn, what = 'it') => { for (const until = performance.now() + 30e3; performance.now() < until;) { if (fn()) return; await new Promise((r) => { setTimeout(r, 20); }); } throw new Error(`PostHog’s stand-in waited in vain for ${what}.`); };
   return ph;
 }

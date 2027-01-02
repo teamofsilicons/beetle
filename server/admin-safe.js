@@ -10,6 +10,14 @@ import { HttpError } from './util.js';
 // may hold what a Home or an app said (admin.js answers those with their kind).
 export class Said extends HttpError {}
 export const bad = (message, hint, code = 'invalid_input') => new Said(400, code, message, hint);
+// Reports and decisions (reports.js, trust-*.js) word their errors for people themselves, and never with what was reported in
+// them: what they refuse is said here as they say it.
+export async function saying(fn) {
+  try { return await fn(); } catch (e) {
+    if (e instanceof HttpError && !(e instanceof Said) && e.status < 500) throw new Said(e.status, e.code, e.message, e.hint);
+    throw e;
+  }
+}
 export const notFound = (message = 'Not found.') => new Said(404, 'not_found', message);
 
 // ---------- an error, as its kind ----------
@@ -28,11 +36,13 @@ export const KINDS = {
   too_much: 'it wrote more than Beetle reads',
   model: 'the model it asked for is not there',
   paused: 'its Home is paused',
+  ruled: 'we stopped it, or its account',
   stopped: 'it stopped unexpectedly',
   other: 'another error',
 };
 const KIND = [
   ['paused', /Beetle’s team paused this Home/],
+  ['ruled', /Beetle’s team stopped (this silicon|the account)|account this silicon belongs to is being deleted/],
   ['not_deployed', /has no silicon file yet/],
   ['runtime', /Silicon is not installed/],
   ['out_of_memory', /\b(out of memory|oom|oom-kill(ed)?|ENOMEM|heap out of|cannot allocate memory|SIGKILL)\b/i],
@@ -62,6 +72,9 @@ const KEY = [
   /\bAKIA[0-9A-Z]{16}\b/, /\bAIza[\w-]{30,}/, /\bya29\.[\w-]{20,}/, /\beyJ[\w-]{10,}\.[\w-]{10,}\./, /-----BEGIN [A-Z ]*PRIVATE KEY/, /\bBearer\s+[\w.-]{16,}/i,
 ];
 export const looksLikeKey = (text) => KEY.some((re) => re.test(String(text)));
+// What a person reported to us may have one in it, and is to be read all the same: the key is left out, the rest stays.
+const LEFT_OUT = '[something like a key, left out]';
+export const unkeyed = (text) => KEY.reduce((t, re) => t.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), LEFT_OUT), String(text ?? ''));
 export function sealed(answer) {
   const text = JSON.stringify(answer ?? { ok: true });
   if (looksLikeKey(text)) throw new Said(500, 'kept_back', 'Beetle kept this answer back: something in it looked like a key.');
