@@ -55,8 +55,9 @@ import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class AskedFor(val id: String = "", val label: String = "", val long: Boolean = false, val tick: Boolean = false)
+/** A kind with [words] of its own shows them over the field for more, and can't be sent while that is empty. */
 @Serializable
-data class ReportKind(val id: String = "", val label: String = "", val about: String? = null, val help: String? = null, val asks: List<AskedFor> = emptyList())
+data class ReportKind(val id: String = "", val label: String = "", val about: String? = null, val help: String? = null, val asks: List<AskedFor> = emptyList(), val words: String? = null)
 @Serializable
 data class SentWords(val title: String = "", val text: String = "", val without: String = "")
 @Serializable
@@ -64,7 +65,7 @@ data class ReportWords(val title: String = "", val text: String = "", val sent: 
 @Serializable
 data class Sends(val label: String = "", val value: String = "", val kind: String = "")
 @Serializable
-data class CanDo(val without: Boolean = false, val also: Int = 0, val words: Boolean = true)
+data class CanDo(val without: Boolean = false, val also: Int = 0)
 @Serializable
 data class Looked(val look: String = "", val sends: List<Sends> = emptyList(), val can: CanDo = CanDo(), val text: String = "")
 @Serializable
@@ -106,7 +107,7 @@ class ReportModel(private val about: JsonObject) : SeatModel() {
     fun next() = run { look() }
     fun back() { looked = null; problem = null }
     fun leaveOut(out: Boolean) { without = out; run { look() } }
-    val ready: Boolean get() = kind?.asks.orEmpty().all { asks[it.id].orEmpty().isNotBlank() }
+    val ready: Boolean get() = kind?.asks.orEmpty().all { asks[it.id].orEmpty().isNotBlank() } && (kind?.words == null || more.isNotBlank())
 
     fun send() = run {
         val body = { json("look" to looked?.look, "kind" to kind?.id, "words" to more.trim(), "asks" to kind?.asks.orEmpty().associate { a -> a.id to (if (a.tick) asks[a.id] == "yes" else asks[a.id].orEmpty().trim()) }) }
@@ -178,7 +179,9 @@ private fun Sending(m: ReportModel, w: ReportWords, onDone: () -> Unit) {
         if (a.tick) Ticked(a.label, m.asks[a.id] == "yes") { on -> if (on) m.asks[a.id] = "yes" else m.asks.remove(a.id) }
         else Labeled(a.label) { Input(m.asks[a.id].orEmpty(), { m.asks[a.id] = it.take(2000) }, "", lines = if (a.long) 3 else 1, label = a.label) }
     }
-    if (now.can.words) Labeled(w.words) { Input(m.more, { m.more = it.take(2000) }, "", lines = 3, label = w.words, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) }
+    // Here also when the message is left out: some kinds can't be sent without these.
+    val say = m.kind?.words ?: w.words
+    Labeled(say) { Input(m.more, { m.more = it.take(2000) }, "", lines = 3, label = say, keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)) }
     m.problem?.let { Failed(it, Modifier.padding(top = 12.dp)) }
     Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(w.cancel, onDone, Modifier.weight(1f), look = Look.Secondary, big = true, enabled = !m.busy)

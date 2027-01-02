@@ -3,6 +3,8 @@ package com.teamofsilicons.beetle.trust
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -11,7 +13,10 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.MainActivity
 import com.teamofsilicons.beetle.RealApp
@@ -99,6 +104,7 @@ class TrustTest : RealApp() {
         see("Ana Ruiz").performClick(); see("Report").performScrollTo(); rest(300); picture("t31-person")
         see("Report").performClick(); see("Scam"); rest(300); picture("t32-kinds")
         see("Scam").performClick(); see("This is what"); rest(300); picture("t33-sent")
+        see(hasText("Send").and(hasClickAction())).assertIsEnabled()       // this kind needs no words
         see(hasText("Send").and(hasClickAction())).performScrollTo().performClick()
         see("Thank"); rest(300); picture("t34-thanks")
         see(hasText("Block", substring = true).and(hasClickAction()), last = true).performClick()
@@ -112,6 +118,23 @@ class TrustTest : RealApp() {
         val id = Trust.now.blocks!!.items.single().id
         ask("DELETE", "/api/blocks/$id", sid = Beetle.store.current!!.sid)
         until { Trust.now.blocks?.items?.isEmpty() == true }
+    }
+
+    @Test fun `a report of something else asks for words, and waits for them`() {
+        at("c:dev.acme", "ok")
+        val own = "Tell us what’s wrong"
+        val send = hasText("Send").and(hasClickAction())
+        see("Ana Ruiz").performClick()
+        see("polish it today").performTouchInput { longClick() }
+        see("Report").performScrollTo().performClick()
+        see("Something else").performScrollTo().performClick(); see("This is what"); rest(300)
+        see(field(own)).performScrollTo(); see(send).performScrollTo().assertIsNotEnabled(); picture("t39-words")
+        see(field(own)).performTextInput("   "); see(send).assertIsNotEnabled()
+        see(isToggleable()).performScrollTo().performClick()
+        until { compose.onAllNodes(hasText("polish it today", substring = true)).fetchSemanticsNodes().size == 1 }; rest(300)      // only in the chat behind: it is left out, and the field stays
+        see(field(own)).performScrollTo().performTextClearance()
+        see(field(own)).performTextInput("It pretends to be our bank."); see(send).performScrollTo().assertIsEnabled().performClick()
+        see("Thank")
     }
 
     @Test fun `AI stands beside silicons that others made, not in the list and not on their own`() {
