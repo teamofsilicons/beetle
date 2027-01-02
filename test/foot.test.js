@@ -37,9 +37,9 @@ test('two buttons, each named for what it does', { skip, timeout: 60000 }, async
   assert.deepEqual(got.map(([key, , opens]) => [key, opens]), [['me', 'menu'], ['home', 'dialog']]);
   assert.equal(got[0][1], 'Dev Carbon. Accounts and settings');
   assert.match(got[1][1], /^Home\. Claude Max.*5 hour limit 78% left/);
-  // Over the list: search, Settings, and the plus that makes something new, in that order. (There is only a silicon to make here.)
-  assert.deepEqual(await win.run(() => [...document.querySelectorAll('.side-top button')].filter((b) => b.offsetWidth).map((b) => [b.getAttribute('aria-label'), b.querySelector('.ic').className.replace(/^ic ph ph-|^.*ph-/, '')])),
-    [['Search chats', 'magnifying-glass'], ['Settings', 'gear-six'], ['New silicon', 'plus']]);
+  // Over the list: Settings, the plus that makes something new, and under them the search. (There is only a silicon to make here.)
+  assert.deepEqual(await win.run(() => [...document.querySelectorAll('.side-top button, .side-find button')].filter((b) => b.offsetWidth).map((b) => [b.getAttribute('aria-label'), b.querySelector('.ic').className.replace(/^ic ph ph-|^.*ph-/, '')])),
+    [['Settings', 'gear-six'], ['New silicon', 'plus'], ['Search chats', 'magnifying-glass']]);
 });
 
 test('who you are opens a menu upwards: your accounts, Settings; all with the keyboard', { skip, timeout: 60000 }, async () => {

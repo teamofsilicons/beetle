@@ -771,7 +771,6 @@ function toggleSearch(open) {
   if (toggle.hidden === open) return;
   toggle.hidden = open;
   app.search.parentElement.hidden = !open;
-  app.side.querySelector('.brand-name').hidden = open;
   searched = false;
   if (!open) { app.search.value = ''; setFilter(''); }
 }
@@ -1468,6 +1467,8 @@ function backTo(key) {
   app.side?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
 }
 
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+
 function sideGrip() {
   const key = 'beetle:side-width';
   const min = 224;
@@ -1537,9 +1538,9 @@ function renderShell() {
     }
   });
   app.search = search;
-  app.searchToggle = h('button', { 'data-count': 'list.search', class: 'btn ghost icon sm', type: 'button', title: 'Search chats', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'));
+  app.searchToggle = h('button', { 'data-count': 'list.search', class: 'side-find-open', type: 'button', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'), h('span', {}, 'Search'), h('kbd', { 'aria-hidden': 'true' }, MAC ? '⌘K' : 'Ctrl K'));
   const close = h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Close search', onclick: () => { toggleSearch(false); app.searchToggle.focus(); } }, icon('x'));
-  const field = h('div', { class: 'side-search', hidden: true }, search, close);
+  const field = h('div', { class: 'side-search', hidden: true }, icon('magnifying-glass'), search, close);
   field.addEventListener('focusout', (e) => { if (!search.value && !field.contains(e.relatedTarget)) toggleSearch(false); });
   const settings = h('button', { 'data-count': 'settings.open', class: 'btn ghost icon sm', type: 'button', 'data-key': 'settings', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': 'Control+, Meta+,', onclick: () => go('#/settings/') }, icon('gear-six'));
   app.compose = h('button', { 'data-count': 'list.new', class: 'btn ghost icon sm', type: 'button', title: 'New', 'aria-label': 'New', onclick: (e) => composeMenu(e.currentTarget), onpointerenter: warmNew }, icon('plus'));
@@ -1554,8 +1555,8 @@ function renderShell() {
   app.side.append(
     h('div', { class: 'side-top' },
       app.brand = h('a', { class: 'brand', href: '#/' }),
-      app.searchToggle, field,
       settings, app.compose),
+    h('div', { class: 'side-find' }, app.searchToggle, field),
     h('div', { class: 'side-filter' }, filterPills),
     app.list, app.below, askNotify.card(), trustCard.card(), measure.card(), app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
@@ -1612,7 +1613,7 @@ function renderTop() {
     app.brand.title = name;
     app.brand.href = org ? '#/org' : '#/';                   // in an organization its name leads to its overview
     app.brand.setAttribute('aria-label', name);
-    app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name', hidden: !app.searchToggle || app.searchToggle.hidden }, name));
+    app.brand.replaceChildren(org ? orgAvatar(org, 'sm') : logo(), h('span', { class: 'brand-name' }, name));
   }
   const items = composeItems();
   const label = items.length === 1 ? items[0].label : 'New';

@@ -12,7 +12,7 @@ const fanoos = (w, glass, metal = '#c99a35', light = C.yellow) => g({},
 const thread = (x, to) => line(`M${x} 0V${to}`, '#c9a557', 1.1);
 
 export const all = [{
-  id: 'eid', alt: 'A golden crescent moon, stars, and lanterns with lights in them', wash: { light: '#f7faf6', dark: '#171d1b' }, opening: { moves: 'rise', shapes: ['glow', 'spark'], colours: [C.gold, C.teal, C.yellow, C.purple] },
+  id: 'eid', alt: 'A golden crescent moon, stars, and lanterns with lights in them', opening: { moves: 'rise', shapes: ['glow', 'spark'], colours: [C.gold, C.teal, C.yellow, C.purple] },
   pieces: {
     garland: garland({ seed: 'eid', string: '#c9a557', gap: 19, drop: [3.4, 5], sway: 4, things: [() => at(0, 6.4, put(-1, 0, 1, -18, moon(4.6, C.gold))), () => fanoos(7.4, C.teal), () => at(0, 5.6, star(3.9, C.gold, { round: 0.8 })), () => fanoos(7.4, C.purple)] }),
     charm: charm(line('M30.500 15V18.500', '#c99a35', 0.9), at(30.5, 17.6, fanoos(10, C.teal))),

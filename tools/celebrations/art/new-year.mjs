@@ -2,7 +2,6 @@
 import { charm, garland, scatter, scene } from './pen.mjs';
 import { C, MIX, at, bulb, burst, dot, g, glint, line, put } from './things.mjs';
 
-export const wash = { light: '#fbf9f3', dark: '#1f1d18' };
 export const opening = { moves: 'burst', shapes: ['spark', 'dot'], colours: [C.gold, C.red, C.teal, C.pink, C.blue] };
 export const alt = 'Fireworks';
 export const pieces = {

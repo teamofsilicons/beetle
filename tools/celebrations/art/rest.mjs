@@ -12,7 +12,7 @@ const hat = (s = 1) => g(`scale(${s})`, path('M-7 0C-7 -7 -2.500 -11.500 2.500 -
 const fir = (w, h, c, c2) => path(`M0 ${-h}C${w * 0.12} ${-h * 0.62} ${w * 0.3} ${-h * 0.3} ${w / 2} ${-h * 0.06}Q${w * 0.52} 0 ${w * 0.44} 0C${w * 0.36} ${h * 0.1} ${w * 0.26} ${h * 0.1} ${w * 0.2} ${h * 0.02}C${w * 0.12} ${h * 0.12} ${-w * 0.12} ${h * 0.12} ${-w * 0.2} ${h * 0.02}C${-w * 0.26} ${h * 0.1} ${-w * 0.36} ${h * 0.1} ${-w * 0.44} 0Q${-w * 0.52} 0 ${-w / 2} ${-h * 0.06}C${-w * 0.3} ${-h * 0.3} ${-w * 0.12} ${-h * 0.62} 0 ${-h}Z`, c);
 const sprig = (i) => g({}, [-52, -26, 0, 26, 52].map((d) => line('M0 0V7.5', i % 2 ? C.green : C.leaf, 1.5, { transform: `rotate(${d})` })));
 const christmas = {
-  id: 'christmas', alt: 'A decorated fir tree with presents under it, and snowflakes', wash: { light: '#f8faf7', dark: '#171d19' }, opening: { moves: 'fall', shapes: ['flake', 'dot'], colours: [ICE, C.gold, '#c7e0f0', C.red] },
+  id: 'christmas', alt: 'A decorated fir tree with presents under it, and snowflakes', opening: { moves: 'fall', shapes: ['flake', 'dot'], colours: [ICE, C.gold, '#c7e0f0', C.red] },
   pieces: {
     garland: garland({ seed: 'christmas', string: C.leaf, width: 2.2, gap: 6.4, drop: [3.4, 4.8], sway: 4, over: (i) => scaled(0.7, sprig(i)), things: [() => sprig(0), () => sprig(1), () => g({}, sprig(0), at(0, 8.400, bauble(3.3, C.red))), () => sprig(1), () => g({}, sprig(0), dot(-1, 3, 1.5, C.red), dot(1.8, 4, 1.5, C.red)), () => sprig(1), () => g({}, sprig(0), at(0, 8.400, bauble(3.3, C.gold)))] }),
     charm: charm(put(21.400, 12.400, 0.76, 8, hat())),
@@ -29,7 +29,7 @@ const christmas = {
 const dreidel = (w, c = C.blue, c2 = '#2b5aa8') => g({}, box(-w * 0.07, -w * 0.72, w * 0.14, w * 0.34, w * 0.06, '#d9b45a'), path(`M${-w * 0.42} ${-w * 0.4}H${w * 0.42}V${w * 0.16}C${w * 0.42} ${w * 0.36} ${w * 0.1} ${w * 0.5} 0 ${w * 0.72}C${-w * 0.1} ${w * 0.5} ${-w * 0.42} ${w * 0.36} ${-w * 0.42} ${w * 0.16}Z`, c, { stroke: c, 'stroke-width': w * 0.05, 'stroke-linejoin': 'round' }), path(`M${w * 0.06} ${-w * 0.4}H${w * 0.42}V${w * 0.16}C${w * 0.42} ${w * 0.36} ${w * 0.1} ${w * 0.5} 0 ${w * 0.72}C${w * 0.04} ${w * 0.5} ${w * 0.06} ${w * 0.3} ${w * 0.06} ${w * 0.1}Z`, c2), at(-w * 0.17, -w * 0.08, glint(w * 0.17, '#ffe08a')));
 const doughnut = (r) => g({}, oval(0, r * 0.2, r, r * 0.66, '#d9924a'), oval(0, 0, r, r * 0.62, '#e8ac63'), path(`M${-r * 0.8} ${-r * 0.16}C${-r * 0.6} ${-r * 0.66} ${r * 0.6} ${-r * 0.66} ${r * 0.8} ${-r * 0.16}C${r * 0.66} ${r * 0.1} ${r * 0.4} ${-r * 0.06} ${r * 0.2} ${r * 0.08}S${-r * 0.3} ${-r * 0.04} ${-r * 0.44} ${r * 0.1}S${-r * 0.76} ${r * 0.06} ${-r * 0.8} ${-r * 0.16}Z`, '#fbf3e6'), oval(0, -r * 0.3, r * 0.24, r * 0.14, C.red));
 const hanukkah = {
-  id: 'hanukkah', alt: 'A candlestick with nine burning candles, a spinning top and doughnuts', wash: { light: '#f6f9fc', dark: '#171b21' }, opening: { moves: 'rise', shapes: ['glow', 'spark'], colours: [C.gold, C.sky, C.blue, C.yellow] },
+  id: 'hanukkah', alt: 'A candlestick with nine burning candles, a spinning top and doughnuts', opening: { moves: 'rise', shapes: ['glow', 'spark'], colours: [C.gold, C.sky, C.blue, C.yellow] },
   pieces: {
     garland: garland({ seed: 'hanukkah', gap: 18, drop: [4, 5.6], sway: 6, things: [() => at(0, 8.6, dreidel(9.500)), () => g({}, line('M0 0V3', '#b9b1a6', 0.9), dot(0, 5.4, 2.7, C.gold)), () => at(0, 8.6, dreidel(9.500, C.sky, '#4f9fd1')), () => g({}, line('M0 0V3', '#b9b1a6', 0.9), dot(0, 5.4, 2.7, C.silver))] }),
     charm: charm(put(31, 30.4, 1, 14, dreidel(12.500))),
@@ -49,7 +49,7 @@ const plain = (c) => (r) => at(0, -r * 0.06, around(8, () => oval(0, -r * 0.34, 
 const tulip = (x, y, h, c, c2, bend = 0) => at(x, y, line(`M0 0Q${bend} ${-h * 0.5} ${bend} ${-h}`, C.green, 3), put(0, -4, 1, -24 + bend, leaf(-h * 0.7, C.leaf)), put(0, -4, 1, 22 + bend, leaf(-h * 0.6, C.green)), at(bend, -h, path('M-10 -4C-11 -16 -9 -22 -8 -25C-4 -22 -2 -20 0 -18C2 -20 4 -22 8 -25C9 -22 11 -16 10 -4C8 4 -8 4 -10 -4Z', c), path('M0 -27C5 -20 6 -8 0 1C-6 -8 -5 -20 0 -27Z', c2)));
 const daffodil = (r) => g({}, around(6, () => oval(0, -r * 0.62, r * 0.27, r * 0.42, C.yellow)), dot(0, 0, r * 0.42, C.orange), dot(0, 0, r * 0.24, '#d9731c'));
 const easter = {
-  id: 'easter', alt: 'Painted eggs in a nest, with tulips and daffodils', wash: { light: '#fbfbf3', dark: '#1d1e17' }, opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: [C.rose, C.yellow, '#9fd3b0', C.sky] },
+  id: 'easter', alt: 'Painted eggs in a nest, with tulips and daffodils', opening: { moves: 'fall', shapes: ['petal', 'dot'], colours: [C.rose, C.yellow, '#9fd3b0', C.sky] },
   pieces: {
     garland: garland({ seed: 'easter', gap: 17, drop: [3.4, 4.8], sway: 6, things: [[C.red, zig('#ffe9c9')], [C.sky, dots('#ffffff')], [C.gold, bands('#ffffff', C.coral)], [C.purple, zig('#ffe08a')], ['#6bb58a', dots('#fff4cf')]].map(([c, d]) => () => at(0, 7.8, egg(8.6, c, d)))}),
     charm: charm(put(31, 31.4, 1, 10, egg(10.500, C.coral, zig('#ffe9c9')))),
@@ -63,7 +63,7 @@ const easter = {
 
 const feather = (deg, l, c, c2) => g(`rotate(${deg})`, path(`M0 0C${-l * 0.2} ${-l * 0.3} ${-l * 0.2} ${-l * 0.8} 0 ${-l}C${l * 0.2} ${-l * 0.8} ${l * 0.2} ${-l * 0.3} 0 0Z`, c), oval(0, -l * 0.74, l * 0.085, l * 0.13, c2), line(`M0 0V${-l * 0.56}`, c2, l * 0.025));
 const carnival = {
-  id: 'carnival', alt: 'A golden mask with a crown of feathers, and streamers', wash: { light: '#fcf8fb', dark: '#1e1a20' }, opening: { moves: 'fall', shapes: ['streamer', 'paper', 'dot'], colours: [C.pink, C.gold, C.teal, C.purple, C.green] },
+  id: 'carnival', alt: 'A golden mask with a crown of feathers, and streamers', opening: { moves: 'fall', shapes: ['streamer', 'paper', 'dot'], colours: [C.pink, C.gold, C.teal, C.purple, C.green] },
   pieces: {
     garland: garland({ seed: 'carnival', gap: 12, drop: [3.4, 4.6], sway: 4, things: [C.pink, C.gold, C.teal, C.purple, C.green, C.coral].map((c, i) => () => (i % 2 ? line('M0 0C-3 2.400 3 4.800 0 7.200S3 12 0 14', c, 1.9) : g({}, path('M-2.400 0H2.400L4 10.500H-4Z', c), line('M-1.300 3L-2 10M1.300 3L2 10', '#ffffff', 0.7, { opacity: 0.5 })))) }),
     charm: charm(at(21.600, 12.800, feather(-32, 9.500, C.pink, C.gold), feather(34, 9.500, C.teal, C.gold), feather(0, 11.500, C.purple, C.gold), dot(0, 0, 1.700, C.gold))),
@@ -77,7 +77,7 @@ const carnival = {
 
 const hyacinth = (x, y, c, c2) => at(x, y, [-28, -12, 14, 30].map((d) => put(0, 0, 1, d, leaf(-46, d % 4 ? C.green : C.leaf))), line('M0 0V-62', C.green, 4), Array.from({ length: 22 }, (_, i) => { const row = Math.floor(i / 4); return at([-9, -3, 4, 10][i % 4] * (1 - row * 0.07), -34 - row * 8.500 - (i % 2) * 3.500, bloom(5.4, i % 3 ? c : c2, '#fff3cf', { count: 5 })); }));
 const nowruz = {
-  id: 'nowruz', alt: 'Green wheat tied with a red ribbon, a hyacinth, apples, painted eggs and candles', wash: { light: '#f8fbf4', dark: '#191e17' }, opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: [C.rose, C.red, C.green, C.purple] },
+  id: 'nowruz', alt: 'Green wheat tied with a red ribbon, a hyacinth, apples, painted eggs and candles', opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: [C.rose, C.red, C.green, C.purple] },
   pieces: {
     garland: garland({ seed: 'nowruz', string: C.leaf, gap: 14, drop: [3.4, 4.8], over: () => at(0, 0.6, bloom(3, C.rose)), things: [() => at(0, 3.400, bloom(4.600, C.rose)), () => leaf(10, C.leaf, C.deep), () => g({}, line('M0 0V3', C.green, 1.1), put(0, 5.4, 0.36, 180, path('M-10 -4C-11 -16 -9 -22 -8 -25C-4 -22 -2 -20 0 -18C2 -20 4 -22 8 -25C9 -22 11 -16 10 -4C8 4 -8 4 -10 -4Z', C.red), path('M0 -27C5 -20 6 -8 0 1C-6 -8 -5 -20 0 -27Z', '#f27979'))), () => leaf(10, C.green)] }),
     charm: charm(put(31.500, 38.500, 0.46, 8, tulip(0, 0, 18, C.red, '#f27979'))),
@@ -92,7 +92,7 @@ const nowruz = {
 const frangipani = (r, tip = '#f9b7c9') => g({}, around(5, () => g('rotate(8)', path(`M0 0C${-r * 0.52} ${-r * 0.3} ${-r * 0.5} ${-r * 0.94} ${r * 0.06} ${-r}C${r * 0.46} ${-r * 0.9} ${r * 0.34} ${-r * 0.34} 0 0Z`, tip), path(`M0 0C${-r * 0.34} ${-r * 0.24} ${-r * 0.34} ${-r * 0.68} ${r * 0.03} ${-r * 0.76}C${r * 0.3} ${-r * 0.68} ${r * 0.24} ${-r * 0.26} 0 0Z`, '#ffd968'))), dot(0, 0, r * 0.14, C.orange));
 const drop = (h, c = C.sky) => path(`M0 ${-h * 0.6}C${h * 0.18} ${-h * 0.28} ${h * 0.34} ${-h * 0.06} ${h * 0.34} ${h * 0.1}A${h * 0.34} ${h * 0.32} 0 0 1 ${-h * 0.34} ${h * 0.1}C${-h * 0.34} ${-h * 0.06} ${-h * 0.18} ${-h * 0.28} 0 ${-h * 0.6}Z`, c);
 const songkran = {
-  id: 'songkran', alt: 'A silver bowl of water with flowers in it, and splashes', wash: { light: '#f4f9fc', dark: '#161c21' }, opening: { moves: 'fall', shapes: ['dot', 'petal'], colours: [C.sky, '#9ed0f0', C.gold, C.rose] },
+  id: 'songkran', alt: 'A silver bowl of water with flowers in it, and splashes', opening: { moves: 'fall', shapes: ['dot', 'petal'], colours: [C.sky, '#9ed0f0', C.gold, C.rose] },
   pieces: {
     garland: garland({ seed: 'songkran', string: '#9cc9a8', gap: 15, drop: [3.4, 4.8], over: () => at(0, 0.6, frangipani(3.3)), things: [() => at(0, 4, frangipani(5.4)), () => at(0, 7, drop(8.4)), () => at(0, 4, frangipani(5.4, '#ffe9a8')), () => at(0, 6, drop(6.4, '#9ed0f0'))] }),
     charm: charm(at(30, 30.400, frangipani(8)), at(37, 21, drop(4.6)), at(22, 36.400, drop(4))),
@@ -109,7 +109,7 @@ const songkran = {
 
 const fan = (r, deg) => g(`rotate(${deg})`, box(-r * 0.06, r * 0.3, r * 0.12, r * 1.2, r * 0.05, '#b08a54'), dot(0, 0, r, C.red), around(24, () => path(`M${-r * 0.13} ${-r * 0.98}L0 ${-r * 1.14}L${r * 0.13} ${-r * 0.98}Z`, C.gold)), dot(0, 0, r * 0.84, '#fbf0da'), around(12, (i) => path(`M0 ${-r * 0.4}C${r * 0.13} ${-r * 0.5} ${r * 0.11} ${-r * 0.7} 0 ${-r * 0.78}C${-r * 0.11} ${-r * 0.7} ${-r * 0.13} ${-r * 0.5} 0 ${-r * 0.4}Z`, i % 2 ? C.red : C.green)), dot(0, 0, r * 0.34, C.red), around(8, () => dot(0, -r * 0.22, r * 0.055, '#fbf0da')), dot(0, 0, r * 0.1, C.gold));
 const boishakh = {
-  id: 'boishakh', alt: 'A painted clay pot, palm-leaf fans and a drum', wash: { light: '#fdf7f3', dark: '#211917' }, opening: { moves: 'fall', shapes: ['paper', 'petal'], colours: [C.red, C.gold, C.green, C.orange] },
+  id: 'boishakh', alt: 'A painted clay pot, palm-leaf fans and a drum', opening: { moves: 'fall', shapes: ['paper', 'petal'], colours: [C.red, C.gold, C.green, C.orange] },
   pieces: {
     garland: garland({ seed: 'boishakh', gap: 13.500, drop: [3.4, 4.8], sway: 3, things: [[C.red, '#fbf0da'], ['#fbf0da', C.red], [C.gold, C.red], [C.green, '#fbf0da']].map(([a, b]) => () => g({}, path('M-5 0H5V9L2.500 12L0 9L-2.500 12L-5 9Z', a, a === '#fbf0da' ? { stroke: '#e3d2b0', 'stroke-width': 0.6 } : {}), at(0, 4.800, around(6, () => oval(0, -2, 0.800, 1.500, b)))))}),
     charm: charm(put(31, 27.500, 1, 24, fan(6.600, 0))),
@@ -124,7 +124,7 @@ const boishakh = {
 
 const adey = (r) => daisy(r, '#ffcb2e', '#c9801f', 8);
 const enkutatash = {
-  id: 'enkutatash', alt: 'A big bunch of yellow daisies', wash: { light: '#fcfbef', dark: '#1e1e13' }, opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: ['#ffcb2e', C.gold, C.green] },
+  id: 'enkutatash', alt: 'A big bunch of yellow daisies', opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: ['#ffcb2e', C.gold, C.green] },
   pieces: {
     garland: garland({ seed: 'enkutatash', string: C.leaf, width: 1.5, gap: 11, drop: [3.4, 4.8], over: () => at(0, 0.6, adey(3.3)), things: [() => at(0, 3, adey(5.2)), () => leaf(9, C.leaf), () => at(0, 3, adey(4.2)), () => leaf(7, C.green)] }),
     charm: charm(put(21.600, 10.600, 1, 0, adey(5.400)), put(27, 13.600, 1, 20, adey(3.800)), put(16.200, 13.400, 1, -20, adey(3.800))),
@@ -138,7 +138,7 @@ const enkutatash = {
 const pomegranate = (r) => g({}, path(`M${-r * 0.26} ${-r * 0.84}L${-r * 0.4} ${-r * 1.3}L${-r * 0.14} ${-r * 1.1}L0 ${-r * 1.34}L${r * 0.14} ${-r * 1.1}L${r * 0.4} ${-r * 1.3}L${r * 0.26} ${-r * 0.84}Z`, '#b8303f', { 'stroke-linejoin': 'round' }), dot(0, 0, r, '#c93a4a'), path(`M${r * 0.5} ${-r * 0.86}A${r} ${r} 0 0 1 ${-r * 0.1} ${r * 0.99}C${r * 0.6} ${r * 0.6} ${r * 0.8} ${-r * 0.2} ${r * 0.5} ${-r * 0.86}Z`, '#a92c3a'));
 const seeds = (r) => g({}, pomegranate(r), dot(0, r * 0.05, r * 0.76, '#f6dcb4'), [[0, 0], [-0.3, -0.16], [0.3, -0.16], [-0.16, 0.26], [0.17, 0.26], [0, -0.4], [-0.46, 0.14], [0.46, 0.14], [0, 0.54], [-0.34, 0.46], [0.34, 0.46]].map(([x, y]) => oval(r * x, r * (y + 0.04), r * 0.12, r * 0.15, '#d8344c')));
 const rosh = {
-  id: 'rosh-hashanah', alt: 'A jar of honey, apples and pomegranates', wash: { light: '#fdf9f0', dark: '#201b14' }, opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: [C.red, C.gold, C.green, '#c93a4a'] },
+  id: 'rosh-hashanah', alt: 'A jar of honey, apples and pomegranates', opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: [C.red, C.gold, C.green, '#c93a4a'] },
   pieces: {
     garland: garland({ seed: 'rosh', string: C.leaf, gap: 15, drop: [3.4, 4.8], things: [() => at(0, 7.200, apple(4.600)), () => leaf(9, C.leaf, C.deep), () => at(0, 7.800, scaled(1, g('rotate(180)', pomegranate(4.600)))), () => leaf(8, C.green)] }),
     charm: charm(at(31, 31.800, apple(6.400))),
@@ -156,7 +156,7 @@ const clover = (r) => g({}, around(9, () => oval(0, -r * 0.5, r * 0.2, r * 0.46,
 const wild = [white, corn, clover, (r) => bloom(r, '#ffd257', C.orange), corn, white, (r) => bloom(r, C.coral, '#ffe08a')];
 const wreath = (rx, ry, count, size, seed) => { const roll = dice(seed); const spot = (i, k = 1) => { const a = (i / count) * Math.PI * 2 - Math.PI / 2; return [Math.cos(a) * rx * k, Math.sin(a) * ry * k, (a * 180) / Math.PI]; }; return g({}, el('ellipse', { cx: 0, cy: 0, rx, ry, fill: 'none', stroke: C.leaf, 'stroke-width': size * 0.5 }), Array.from({ length: count * 2 }, (_, i) => { const [x, y, d] = spot(i / 2); return put(x, y, 1, d - 90 + (i % 2 ? 58 : -40) + roll.between(-14, 14), leaf(size * 1.75, i % 3 ? C.green : C.leaf)); }), Array.from({ length: count }, (_, i) => { const [x, y] = spot(i, roll.between(0.95, 1.05)); return put(x, y, 1, roll.between(0, 60), wild[i % wild.length](size * roll.between(0.82, 1.1))); })); };
 const midsummer = {
-  id: 'midsummer', alt: 'A wreath of wild flowers and birch leaves around the sun', wash: { light: '#f8fbf3', dark: '#191e16' }, opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: ['#4f78d8', C.gold, '#d86a9c', C.green] },
+  id: 'midsummer', alt: 'A wreath of wild flowers and birch leaves around the sun', opening: { moves: 'fall', shapes: ['petal', 'leaf'], colours: ['#4f78d8', C.gold, '#d86a9c', C.green] },
   pieces: {
     garland: garland({ seed: 'midsummer', string: C.leaf, width: 1.700, gap: 10, drop: [3.4, 4.8], over: (i) => at(0, 0.400, wild[i % 7](3)), things: [() => at(0, 3, white(4.400)), () => leaf(9, C.green), () => at(0, 3, corn(4.800)), () => leaf(8, C.leaf), () => at(0, 3, clover(4.400)), () => leaf(9, C.green), () => at(0, 3, bloom(4.400, '#ffd257', C.orange))] }),
     charm: charm([[13.600, 13.600, 0, 2.800], [17.300, 11.400, 1, 3.100], [21.600, 10.600, 3, 3.300], [25.900, 11.400, 2, 3], [29.400, 13.600, 0, 2.800]].map(([x, y, k, r], i) => g({}, put(x, y, 1, i * 30 - 60, leaf(-5, C.green)), at(x, y, wild[k](r))))),
@@ -171,7 +171,7 @@ const smile = (w, c = '#ffd257', k = 0) => g({}, poly([[-w * 0.2, -w * 0.02], [-
 const sweet = (c) => g({}, poly([[-8, 0], [-15, -5], [-15, 5]], c), poly([[8, 0], [15, -5], [15, 5]], c), dot(0, 0, 8, c), line('M-4 -6Q0 0 -4 6M2 -7.500Q6 0 2 7.500', '#ffffff', 1.800, { opacity: 0.7 }));
 const witch = (s) => g(`scale(${s})`, oval(0, 0, 11, 2.800, '#6a4c93'), path('M-6.400 -0.600C-4 -5 -3 -10 -0.500 -14C1.500 -16 4 -15 5.500 -13.500C3.500 -13.500 2.800 -12 3.400 -9.500C4.200 -6 5.200 -3 6.400 -0.600Q0 1.400 -6.400 -0.600Z', '#7f5db0'), path('M-5.600 -2.400Q0 -0.600 5.600 -2.400L6.400 -0.600Q0 1.400 -6.400 -0.600Z', C.orange), box(-1.700, -2.500, 3.400, 2.600, 0.500, C.yellow));
 const halloween = {
-  id: 'halloween', alt: 'Three smiling pumpkins with lights in them, the moon and bats', wash: { light: '#fbf8fc', dark: '#1c1822' }, opening: { moves: 'rise', shapes: ['dot', 'glow'], colours: [C.orange, '#7f5db0', C.gold, '#6bb58a'] },
+  id: 'halloween', alt: 'Three smiling pumpkins with lights in them, the moon and bats', opening: { moves: 'rise', shapes: ['dot', 'glow'], colours: [C.orange, '#7f5db0', C.gold, '#6bb58a'] },
   pieces: {
     garland: garland({ seed: 'halloween', gap: 17, drop: [3.4, 4.8], sway: 5, things: [() => at(0, 7, pumpkin(10.500, C.orange, '#d9731c')), () => at(0, 5.600, bat(13)), () => at(0, 7, pumpkin(10.500, '#8d6bc0', '#7354a6')), () => at(0, 5.600, bat(13, C.orange))] }),
     charm: charm(put(21.600, 12.800, 0.78, 8, witch(1))),
@@ -186,7 +186,7 @@ const maple = (r, c, vein) => g({}, poly([[0, -1], [0.16, -0.66], [0.38, -0.78],
 const AUTUMN = [['#d9562f', '#b5431f'], ['#f0a02f', '#cf7f18'], ['#b8452f', '#933322'], ['#e8c04a', '#c99a2a']];
 const corncob = () => g({}, path('M0 -26C9 -24 10 4 0 14C-10 4 -9 -24 0 -26Z', C.gold), Array.from({ length: 15 }, (_, i) => oval(-4.600 + (i % 3) * 4.600, -18 + Math.floor(i / 3) * 6, 1.900, 2.300, '#ffe08a')), path('M0 16C-14 8 -16 -6 -12 -16C-8 -4 -4 2 0 6C4 2 8 -4 12 -16C16 -6 14 8 0 16Z', '#8fae5a'));
 const thanksgiving = {
-  id: 'thanksgiving', alt: 'A pumpkin pie among autumn leaves, squashes and corn', wash: { light: '#fdf8f1', dark: '#201a14' }, opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: ['#d9562f', '#f0a02f', '#b8452f', '#e8c04a'] },
+  id: 'thanksgiving', alt: 'A pumpkin pie among autumn leaves, squashes and corn', opening: { moves: 'fall', shapes: ['leaf', 'dot'], colours: ['#d9562f', '#f0a02f', '#b8452f', '#e8c04a'] },
   pieces: {
     garland: garland({ seed: 'thanksgiving', string: C.bark, gap: 13, drop: [3.4, 4.800], sway: 16, things: [...AUTUMN.map(([c, v]) => () => put(0, 5.600, 1, 180, maple(6.400, c, v))), () => at(0, 6, pumpkin(9, C.orange, '#d9731c'))] }),
     charm: charm(put(31, 30, 1, 24, maple(7.800, ...AUTUMN[0]))),

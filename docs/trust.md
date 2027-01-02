@@ -333,8 +333,9 @@ and the same with `remind`, `reports`, `acts`, once it was read.
 
 ### Paused, closed, leaving
 
-`paused` and `closed` have `act` (the decision, below) and `on`: when a pause ends by itself, or when what they have here is
-deleted. Words: `title, text, why, object, copy, out`. Show the decision with its reason, the field to object, a copy, signing out.
+`paused` and `closed` have `act`, the **id** of the decision (`"a_…"`), and `on`: when a pause ends by itself, or when what they have here is
+deleted. The decision itself, with its reason and the field to object, is the one with that id in `GET /api/trust/acts`, below. Words:
+`title, text, why, object, copy, out`. Show the decision, the field to object, a copy, signing out.
 
 `closed` also has `waits` and `gone`. `waits: true`: they objected and have no answer yet, so nothing is deleted and `on` is null.
 `gone: true`: it was deleted. Then there is no copy any more (`words.copy` is null), and they can still object.

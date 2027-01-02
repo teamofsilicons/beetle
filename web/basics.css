@@ -31,9 +31,9 @@
 .glide-hl[data-tone="danger"] { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
 .glide-active { z-index: -1; background: var(--glide-active-bg, var(--surface-pressed)); }
 
-/* The chats: the hover is the sidebar's own, the selected chat's box its blue. */
+/* The chats: hover and the selected chat's box are the sidebar's own greys. */
 .side-scroll.glide, .side-foot.glide { --glide-bg: var(--canvas-hover); }
-.side-scroll.glide { --glide-active-bg: var(--accent); }
+.side-scroll.glide { --glide-active-bg: var(--canvas-pressed); }
 .side-scroll.glide .chat-row:hover:not(:active), .side-foot.glide .foot-row:hover { background: none; }
 .side-scroll.glide .chat-row:not([data-glide-lit], [aria-current="true"], :active) .pic-dot { border-color: var(--canvas); }
 .side-scroll.glide .chat-row[data-glide-lit]:not([aria-current="true"], :active) .pic-dot { border-color: var(--canvas-hover); transition-duration: 0s; }
@@ -70,7 +70,7 @@ body.home-bare .page-head h1 { font-size: 26px; }
 .chat-muted { flex: none; font-size: 14px; color: var(--text-faint); }
 .chat-row.muted .chat-count { background: var(--surface-pressed); color: var(--text-secondary); }
 .chat-row.muted.unread .chat-name, .chat-row.muted.unread .chat-last { font-weight: inherit; }
-.chat-row[aria-current="true"] .chat-muted { color: color-mix(in oklab, var(--accent-foreground) 70%, transparent); }
+.chat-row[aria-current="true"] .chat-muted { color: var(--text-muted); }
 .chat-row { -webkit-touch-callout: none; }
 /* The row a menu was opened for, and a menu's row whose dialog is open. */
 .menu [role^="menuitem"].on { background: var(--surface-muted); }
