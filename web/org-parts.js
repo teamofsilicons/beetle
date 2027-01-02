@@ -168,6 +168,9 @@ export function whatTheySee(name) {
     line('With one exception.', 'A silicon keeps a log of its work, and what you wrote to it can be in there. Whoever looks after that silicon can open the log, and opening it is noted.'),
     line('Your individual account stays yours.', `${name} sees nothing in it.`)));
 }
+// One text for a link that ended, was used up, was switched off, or whose maker is gone.
+export const OVER = 'This link doesn’t work any more';
+export const OVER_TEXT = 'Ask whoever sent it for a new one.';
 export const whatTheySeeOfGuest = (name, silicon) => `${name} sees when you talk to ${silicon} and how much, not what. But ${silicon} keeps a log of its work, and what you write to it can be in there. Whoever looks after ${silicon} can open that log.`;
 
 // The silicons of one Home share their files: said wherever somebody decides something by it.

@@ -22,14 +22,15 @@ export function callNotice(storage = () => globalThis.localStorage) {
   let account = '';
   const read = (key) => { try { return storage().getItem(key); } catch { return null; } };
   const keep = (key, value) => { try { storage().setItem(key, value); } catch { /* asked again next time */ } };
-  const agreed = () => !!account && String(read(HERE) || '').split(' ').includes(account) && read(keyOf(account)) === TODAY;
+  const agreed = (who = account) => !!who && String(read(HERE) || '').split(' ').includes(who) && read(keyOf(who)) === TODAY;
+  // `who`: the page's own account, or another one signed in here that is being called (each is asked itself).
   return {
     // Whose page this is, once that is known, and who else is signed in in this browser.
     of(id, all = []) { account = id || ''; if (account) keep(HERE, [...new Set([account, ...all])].join(' ')); },
     agreed,
     // They agreed to an older notice, so what is new is said first.
-    before: () => !!read(OLD) || (!!account && Number(read(keyOf(account))) > 0 && !agreed()),
-    agree() { if (account) keep(keyOf(account), TODAY); },
+    before: (who = account) => !!read(OLD) || (!!who && Number(read(keyOf(who))) > 0 && !agreed(who)),
+    agree(who = account) { if (who) keep(keyOf(who), TODAY); },
     // Asked once more before the next call (Settings → Calls). Until then no silicon may see them.
     again() { if (account) try { storage().removeItem(keyOf(account)); } catch { /* storage is off: it was never kept */ } },
     word: () => (agreed() ? { silicon_video: true } : {}),
