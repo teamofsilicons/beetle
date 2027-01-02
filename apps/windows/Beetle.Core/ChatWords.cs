@@ -76,7 +76,7 @@ public static partial class ChatWords
     // ---------- ":smile" and "@" ----------
 
     // At the start, or after a space or "(": not in "10:30", "http://", "si:ana" nor inside a word.
-    private static readonly Regex Smiling = new(@"(?:^|[\s(]):([a-z0-9_+-]{2,32})\z", I);
+    private static readonly Regex Smiling = new(@"(?:^|[\s(]):([a-z0-9_+-]{2,32}(?: [a-z0-9_+-]+){0,3})\z", I);
     private static readonly Regex Smile = new(@"(?:^|[\s(]):([a-z0-9_+-]{1,40}):\z", I);
 
     /// <summary>The name in ":smile:" when it was typed in full and ends at the caret, and where it begins.</summary>
@@ -95,7 +95,7 @@ public static partial class ChatWords
     /// <summary>The text with each mention as the reader knows them; an id nobody knows stays as it was sent.</summary>
     public static string WithNames(string text, Func<string, string?> name) => Mention.Replace(text, m => name(m.Groups[1].Value.ToLowerInvariant()) is { } n ? "@" + n : m.Value);
 
-    /// <summary>What is being typed at the caret when it starts with "@", with a "/" that opens the message, or with the ":" of an emoji's name.</summary>
+    /// <summary>What is being typed at the caret when it starts with "@", with a "/" that opens the message, or with the ":" of an emoji's name. That may be a few words (":ship it"): whether they are one, or a sentence that goes on, <see cref="Emojis.For"/> knows.</summary>
     public static (char Mark, int At, string Word)? Typed(string text, int caret)
     {
         caret = Math.Clamp(caret, 0, text.Length);
@@ -105,6 +105,6 @@ public static partial class ChatWords
         var word = text[from..caret];
         if (word[0] == '/' && from == 0) return ('/', from, word[1..]);
         if (word[0] == '@') return ('@', from, word[1..]);
-        return word.Contains(':') && Smiling.Match(text[..caret]) is { Success: true } m ? (':', m.Groups[1].Index - 1, m.Groups[1].Value) : null;
+        return text.LastIndexOf(':', caret - 1) >= Math.Max(0, caret - 140) && Smiling.Match(text[..caret]) is { Success: true } m ? (':', m.Groups[1].Index - 1, m.Groups[1].Value) : null;
     }
 }

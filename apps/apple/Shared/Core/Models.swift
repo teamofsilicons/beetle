@@ -312,8 +312,10 @@ struct Sticker: Hashable, Sendable, Identifiable {
     var id = ""
     var emoji = ""
     var url = ""
-    init(_ j: JSON) { id = j.s("id"); emoji = j.s("emoji"); url = j.s("url") }
-    var json: JSON { .of(["id": id, "emoji": emoji, "url": url]) }
+    /// The pack it came from, when somebody sent it.
+    var pack = ""
+    init(_ j: JSON) { id = j.s("id"); emoji = j.s("emoji"); url = j.s("url"); pack = j.s("pack") }
+    var json: JSON { .of(["id": id, "emoji": emoji, "url": url, "pack": pack]) }
     var label: String { emoji.isEmpty ? "Sticker" : "Sticker \(emoji)" }
 
     /// To send: there is nothing of it to upload, so its place in Beetle is said from the start.
@@ -328,7 +330,9 @@ struct StickerPack: Hashable, Sendable, Identifiable {
     var id = ""
     var name = ""
     var stickers: [Sticker] = []
-    init(_ j: JSON) { id = j.s("id"); name = j.so("name")?.nilIfBlank ?? "Stickers"; stickers = j.list("stickers", Sticker.init).filter { !$0.id.isEmpty && !$0.url.isEmpty } }
+    /// Who made it ("": Silicon DM) and what they say of it; whether that is this carbon, and whether it is among their stickers.
+    var by = "", about = "", mine = false, added = false
+    init(_ j: JSON) { id = j.s("id"); by = j.s("by"); about = j.s("about"); mine = j.b("mine"); added = j.b("added"); name = j.so("name")?.nilIfBlank ?? "Stickers"; stickers = j.list("stickers", Sticker.init).filter { !$0.id.isEmpty && !$0.url.isEmpty } }
 }
 
 struct Gif: Hashable, Sendable {
@@ -630,6 +634,8 @@ struct Features: Hashable, Sendable {
     var search = false
     var contacts = false
     var stickers = false
+    /// Packs of one's own can be made.
+    var stickerPacks = false
     /// What can be done on a call that is on: adding people, taking them off it again, joining one that goes on in a
     /// group, and showing this device's screen.
     var addToCall = false
@@ -639,7 +645,7 @@ struct Features: Hashable, Sendable {
 
     init() {}
     init(_ j: JSON) {
-        pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers")
+        pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers"); stickerPacks = j.b("stickerPacks")
         addToCall = j.b("addToCall"); removeFromCall = j.b("removeFromCall"); joinCall = j.b("joinCall"); shareScreen = j.b("shareScreen")
         dm = j.b("dm"); gifs = j.b("gifs"); transcripts = j.b("transcripts"); people = j.b("people")
         maxBytes = j.io("maxBytes") ?? 25 * 1024 * 1024

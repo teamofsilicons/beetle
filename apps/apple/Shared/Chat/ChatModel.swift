@@ -1825,7 +1825,7 @@ final class ChatModel {
         }
         guard let m = Self.at.first(before) else {
             if !composing, let w = ChatEmojiWord.typing(before) {
-                show(emoji(for: w.name), for: "emoji", w.name, at: w.start)
+                show(emoji(for: w.name), for: "emoji", w.name, at: w.start)     // (none: a sentence that goes on)
                 fetchEmoji()
                 return
             }
@@ -1868,11 +1868,13 @@ final class ChatModel {
 
     /// A real keyboard's arrows, Return, Tab and Esc, while the list is open. False: not the list's.
     func listKey(_ k: ChatListKey) -> Bool {
-        guard !suggestions.isEmpty else { return false }
+        guard let kind = suggestions.first?.kind else { return false }
+        // The emoji stand in a row; in a list the arrows to the sides are the words'.
+        if k == .left || k == .right, kind != "emoji" { return false }
         if !keyed { keyed = true }
         switch k {
-        case .up, .down:
-            let n = suggestions.count, by = k == .down ? 1 : -1
+        case .up, .down, .left, .right:
+            let n = suggestions.count, by = k == .down || k == .right ? 1 : -1
             let i = suggestionAt.flatMap { suggestions.firstIndex(of: $0) }
             suggestionAt = suggestions[i.map { ($0 + by + n) % n } ?? (by > 0 ? 0 : n - 1)]
         case .take, .tab:
@@ -1896,7 +1898,7 @@ final class ChatModel {
         let store = ChatEmojiStore.shared
         let own = store.named(q).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: $0.emoji, image: $0.image) }
         let all = (store.set?.named(q) ?? []).map { ChatSuggestion(kind: "emoji", id: $0.emoji, title: ":\($0.name):") }
-        return Array((own + all).prefix(8))
+        return Array((own + all).prefix(40))
     }
 
     /// ":smile:" written in full becomes the emoji at once. One of the carbon's own stays as written.

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
+import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.CustomEmoji
 import com.teamofsilicons.beetle.data.Gif
 import com.teamofsilicons.beetle.ui.chat.PackSticker
@@ -50,7 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonObject
 
-/** Every emoji Beetle has (the web's own file), read once; only those this phone can draw. And the carbon's own. */
+/** Every emoji (the web's own files, which come with the app), read once; only those this phone can draw. And the carbon's own. */
 object Emojis {
     private var kept: EmojiSet? = null
     private var own: Pair<SignIn?, List<CustomEmoji>>? = null
@@ -76,8 +77,9 @@ object Emojis {
 
     suspend fun all(): EmojiSet {
         kept?.let { return it }
-        val got = EmojiSet.parse(Beetle.api.get("/vendor/emoji/emoji.json"))
         val drawn = withContext(Dispatchers.Default) {
+            fun file(name: String) = Beetle.app.assets.open(name).use { it.readBytes() }
+            val got = EmojiSet.parse(BeetleJson.parseToJsonElement(file("emoji.json").decodeToString()), EmojiFinder(file("emoji.find")))
             val paint = android.graphics.Paint()
             got.copy(items = got.items.filter { runCatching { paint.hasGlyph(it.emoji) }.getOrDefault(true) })
         }
@@ -91,7 +93,7 @@ enum class WriteKind(val label: String) { Emoji("Emoji"), Gif("GIFs"), Sticker("
 
 /** The picker for writing, opened at [start]: the [kinds] this Beetle offers and the silicon's page doesn't hide, at its top. */
 @Composable
-fun WriteSheet(start: WriteKind, kinds: List<WriteKind>, onEmoji: (String, String?) -> Unit, onGif: (Gif) -> Unit, onSticker: (PackSticker) -> Unit, onDismiss: () -> Unit, search: String = "") {
+fun WriteSheet(start: WriteKind, kinds: List<WriteKind>, onEmoji: (String, String?) -> Unit, onGif: (Gif) -> Unit, onSticker: (PackSticker) -> Unit, onDismiss: () -> Unit, search: String = "", onStickerAsk: ((String) -> Unit)? = null) {
     var at by remember { mutableStateOf(start) }
     Sheet(onDismiss, title = if (kinds.size > 1) null else at.label) {
         if (kinds.size > 1) Segmented(kinds.map { it.name to it.label }, at.name, Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 4.dp, bottom = 10.dp), stretch = true, plain = true) { at = WriteKind.valueOf(it) }
@@ -100,7 +102,7 @@ fun WriteSheet(start: WriteKind, kinds: List<WriteKind>, onEmoji: (String, Strin
             when (at) {
                 WriteKind.Emoji -> EmojiPane(onEmoji)
                 WriteKind.Gif -> GifPane(search, onGif)
-                WriteKind.Sticker -> StickerPane(onSticker)
+                WriteKind.Sticker -> StickerPane(onSticker, onStickerAsk)
             }
         }
     }

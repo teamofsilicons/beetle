@@ -60,6 +60,13 @@ targets:
         group: Apple
       - path: ../apple/Meaning
         group: Apple
+      # What finds emoji, here and on the web.
+      - path: ../../web/vendor/emoji/emoji.json
+        group: Apple
+        buildPhase: resources
+      - path: ../../web/vendor/emoji/emoji.find
+        group: Apple
+        buildPhase: resources
     dependencies:
       - package: LiveKit
         product: LiveKit
@@ -236,7 +243,7 @@ targets:
         includes: [WidgetDesign.swift, SiliconLayout.swift]
       - path: ../apple/Shared/Chat
         group: Apple
-        includes: [ChatActs.swift, ChatEmoji.swift, ChatEmojiWords.swift, ChatRich.swift, ChatText.swift, ChatWords.swift]
+        includes: [ChatActs.swift, ChatEmoji.swift, ChatEmojiWords.swift, EmojiFinder.swift, ChatRich.swift, ChatText.swift, ChatWords.swift]
       - path: Sources/Chat
         includes: [BubbleWords.swift]
       - path: ../apple/Shared/Local

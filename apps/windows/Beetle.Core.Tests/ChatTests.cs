@@ -386,6 +386,63 @@ public class ChatTests
     }
 
     [Fact]
+    public void A_sticker_brings_its_pack_where_Beetle_has_packs()
+    {
+        var e = new Entry(J.Parse("""{"id":"dm-1","code":"001","role":"other","text":"","attachments":[{"kind":"gif","url":"/api/media?u=x","sticker":{"id":"crab","pack":"sea","emoji":"🦀"}}]}""")!);
+        var can = Features.None with { Dm = true, StickerPacks = true };
+        Assert.Contains(Act.Pack, Acts.For(e, can));
+        Assert.Equal("sea", StickerPacks.From(e.Attachments[0], can));
+        Assert.DoesNotContain(Act.Pack, Acts.For(e, can with { StickerPacks = false }));
+    }
+
+    [Fact]
+    public void A_sticker_is_made_in_a_pack_or_makes_one()
+    {
+        var (t, b, hub) = Scout();
+        using var _t = t;
+        var pack = J.Parse("""{"pack":{"id":"p1","name":"Cats","by":"c:ana","mine":true,"added":true,"stickers":[{"id":"s1","url":"/api/media?u=x","emoji":"😺"}]}}""")!;
+        b.On("POST", "/api/sticker-packs", pack);
+        b.On("POST", "/api/sticker-packs/p1/stickers", pack);
+        Pump.Run(async () =>
+        {
+            var made = await StickerPacks.Make(hub.Api, [1, 2, 3], "😺", "try-1", null, " My cats ");
+            Assert.Equal(("Cats", true, "😺"), (made.Name, made.Mine, made.Stickers[0].Emoji));
+            await StickerPacks.Make(hub.Api, [1, 2, 3], "", "try-2", "p1", "");
+        });
+        Assert.Equal(["/api/sticker-packs?emoji=%F0%9F%98%BA&once=try-1&name=My%20cats", "/api/sticker-packs/p1/stickers?emoji=&once=try-2"], b.Heard.Where(h => h.Path.StartsWith("/api/sticker-packs", StringComparison.Ordinal)).Select(h => h.Path));
+    }
+
+    [Fact]
+    public void A_plain_background_is_taken_out_and_another_is_left()
+    {
+        // A dark square in the middle of a light picture, with a light eye that stays: nothing runs in to it from the edge.
+        const int w = 30, h = 20;
+        static byte[] Draw(Func<int, int, byte> shade) { var px = new byte[w * h * 4]; for (var i = 0; i < w * h; i++) { var v = shade(i % w, i / w); (px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3]) = (v, v, v, 255); } return px; }
+        var cat = Draw((x, y) => x is >= 10 and < 20 && y is >= 5 and < 15 && !(x == 14 && y == 9) ? (byte)20 : (byte)240);
+        Assert.True(PlainBackground.Clear(cat, w, h));
+        byte At(int x, int y) => cat[(y * w + x) * 4 + 3];
+        Assert.Equal((0, 255, 255), (At(0, 0), At(12, 8), At(14, 9)));
+        Assert.Equal((10, 5, 10, 10), PlainBackground.Ink(cat, w, h));
+        Assert.False(PlainBackground.Clear(cat, w, h), "it is clear already");
+        var busy = Draw((x, y) => (byte)((x * 37 + y * 91) % 256));
+        var was = busy.ToArray();
+        Assert.False(PlainBackground.Clear(busy, w, h));
+        Assert.Equal(was, busy);
+    }
+
+    [Fact]
+    public void A_picture_fills_the_square_of_a_sticker_and_cannot_be_lost()
+    {
+        var f = new StickerFrame(800, 400, false);
+        Assert.Equal((2, (-200, 0, 800, 400)), (f.Zoom, f.Rect));
+        f.MoveTo(5000, -5000);
+        Assert.Equal((360, 40), (f.Rect.X, f.Rect.Y + f.Rect.H));
+        f.ZoomTo(9);
+        Assert.Equal(StickerFrame.Most, f.Zoom);
+        Assert.Equal((100, 0, 200, 400), new StickerFrame(300, 600, true).Rect);
+    }
+
+    [Fact]
     public void A_mention_names_only_those_the_carbon_knows()
     {
         var (t, b, hub) = Scout();

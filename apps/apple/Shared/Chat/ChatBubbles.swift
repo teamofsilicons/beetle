@@ -571,10 +571,12 @@ struct ChatAttachmentView: View {
         .accessibilityLabel(a.kind == "gif" ? "GIF\(a.name.isBlank ? "" : ": \(a.name)")" : "Photo\(a.name.isBlank ? "" : ": \(a.name)")")
     }
 
-    /// Its picture as it is: no frame, and nothing to open.
+    /// Its picture as it is, without a frame. It opens the pack it came from.
     private var sticker: some View {
         Color.clear.frame(width: 128,height: 128).background { ChatNear(near: $near) }
             .overlay { if near { ChatPicture(a: a, preview: true, pixels: 420, fit: true) } }
+            .contentShape(Rectangle())
+            .onTapGesture { if !still, StickerAsk.of(a) != nil { on.open(a) } }
             .accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
     }
 

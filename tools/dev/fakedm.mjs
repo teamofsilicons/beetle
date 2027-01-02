@@ -77,6 +77,8 @@ for (const code of ['004', '078']) dm.pin(ana, code, true);
 dm.pin('g:trip', '000', true);
 // Silicon DM's own public art, so a sticker can be seen as it really looks.
 dm.packs.push({ id: 'pack-smileys', name: 'Smileys', stickers: [['1f600', '😀'], ['1f602', '😂'], ['1f60d', '😍']].map(([id, emoji]) => ({ id, emoji, image_url: `https://dm.teamofsilicons.com/sticker-art/smileys/${id}.webp` })) });
+dm.packs.push({ id: 'pack-bo', name: 'Bo’s own', owner: 'c:bo', away: true, stickers: ['harbour.png', 'field.png'].map((name, i) => ({ id: `bo-${i}`, emoji: ['⛵', '🌾'][i], image_url: `${SITE}/${name}` })) });
+dm.put(bo, 'c:bo', { message: '', sticker: { id: 'bo-0' } }, ago(78));
 dm.packs.push({ id: 'pack-sea', name: 'Sea', stickers: [['crab', '🦀'], ['wave', '🌊'], ['sun', '☀️']].map(([id, emoji]) => ({ id, emoji, image_url: `https://art.invalid/${id}.webp` })) });      // art that can't be had
 
 // ---------- the servers ----------
@@ -110,12 +112,19 @@ http.createServer(async (req, res) => {
       if (what === 'asked') return say(200, dm.asked.slice(-60));
       return say(404, { error: 'unknown' });
     }
-    // DM's own file service: a public Briefcase link, handed over.
+    // DM's own file service. A picture for a sticker comes in here, and is a public Briefcase link after.
+    if (u.pathname === '/api/interface/uploads' && req.method === 'POST') {
+      const name = path.basename(q.get('name') || 'picture.png');
+      fs.writeFileSync(path.join(files, name), Buffer.concat(parts));
+      await open();                                                     // readable by everyone, as DM's are
+      return say(200, { type: 'upload', data: { url: `${SITE}/${name}`, name } });
+    }
+    // And a public link, handed over.
     if (u.pathname === '/api/interface/uploads/file') {
       const name = decodeURIComponent(new URL(q.get('url')).pathname.split('/public/c:dev/')[1] || decodeURIComponent(new URL(q.get('url')).pathname).split('/c:dev/')[1] || '');
       const f = path.join(files, name);
       if (!name || !f.startsWith(files) || !fs.existsSync(f)) return say(404, { error: { code: 'not_found', message: 'No such file.' } });
-      const type = { png: 'image/png', wav: 'audio/wav', pdf: 'application/pdf', md: 'text/markdown', csv: 'text/csv', jpg: 'image/jpeg', webm: 'video/webm', mp4: 'video/mp4' }[name.split('.').pop()] || 'application/octet-stream';
+      const type = { png: 'image/png', wav: 'audio/wav', pdf: 'application/pdf', md: 'text/markdown', csv: 'text/csv', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', webm: 'video/webm', mp4: 'video/mp4' }[name.split('.').pop()] || 'application/octet-stream';
       const body = fs.readFileSync(f);
       const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
       if (r) { const from = Number(r[1]); const to = r[2] ? Number(r[2]) : body.length - 1; res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${body.length}`, 'Content-Length': to - from + 1 }); return res.end(body.subarray(from, to + 1)); }

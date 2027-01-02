@@ -16,6 +16,8 @@ import { company, withWhom, renamed, ringsOf, whatBecame, mayRemove, wasRemoved 
 import { addToCallDialog } from './social.js';
 import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
+import { EmojiFinder, nameFor } from './emoji-find.js';
+import { packDialog, stickerDialog } from './stickers.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -72,15 +74,14 @@ function ownPhoto(url) {
 
 
 // ---------- emoji: the list, and search by meaning ----------
-// The list is GitHub's (gemoji). Each emoji has a vector made from its name and tags; what the
-// carbon types after ":" is turned into a vector on this device by ternlight, and the nearest
-// emoji win. Until ternlight has loaded, and if it can't, the words alone are matched.
-const emoji = { db: null, engine: null, embed: null, vectors: new Map(), told: new Set() };
+// The list is GitHub's (gemoji). What is typed after ":" and in the picker is found by emoji-find.js, on
+// this device: names first, then what means nearly the same.
+const emoji = { db: null };
 
-// Large files that never change are kept by the browser, so they are fetched once.
+// Files that never change are kept by the browser, so they are fetched once. Another name when they do.
 async function kept(path) {
   try {
-    const cache = await caches.open('beetle-emoji-1');
+    const cache = await caches.open('beetle-emoji-2');
     const hit = await cache.match(path);
     if (hit) return hit;
     const res = await fetch(path);
@@ -91,67 +92,27 @@ async function kept(path) {
   }
 }
 function emojiDb() {
-  emoji.db ||= Promise.all([kept('/vendor/emoji/emoji.json').then((r) => r.json()), kept('/vendor/emoji/emoji.vec').then((r) => r.arrayBuffer())])
-    .then(([data, buf]) => ({
-      dim: data.dim, categories: data.categories, items: data.items, vec: new Int8Array(buf),
-      words: data.items.map(([, about, names, , tags]) => ({ names: names.map((n) => n.replace(/_/g, ' ')), tags: tags || [], about: ` ${about} ` })),
-    }))
+  emoji.db ||= Promise.all([kept('/vendor/emoji/emoji.json').then((r) => r.json()), kept('/vendor/emoji/emoji.find').then((r) => r.arrayBuffer())])
+    .then(([data, buf]) => ({ categories: data.categories, items: data.items, finder: new EmojiFinder(buf) }))
     .catch((e) => { emoji.db = null; throw e; });
   return emoji.db;
 }
-function emojiEngine() {
-  emoji.engine ||= (async () => {
-    const mod = await import('/vendor/ternlight/tern_engine.js');
-    const bytes = await (await kept('/vendor/ternlight/tern_engine_bg.wasm')).arrayBuffer();
-    await mod.default({ module_or_path: bytes });
-    emoji.embed = mod.embed;
-    for (const tell of emoji.told) tell();
-  })().catch((e) => { console.warn('Emoji search by meaning is off:', e?.message || e); });
-  return emoji.engine;
-}
-// The engine is a few megabytes the first time. It is fetched once a chat is open and the page
-// is quiet, so the first ":" somebody types already searches by meaning.
+// It is a megabyte the first time. It is fetched once a chat is open and the page is quiet, so the
+// first ":" somebody types is answered at once.
 let warmed = false;
 function warmEmoji() {
   if (warmed) return;
   warmed = true;
-  const go = () => { emojiDb().catch(() => {}); emojiEngine(); };
+  const go = () => { emojiDb().catch(() => {}); globalThis.caches?.delete('beetle-emoji-1').catch(() => {}); };
   if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
 }
-function wordScore(w, q) {
-  let best = 0;
-  for (const n of w.names) best = Math.max(best, n === q ? 1.3 : n.startsWith(q) ? 0.75 + 0.5 * (q.length / n.length) : n.includes(q) ? 0.4 : 0); // ":smi": smile before smiley_cat
-  for (const t of w.tags) best = Math.max(best, t === q ? 1 : t.startsWith(q) ? 0.55 : 0);
-  if (!best && w.about.includes(` ${q}`)) best = 0.3;
-  return best;
-}
-async function emojiSearch(query, count = 8) {
-  const q = String(query || '').toLowerCase().replace(/[_-]+/g, ' ').trim().slice(0, 60);
-  if (!q) return [];
-  const db = await emojiDb();
-  emojiEngine();
-  let v = null;
-  if (emoji.embed) {
-    v = emoji.vectors.get(q);
-    if (!v) {
-      try { v = emoji.embed(q); emoji.vectors.set(q, v); if (emoji.vectors.size > 400) emoji.vectors.delete(emoji.vectors.keys().next().value); } catch { v = null; }
-    }
-  }
-  const { dim, vec, items, words } = db;
-  const scored = [];
-  for (let i = 0; i < items.length; i += 1) {
-    const byWord = wordScore(words[i], q);
-    let byMeaning = 0;
-    if (v) {
-      const at = i * dim;
-      for (let k = 0; k < dim; k += 1) byMeaning += v[k] * vec[at + k];
-      byMeaning /= 127;
-    }
-    // Below a half, two meanings are no closer than any two words are.
-    if (byWord > 0 || byMeaning >= 0.5) scored.push([byWord + byMeaning, i]);
-  }
-  scored.sort((a, b) => b[0] - a[0]);
-  return scored.slice(0, Math.max(1, Math.min(80, Number(count) || 8))).map(([, i]) => ({ emoji: items[i][0], name: items[i][2][0] }));
+// `typing`: it is being typed in a message. Words after a space then belong to it only while they
+// may be a name or a phrase (":ship it"); past that it is a sentence, and nothing is offered.
+async function emojiSearch(query, count = 8, typing = false) {
+  const q = String(query || '').slice(0, 60);
+  const { items, finder } = await emojiDb();
+  if (typing && q.includes(' ') && !finder.begins(q)) return [];
+  return finder.find(q, Math.max(1, Math.min(80, Number(count) || 8))).map((i) => ({ emoji: items[i][0], name: nameFor(items[i], q) }));
 }
 
 // ---------- a voice note being recorded ----------
@@ -1551,8 +1512,11 @@ function makeTab(shell, box, target) {
     media: (url) => mediaBlob(url),
     download: (url, name) => download(url, name),
     stickers: () => api('/api/stickers').then((r) => r.items || []),
+    // Making a sticker, and a pack's page: on Beetle's own page (stickers.js). Both answer the pack.
+    stickerNew: () => { pressedFor('New sticker'); return stickerDialog({ search: emojiSearch }).then((pack) => (pack?.id ? { changed: true, pack } : { changed: false })); },
+    stickerPack: (pack) => { pressedFor('the sticker'); return packDialog(String(pack || ''), { search: emojiSearch }); },
     gifs: (q) => api(`/api/gifs?q=${enc(String(q || '').slice(0, 50))}`).then((r) => r.items || []),
-    emoji: (q, count) => emojiSearch(q, count),
+    emoji: (q, count, typing) => emojiSearch(q, count, !!typing),
     emojiAll: () => emojiDb().then((db) => ({ categories: db.categories, items: db.items.map(([e, about, names, cat]) => [e, names, cat, about]) })),
     async voice(what, ref, meta) {
       // `ref`: the chat's name for a note it shows in its thread already (see `notes` above).
@@ -1920,8 +1884,6 @@ function makeTab(shell, box, target) {
     }
   }
   window.addEventListener('message', onMessage);
-  const engineReady = () => tell({ type: 'emoji.ready' });
-  emoji.told.add(engineReady);
   const offPeople = onPeople(() => tell({ type: 'people' }));   // someone saved or renamed: mentions are named again
 
   // A silicon's own stream: its status, and what it is doing while it answers. Messages of chats
@@ -2046,7 +2008,6 @@ function makeTab(shell, box, target) {
       if (tabs.get(key) === self) tabs.delete(key);
       if (onScreen === self) onScreen = null;
       window.removeEventListener('message', onMessage);
-      emoji.told.delete(engineReady);
       offPeople();
       off?.();
       off = null;

@@ -657,7 +657,7 @@
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump']);
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'jump']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
     'pins', 'pin', 'lookIn', 'who']);
@@ -1274,22 +1274,24 @@
   const pickBriefcase = () => ask('briefcasePick').then((link) => { if (linked(link)) focusInput(); }, say);
   // A new document or sheet opens beside the chat, ready to be named; its link waits in the box.
   const makeDoc = (kind) => ask('makeDoc', kind).then(linked, say);
+  // [icon, name, what it does, colour, a few words about it]. The apps have the same, in the same order.
   function addItems() {
     const files = !hiddenPart('attach');
     return [
-      files ? ['image', 'Photo or file', () => refs.file.click()] : null,
-      files ? ['camera', 'Camera', openCamera] : null,
-      files && !guest && features.briefcase !== false ? ['briefcase', 'From Briefcase', pickBriefcase] : null,
-      files && !guest && features.write ? ['pencil-simple-line', 'New document', () => makeDoc('write')] : null,
-      files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc')] : null,
-      files ? 'sep' : null,
-      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker()],
-      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker()],
+      files ? ['image', 'Photo or file', () => refs.file.click(), 'blue', 'From this device'] : null,
+      files ? ['camera', 'Camera', openCamera, 'coral', 'Take a photo or a video'] : null,
+      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', pickBriefcase, 'amber', 'A file you keep there'] : null,
+      files && !guest && features.write ? ['file-text', 'New document', () => makeDoc('write'), 'violet', 'Written beside the chat'] : null,
+      files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc'), 'green', 'Filled in beside the chat'] : null,
+      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker(), 'rose', 'Search for one'],
+      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker(), 'orange', 'From your packs, or a new one'],
     ].filter(Boolean);
   }
   function addMenu(anchor) {
     if (menu?.dataset.kind === 'add') { closeMenu(); return; }
-    const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'add', 'aria-label': 'Attach' }, menuRows(addItems()));
+    const voice = refs.mic && canTalk() && !hiddenPart('voice') ? [['microphone', 'Voice note', () => startVoice(), 'blue', 'Say it instead']] : [];
+    const list = el('div', { class: 'bt-menu bt-add', role: 'menu', 'data-kind': 'add', 'aria-label': 'Add to your message' }, [...addItems(), ...voice].map(([icon, name, run, tone, about]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } },
+      el('span', { class: 'bt-add-icon', 'data-tone': tone }, ic(icon, true)), el('span', { class: 'bt-add-words' }, el('span', {}, name), el('small', {}, about)))));
     const r = anchor.getBoundingClientRect();
     openMenu(list, r.left, r.top - 8, false, anchor);
     list.querySelector('button')?.focus({ preventScroll: true });
@@ -1324,6 +1326,7 @@
     if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', () => startEdit(e)]);
     if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin for everyone', () => setPin(e, true)]);
     if (selectable(e)) items.push(['check-circle', 'Select', () => togglePick(e.id)]);
+    if (packOf(e.attachments?.[0])) items.push(['sticker', 'Sticker pack', () => openPack(e.attachments[0])]);
     if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
     if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], ['trash', 'Delete', () => discard(e.id), 'danger']);
     if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
@@ -1697,8 +1700,8 @@
     return emojiAll;
   }
 
-  // Typing ":hap" lists the emoji that fit, by name and by meaning; "@" the people to mention; "/"
-  // first in the box the commands of this chat. One list at a time, in the same pop.
+  // Typing ":hap" shows the emoji that fit in a row, by name and by meaning; "@" lists the people to
+  // mention; "/" first in the box the commands of this chat. One list at a time, in the same pop.
   let sug = null;                                        // { type, q, start, end, items, at }
   let sugOff = '';                                       // the list closed with Esc: its kind and where it began
   let sugSeq = 0;
@@ -1706,7 +1709,8 @@
   function colonWord() {
     const c = refs.input.selectionStart;
     if (c !== refs.input.selectionEnd) return null;
-    const m = /(^|[\s(])(:([a-z0-9_+-]{2,32}))$/i.exec(refs.input.value.slice(0, c));
+    // A few words too (":ship it"): Beetle's page says whether they may still be a phrase.
+    const m = /(^|[\s(])(:([a-z0-9_+-]{2,32}(?: [a-z0-9_+-]+){0,3}))$/i.exec(refs.input.value.slice(0, c));
     return m ? { type: 'emoji', q: m[3], start: c - m[2].length, end: c } : null;
   }
   // "@ana" at the start, or after a space or "(": someone to mention.
@@ -1735,7 +1739,7 @@
     if (w.type === 'command') { showSuggest(w, commandsFor(w)); return; }
     if (w.type === 'mention') { showSuggest(w, mentionsFor(w.q)); lookPeople(w, mine); return; }
     let items = [];
-    try { items = await ask('emoji', w.q, 8); } catch { return; }
+    try { items = await ask('emoji', w.q, 40, true); } catch { return; }
     const now = wordAt();
     if (mine !== sugSeq || now?.type !== 'emoji' || now.q !== w.q) return;
     showSuggest(now, items);
@@ -1753,12 +1757,16 @@
       at = i >= 0 ? i : Math.min(sug.at, items.length - 1);
     }
     const list = el('div', { class: 'bt-suggest', id: 'bt-suggest', role: 'listbox', 'aria-label': LIST_LABEL[w.type], 'data-of': w.type },
-      items.map((it, i) => el('button', { type: 'button', role: 'option', id: `bt-suggest-${i}`, tabindex: '-1', class: 'bt-suggest-item', 'aria-selected': String(i === at), title: it.tip || (w.type === 'mention' && it.name ? `${it.name} · ${it.id}` : null), onpointerdown: (e) => e.preventDefault(), onclick: () => pick(i) },
+      items.map((it, i) => el('button', { type: 'button', role: 'option', id: `bt-suggest-${i}`, tabindex: '-1', class: 'bt-suggest-item', 'aria-selected': String(i === at), title: it.tip || (w.type === 'emoji' ? `:${it.name}:` : w.type === 'mention' && it.name ? `${it.name} · ${it.id}` : null), 'aria-label': w.type === 'emoji' ? it.name.replace(/_/g, ' ') : null, onpointerdown: (e) => e.preventDefault(), onclick: () => pick(i) },
         rowOf(w.type, it))));
     // One highlight for the list (glide.js): it rests on the row Enter picks, and the pointer's row becomes that row.
-    globalThis.beetleGlide?.(list, { items: '.bt-suggest-item', follow: '.bt-suggest-item[aria-selected="true"]', onPick: (row) => { if (list.isConnected) chooseSuggest([...list.children].indexOf(row)); } });
-    if (pop?.kind !== 'suggest') openPop('suggest', list); else refs.pop.replaceChildren(list);
+    globalThis.beetleGlide?.(list, { items: '.bt-suggest-item', axis: w.type === 'emoji' ? 'x' : 'y', follow: '.bt-suggest-item[aria-selected="true"]', onPick: (row) => { if (list.isConnected) chooseSuggest([...list.children].indexOf(row)); } });
+    const shown = w.type === 'emoji' ? [list, el('div', { class: 'bt-suggest-of', 'aria-hidden': 'true' })] : [list];
+    if (pop?.kind !== 'suggest') openPop('suggest', shown[0]);
+    refs.pop.replaceChildren(...shown);
     sug = { ...w, items, at };
+    nameSuggest();
+    if (at > 0) list.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     fitSuggest();
     // The field names the row Enter picks, so a screen reader follows the arrows without the focus leaving it.
     refs.input.setAttribute('aria-autocomplete', 'list');
@@ -1773,18 +1781,24 @@
     refs.pop.style.setProperty('--room', `${Math.max(96, Math.floor(room))}px`);
   }
   function rowOf(type, it) {
-    if (type === 'emoji') return [el('span', { class: 'bt-suggest-emoji' }, it.emoji), el('span', { class: 'bt-suggest-name' }, `:${it.name}:`)];
+    if (type === 'emoji') return it.emoji;
     if (type === 'command') return [el('span', { class: 'bt-suggest-icon' }, ic(it.icon)), el('span', { class: 'bt-suggest-label' }, `/${it.name}`), el('span', { class: 'bt-suggest-hint' }, it.hint)];
     const pic = face(it);
     pic.setAttribute('aria-hidden', 'true');
     pic.removeAttribute('title');
     return [pic, el('span', { class: 'bt-suggest-label' }, it.name || it.id), el('span', { class: 'bt-suggest-name' }, it.id)];
   }
+  // The emoji stand in one row, without names: that of the one Enter picks is written under it.
+  function nameSuggest() {
+    const line = refs.pop.querySelector('.bt-suggest-of');
+    if (line) line.textContent = `:${sug.items[sug.at].name}:`;
+  }
   function moveSuggest(by) {
     const count = sug.items.length;
     sug.at = sug.at < 0 ? (by > 0 ? 0 : count - 1) : (sug.at + by + count) % count;
-    [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, i) => { n.setAttribute('aria-selected', String(i === sug.at)); if (i === sug.at) n.scrollIntoView({ block: 'nearest' }); });
+    [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, i) => { n.setAttribute('aria-selected', String(i === sug.at)); if (i === sug.at) n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     refs.input.setAttribute('aria-activedescendant', `bt-suggest-${sug.at}`);
+    nameSuggest();
   }
   // The row under the pointer becomes the row Enter picks (what is lit is what is picked), without
   // scrolling the list under the pointer.
@@ -1793,6 +1807,7 @@
     sug.at = i;
     [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, k) => n.setAttribute('aria-selected', String(k === i)));
     refs.input.setAttribute('aria-activedescendant', `bt-suggest-${i}`);
+    nameSuggest();
   }
   // Whether the words a list was made for are still where they were. Changed under it (by another
   // window), nothing is picked into them, and no command empties them.
@@ -1844,7 +1859,9 @@
   function onKey(e) {
     if (composing(e)) return;                            // nor its arrows, Tab and Esc: they pick and cancel its words
     if (pop?.kind === 'suggest' && sug) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(e.key === 'ArrowDown' ? 1 : -1); return; }
+      const along = sug.type === 'emoji' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey ? { ArrowRight: 1, ArrowLeft: -1 } : {};
+      const by = { ArrowDown: 1, ArrowUp: -1, ...along }[e.key];
+      if (by) { e.preventDefault(); moveSuggest(by); return; }
       // Shift+Tab leaves the field, as does Tab with no row picked: the list goes, and nothing is put in.
       if (e.key === 'Tab' && (e.shiftKey || sug.at < 0)) { closePop(); return; }
       if ((e.key === 'Enter' && !e.shiftKey && sug.at >= 0) || e.key === 'Tab') { e.preventDefault(); pick(sug.at); return; }
@@ -1996,7 +2013,6 @@
       all.map(([kind, label, open]) => el('button', { type: 'button', role: 'tab', class: 'bt-kind', 'aria-selected': String(kind === now), onclick: () => { if (kind !== now) open(); } }, label)));
   }
 
-  let pickerSearch = null;                               // run again when search by meaning becomes ready
   // `onPick(emoji, image)`: what a pick does, in place of writing it into the message (a reaction).
   // With `custom`, the carbon's own emoji on Silicon DM come first; one of them is ":name:" and its picture.
   async function emojiPicker({ onPick = null, custom = !!features.dm, beside = null } = {}) {
@@ -2033,8 +2049,7 @@
       grid.replaceChildren(items.length || mineToo.length ? el('div', { class: 'bt-emoji-row' }, mineToo.map(ownKey), items.map((it) => key(it.emoji, [it.name]))) : el('div', { class: 'bt-picker-note' }, `No emoji for “${q}”.`));
       grid.scrollTop = 0;
     };
-    pickerSearch = () => { if (live() && search.value.trim()) run(); };
-    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 140); });
+    search.addEventListener('input', () => run());
     search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); grid.querySelector('.bt-emoji')?.click(); } });
     everything();
   }
@@ -2049,17 +2064,23 @@
     const box = el('div', { class: 'bt-picker' }, kindTabs('sticker'), top, grid);
     openPop('sticker', box);
     const picture = (s) => {
-      const img = el('img', { src: s.url, alt: s.emoji || 'Sticker', referrerpolicy: 'no-referrer', decoding: 'async', loading: 'lazy' });
-      img.addEventListener('error', () => img.replaceWith(el('span', {}, s.emoji || '?')), { once: true });      // its art can't be had: what it stands for
+      const img = el('img', { alt: s.emoji || 'Sticker', referrerpolicy: 'no-referrer', decoding: 'async', loading: 'lazy' });
+      const none = () => img.replaceWith(el('span', {}, s.emoji || '?'));      // its art can't be had: what it stands for
+      img.addEventListener('error', none, { once: true });
+      mediaUrl(s.url).then((url) => { img.src = url; }, none);
       return img;
     };
+    // Making one, and a pack's page, are Beetle's own dialogs. What they change is shown here after.
+    const after = (asked) => asked.then((got) => { if (got?.pack) stickerPack = got.pack.id; if (got?.changed && canTalk()) stickerPicker(); }, (e) => toast(e.message));
+    const more = (icon, label, run) => el('button', { type: 'button', class: 'bt-sticker bt-sticker-do', onclick: run }, ic(icon), el('small', {}, label));
+    const fresh = () => (features.stickerPacks ? more('plus', 'New', () => after(ask('stickerNew'))) : null);
     const load = async () => {
       top.hidden = true;
       note('Loading…');
       let packs;
       try { packs = await ask('stickers'); } catch (e) { note(e.message, load); return; }
       if (!box.isConnected) return;
-      if (!packs?.length) { note('No stickers yet.'); return; }
+      if (!packs?.length) { note('No stickers yet.'); if (features.stickerPacks) grid.append(fresh()); return; }
       const show = (pack) => {
         stickerPack = pack.id;
         top.replaceChildren(...packs.map((p) => el('button', { type: 'button', role: 'tab', class: 'bt-pack', 'aria-selected': String(p === pack), title: p.name, 'aria-label': p.name, onclick: () => { show(p); top.querySelector('[aria-selected="true"]')?.focus(); } }, picture(p.stickers[0]))));
@@ -2067,7 +2088,7 @@
           closePop();
           deliver('', [{ sticker: { id: s.id, url: s.url, emoji: s.emoji } }], { replyTo: takeReply() }).catch((e) => toast(e.message));
           focusInput();
-        } }, picture(s))));
+        } }, picture(s))), ...(features.stickerPacks ? [fresh(), more(pack.mine ? 'pencil-simple' : 'info', pack.mine ? 'Edit pack' : 'This pack', () => after(ask('stickerPack', pack.id)))] : []));
         grid.scrollTop = 0;
       };
       top.hidden = false;
@@ -2673,12 +2694,15 @@
     if (!target.matches('a[href], button, [tabindex]')) target.tabIndex = -1;
     target.focus({ preventScroll: true });
   }
+  // A sticker opens the pack it came from, to add it or take it off.
+  const packOf = (a) => (features.stickerPacks && a?.sticker?.pack) || '';
+  const openPack = (a) => ask('stickerPack', packOf(a)).catch((e) => toast(e.message));
   // A picture opens full-size. Two or more pictures share a grid of squares.
   function imageNode(a, many) {
     const what = a.name || (a.kind === 'gif' ? 'GIF' : 'Picture');
     const had = painted.get(a.url);
     const img = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' });
-    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (img.src) lightbox(img.src, a); } }, img);
+    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (packOf(a)) openPack(a); else if (img.src) lightbox(img.src, a); } }, img);
     if (!many && !a.sticker) sizeMedia(box, a);
     const unshown = () => {
       unshowable.set(a.url, Date.now());
@@ -4343,10 +4367,6 @@
         break;
       case 'card.again':                                         // it has a new name
         if (cards.delete(ev.link)) for (const a of refs.thread?.querySelectorAll('a.bt-link') || []) if (a.href === ev.link) { a.classList.remove('named'); (a.classList.contains('big') ? carded : titled)(a.parentNode); }
-        break;
-      case 'emoji.ready':
-        if (pop?.kind === 'suggest') suggest();
-        pickerSearch?.();
         break;
       default:
         emit(ev.type, ev);

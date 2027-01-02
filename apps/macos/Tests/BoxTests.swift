@@ -109,9 +109,11 @@ final class BoxTests: XCTestCase {
         XCTAssertEqual(ChatEmojiWord.typing("😋 :+1")?.start, 3, "counted as the box counts")
         XCTAssertEqual(ChatEmojiWord.typing("a\n:smi")?.start, 2)
         XCTAssertEqual(ChatEmojiWord.typing(String(repeating: "a ", count: 400) + ":smi")?.start, 800)
-        for t in ["10:30", "http://", "https://a.b", "si:ana", "word:smi", ":s", ":", ":smi le", "::smi", ":" + String(repeating: "a", count: 33)] {
+        for t in ["10:30", "http://", "https://a.b", "si:ana", "word:smi", ":s", ":", ":smi  le", ":ship it ", ":a cat", ":one two three four five", "::smi", ":" + String(repeating: "a", count: 33)] {
             XCTAssertNil(ChatEmojiWord.typing(t), t)
         }
+        XCTAssertEqual(ChatEmojiWord.typing("now :Ship it")?.name, "ship it", "a few words may be one")
+        XCTAssertEqual(ChatEmojiWord.typing("now :Ship it")?.start, 4)
         XCTAssertEqual(ChatEmojiWord.full("hi :smile:")?.name, "smile")
         XCTAssertEqual(ChatEmojiWord.full(":+1:")?.start, 0)
         for t in ["10:30:", "a:smile:", ":smile", "::", ": :"] { XCTAssertNil(ChatEmojiWord.full(t), t) }
@@ -122,17 +124,40 @@ final class BoxTests: XCTestCase {
         for t in ["", "tomo", "10:30", "a@b.c", "either/or", ":smi le", "@ana "] { XCTAssertFalse(ChatEmojiWord.special(t), t) }
     }
 
+    private func web(_ path: String) throws -> Data {
+        try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../\(path)").standardizedFileURL)
+    }
+    private func everyEmoji() throws -> EmojiSet {
+        try XCTUnwrap(EmojiSet(try XCTUnwrap(JSON.parse(web("web/vendor/emoji/emoji.json"))), EmojiFinder(web("web/vendor/emoji/emoji.find"))))
+    }
+
     func testTheBestFitComesFirst() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../web/vendor/emoji/emoji.json").standardizedFileURL
-        let all = try XCTUnwrap(JSON.parse(Data(contentsOf: file)).flatMap(EmojiSet.init))
+        let all = try everyEmoji()
         XCTAssertEqual(all.exact["smile"], "😄")
         XCTAssertEqual(all.named("smile").first?.emoji, "😄", "the whole name")
-        XCTAssertEqual(all.named("cat").count, 8)
-        XCTAssertEqual(all.named("smi").prefix(3).map(\.name), ["smile", "smirk", "smiley"], "names that start with it, the shortest first")
+        XCTAssertEqual(all.named("smi").first?.name, "smile", "the name that was begun")
         XCTAssertEqual(all.named("+1").first?.emoji, "👍")
+        XCTAssertEqual(all.named("party").prefix(4).map(\.emoji), ["🎉", "🥳", "🎊", "🎈"])
+        XCTAssertEqual(all.named("ship it").prefix(3).map(\.emoji), ["🚀", "📦", "🚢"], "a phrase")
+        XCTAssertFalse(all.named("ship i").isEmpty)
+        XCTAssertTrue(all.named("done see you").isEmpty, "a sentence that goes on")
+        XCTAssertFalse(all.search("see you later").isEmpty, "the picker looks for any words")
         XCTAssertTrue(all.named("zzzzqq").isEmpty)
-        let few = try XCTUnwrap(EmojiSet(JSON.parse(#"{"categories":["x"],"items":[["1","the hap",["one"],0,["other"]],["2","",["two"],0,["happy"]],["3","",["three"],0,["hap"]],["4","",["happen"],0,[]],["5","",["hap"],0,[]]]}"#)!))
-        XCTAssertEqual(few.named("hap").map(\.emoji), ["5", "4", "3", "2", "1"], "whole name, name, tag, tag begun, the rest")
+        XCTAssertEqual(all.named("cat").count, 40)
+    }
+
+    /// What the web finds (test/emoji.test.js): the same, in the same order.
+    func testItFindsWhatTheWebFinds() throws {
+        let all = try everyEmoji()
+        let asked = try XCTUnwrap(JSON.parse(web("test/standins/emoji-finds.json"))?.object)
+        XCTAssertGreaterThan(asked.count, 20)
+        for (q, want) in asked { XCTAssertEqual(all.search(q, most: 20).map(\.emoji), want.array.compactMap(\.string), q) }
+        measure { _ = all.search("ship it") }
+    }
+
+    func testAnythingElseIsNoFinder() {
+        XCTAssertNil(EmojiFinder(Data()))
+        XCTAssertNil(EmojiFinder(Data("Not found, and some more words".utf8)))
     }
 
     // ---------- the picker ----------

@@ -109,6 +109,10 @@ android {
     // It reaches a local Beetle over plain http, as the debug build does.
     sourceSets.getByName("minidev").res.srcDirs("src/debug/res")
 
+    // What finds emoji, here and on the web; what made it stays out of the app.
+    sourceSets.getByName("main").assets.srcDirs("../../../web/vendor/emoji")
+    androidResources.ignoreAssetsPatterns += listOf("!build.py", "!words.txt")
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

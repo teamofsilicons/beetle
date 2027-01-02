@@ -5,7 +5,7 @@ import Foundation
 // draws: it is the part that can be tried without a phone.
 
 /// What a message's menu offers, in its order.
-enum ChatAct: Hashable { case reply, copy, forward, edit, pin, unpin, select, info, inspect, delete, reactions, react, edits }
+enum ChatAct: Hashable { case reply, copy, forward, edit, pin, unpin, select, info, inspect, delete, reactions, react, edits, pack }
 
 /// An emoji given to a message, beside any the carbon gave it before, or (`remove`) that one taken
 /// back. `image`: a custom emoji's picture, sent with it so it is given as that picture.
@@ -111,6 +111,7 @@ enum ChatActs {
             out.append(ChatActItem(id: "Save", title: "Save \(a.name.isBlank ? "file" : a.name)", icon: Ph.downloadSimple, save: a))
         }
         if !acts.isEmpty, !e.reactions.isEmpty { out.append(ChatActItem(id: "Reactions", title: "Reactions", icon: Ph.smiley, act: .reactions)) }
+        add(.pack, "Sticker pack", Ph.sticker)
         if !acts.isEmpty { out += extra }
         add(.info, "Info", Ph.info)
         add(.inspect, "Inspect", Ph.code)
@@ -118,7 +119,7 @@ enum ChatActs {
         return out
     }
 
-    static func acts(for e: Entry, dm: Bool, pins: Bool = false) -> [ChatAct] {
+    static func acts(for e: Entry, dm: Bool, pins: Bool = false, packs: Bool = false) -> [ChatAct] {
         guard e.bubbly else { return [] }
         var out: [ChatAct] = [.reply]
         // (Asked of every message each time the thread is drawn: whether there are words, not what they are.)
@@ -128,6 +129,8 @@ enum ChatActs {
         // Anyone in the chat pins, for everyone in it.
         if pins && held(e, dm: dm) { out.append(e.pinned == nil ? .pin : .unpin) }
         out.append(contentsOf: [.select, .info, .inspect])
+        // A sticker brings its pack.
+        if packs, e.attachments.first?.sticker?.pack.isEmpty == false { out.append(.pack) }
         if held(e, dm: dm) && e.deletable { out.append(.delete) }
         return out
     }

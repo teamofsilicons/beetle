@@ -31,6 +31,8 @@ struct ChatAddPicker: View {
     var start: ChatKind?
     /// Searched for at once ("/gif cats").
     var words = ""
+    /// Making a sticker, or looking at a pack: a sheet of its own.
+    var sticker: (StickerAsk) -> Void = { _ in }
     var close: () -> Void
 
     @AppStorage("chat_picker") private var left = ChatKind.emoji.rawValue
@@ -42,7 +44,7 @@ struct ChatAddPicker: View {
         Group {
             switch now {
             case .gif: ChatGifSheet(start: words) { g in close(); m.attachGif(g) }
-            case .sticker: ChatStickerSheet { s in close(); m.send(s) }
+            case .sticker: ChatStickerSheet(onAsk: sticker) { s in close(); m.send(s) }
             // A custom one is written by its name, with room after it.
             default: ChatEmojiPicker { emoji, image in m.insertText(image == nil ? emoji : "\(emoji) ") }
             }

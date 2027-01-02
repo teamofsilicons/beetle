@@ -343,7 +343,8 @@ export function fromDm(m) {
     // A sticker is a picture shown as it is, small: `sticker` says which, and what it stands for.
     if (d.kind === 'sticker' || d.url === m.sticker?.image_url) {
       const s = m.sticker || {};
-      out.push({ kind: 'gif', url: d.url, preview: d.url, name: s.emoji ? `Sticker ${s.emoji}` : 'Sticker', sticker: { id: s.id || '', pack: s.pack_id || '', emoji: s.emoji || '' }, ...dm.sizeOf(d) });
+      const url = picture(d.url);                          // one of somebody's own is a file in their Briefcase
+      out.push({ kind: 'gif', url, preview: url, name: s.emoji ? `Sticker ${s.emoji}` : 'Sticker', sticker: { id: s.id || '', pack: s.pack_id || '', emoji: s.emoji || '' }, ...dm.sizeOf(d) });
       continue;
     }
     if (d.kind === 'gif' || d.url === gifUrl) {

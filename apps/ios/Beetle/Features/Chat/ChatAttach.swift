@@ -2,19 +2,15 @@ import SwiftUI
 import PhotosUI
 import AVFoundation
 
-/// What to add to a message, from the plus: the latest photos to pick from right there, then the
-/// camera, the library, files and Briefcase. Out of the plus itself, as wide as a phone lets it be.
+/// What to add to a message, from the plus: the latest photos to pick from right there, then everything
+/// else there is (ChatAdd). Out of the plus itself, as wide as a phone lets it be.
 struct ChatAttachSheet: View {
-    var briefcase: Bool
-    var gifs: Bool
-    var stickers = false
+    var all: [ChatAdd]
     var onPhotos: ([PhotosPickerItem]) -> Void
     var onPlus: (ChatPlus) -> Void
     @State private var picked: [PhotosPickerItem] = []
     @State private var tall: CGFloat = 390
     @Environment(\.dismiss) private var dismiss
-
-    private struct Tile: Identifiable { var plus: ChatPlus; var icon: String; var label: String; var id: String { label } }
 
     static var camera: Bool {
         #if DEBUG
@@ -24,15 +20,20 @@ struct ChatAttachSheet: View {
         return UIImagePickerController.isSourceTypeAvailable(.camera)
     }
 
-    private var tiles: [Tile] {
-        var out: [Tile] = []
-        if Self.camera { out += [Tile(plus: .camera, icon: Ph.camera, label: "Photo"), Tile(plus: .video, icon: Ph.videoCamera, label: "Video")] }
-        out += [Tile(plus: .photos, icon: Ph.images, label: "Library"), Tile(plus: .file, icon: Ph.file, label: "File")]
-        if briefcase { out.append(Tile(plus: .briefcase, icon: Ph.briefcase, label: "Briefcase")) }
-        if gifs { out.append(Tile(plus: .gif, icon: Ph.gif, label: "GIF")) }
-        if stickers { out.append(Tile(plus: .sticker, icon: Ph.sticker, label: "Sticker")) }
-        out.append(Tile(plus: .draw, icon: Ph.scribbleLoop, label: "Draw"))
-        return out
+    private func plus(_ what: ChatAdd) -> ChatPlus {
+        switch what {
+        case .photos: return .photos
+        case .files: return .file
+        case .camera: return .camera
+        case .video: return .video
+        case .briefcase: return .briefcase
+        case .document: return .document
+        case .sheet: return .sheet
+        case .drawing: return .draw
+        case .gif: return .gif
+        case .sticker: return .sticker
+        case .voice: return .voice
+        }
     }
 
     var body: some View {
@@ -55,17 +56,18 @@ struct ChatAttachSheet: View {
                 .accessibilityLabel("Latest photos and videos")
             ZStack {
                 if picked.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: tiles.count > 4 ? 3 : max(2, tiles.count)), spacing: 6) {
-                        ForEach(tiles) { t in
-                            Button { Feel.tick(); onPlus(t.plus); dismiss() } label: {
-                                VStack(spacing: 5) {
-                                    PhIcon(t.icon, size: 25, tint: Ui.ink)
-                                    Text(verbatim: t.label).type(Txt.small.color(Ui.secondary).weight(500))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: 4), spacing: 4) {
+                        ForEach(all) { t in
+                            Button { Feel.tick(); onPlus(plus(t)); dismiss() } label: {
+                                VStack(spacing: 6) {
+                                    ChatAddIcon(what: t, side: 50)
+                                    Text(verbatim: t.words.name).type(Txt.small.color(Ui.secondary).weight(500)).multilineTextAlignment(.center).lineLimit(2)
                                 }
-                                .frame(maxWidth: .infinity).frame(minHeight: 76)
-                                .background(Ui.muted, in: Shapes.container)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity)
                                 .contentShape(Shapes.container)
                             }
+                            .accessibilityHint(t.words.about)
                             .buttonStyle(.plain)
                             .hoverEffect(.highlight)
                         }

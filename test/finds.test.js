@@ -182,7 +182,7 @@ test('what a sign-in can do says so', async () => {
 test('stickers: the packs, sending one, how it is shown and passed on', async () => {
   dm.packs.push({ id: 'pack-1', name: 'Sea', stickers: [{ id: 'crab', emoji: '🦀', image_url: 'https://dm.test/art/crab.webp' }] });
   assert.equal((await call('GET', '/api/chat/features')).stickers, true);
-  assert.deepEqual((await call('GET', '/api/stickers')).items, [{ id: 'pack-1', name: 'Sea', stickers: [{ id: 'crab', url: 'https://dm.test/art/crab.webp', emoji: '🦀' }] }]);
+  assert.deepEqual((await call('GET', '/api/stickers')).items, [{ id: 'pack-1', name: 'Sea', by: '', about: '', count: 1, mine: false, added: true, stickers: [{ id: 'crab', url: 'https://dm.test/art/crab.webp', emoji: '🦀' }] }]);
 
   const entry = await call('POST', base(), { text: '', attachments: [{ sticker: { id: 'crab' } }], nonce: 'bt-sticker-1' });
   assert.equal(entry.text, '');

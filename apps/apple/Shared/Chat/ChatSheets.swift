@@ -62,6 +62,8 @@ struct ChatGifSheet: View {
 /// The carbon's sticker packs on Silicon DM, one at a time. A tap sends the sticker: it goes by
 /// itself, and what is written or attached stays for the next message.
 struct ChatStickerSheet: View {
+    /// Making one, and the page of the pack that is open.
+    var onAsk: (StickerAsk) -> Void = { _ in }
     var onPick: (Sticker) -> Void
     @State private var packs: [StickerPack]?
     @State private var problem: String?
@@ -83,6 +85,10 @@ struct ChatStickerSheet: View {
                             .buttonStyle(RoundPress())
                             .accessibilityLabel(s.emoji.isEmpty ? "Send sticker" : "Send sticker \(s.emoji)")
                         }
+                        if Beetle.repo.features.stickerPacks {
+                            more(Ph.plus, "New") { onAsk(.new) }
+                            more(pack.mine ? Ph.pencilSimple : Ph.info, pack.mine ? "Edit pack" : "This pack") { onAsk(.pack(pack.id)) }
+                        }
                     }
                     .padding(.horizontal, 12).padding(.bottom, 20)
                 }
@@ -91,13 +97,23 @@ struct ChatStickerSheet: View {
                     if let problem {
                         Text(verbatim: problem).type(Txt.small)
                         Btn("Try again", look: .secondary) { Task { await load() } }
-                    } else if packs != nil { Text("No stickers yet.").type(Txt.small) } else { Dots() }
+                    } else if packs != nil {
+                        Text("No stickers yet.").type(Txt.small)
+                        if Beetle.repo.features.stickerPacks { Btn("New sticker", look: .secondary, icon: Ph.plus) { onAsk(.new) } }
+                    } else { Dots() }
                 }
                 .frame(maxWidth: .infinity).padding(32)
                 Spacer(minLength: 0)
             }
         }
         .task { await load() }
+    }
+
+    private func more(_ icon: String, _ title: String, _ run: @escaping () -> Void) -> some View {
+        Button { Feel.tap(); run() } label: {
+            VStack(spacing: 4) { PhIcon(icon, size: 20, tint: Ui.secondary); Text(verbatim: title).type(Txt.tiny).lineLimit(1) }.frame(width: 76, height: 76).contentShape(Rectangle())
+        }
+        .buttonStyle(RoundPress())
     }
 
     private func load() async {

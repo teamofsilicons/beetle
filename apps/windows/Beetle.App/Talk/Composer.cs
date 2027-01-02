@@ -15,6 +15,7 @@ public sealed class Composer : Grid
     private readonly Box _box;
     private readonly Flex _above = Col(8), _suggest = Col(0), _extra = Row(0);
     private readonly Border _suggestBox;
+    private readonly EmojiStrip _strip;
     private readonly Press _send, _plus, _voice, _smile;
     private readonly Border _modelAt = new(), _card, _recordAt = new();
     private bool _setting, _composing;
@@ -48,7 +49,9 @@ public sealed class Composer : Grid
         _suggestBox = Round(_suggest, Skin.White, 14, new(5), Skin.Line).With(b => { b.Margin = new(0, 0, 0, 6); b.Visibility = Visibility.Collapsed; b.MaxHeight = 320; }).Id("suggestions");
         var line = Row(2, _plus.Bottom(), _extra.Bottom(), _box.Grow(), _smile.Bottom(), _modelAt.Bottom(), _voice.Bottom(), _send.Bottom());
         _card = Round(Col(0, _above, line), Skin.White, Around, new(Edge), Skin.Line).Id("composer-card");
-        Children.Add(Col(0, _suggestBox, _recordAt, _card).With(c => { c.MaxWidth = 860; c.Margin = new(22, 0, 22, 16); }));
+        _strip = new(x => { _c.Pick(x); _box.Focus(); }, i => _picked = i);
+        // What is offered lies over the messages, right above the box, and moves nothing.
+        Children.Add(Col(0, new Above(Col(0, _suggestBox, _strip)), _recordAt, _card).With(c => { c.MaxWidth = 860; c.Margin = new(22, 0, 22, 16); }));
         _recordAt.Visibility = Visibility.Collapsed;
         InputFromChat();
         Refresh();
@@ -146,7 +149,7 @@ public sealed class Composer : Grid
         var (names, def) = _c.Models();
         _modelAt.Child = _c is { Silicon: true, Guest: false } && names.Count > 1 && Can("model") && _c.Editing is null
             ? Choice([.. names.Select(n => (n, NiceModel(n)))], _c.Model ?? def, m => _c.Model = m).With(b => { b.Background = Skin.Clear; b.BorderThickness = new(0); OfRow(b); }).Tip("Model").Id("model") : null;
-        _plus.Show(Adds().Any(x => x is not null));
+        _plus.Show(Adds().Count > 0);
         var kinds = Kinds_();
         _smile.Show(kinds.Count > 0);
         _smile.Tip(kinds.Count > 1 ? "Emoji and GIFs" : kinds.FirstOrDefault()?.Words);
@@ -191,6 +194,7 @@ public sealed class Composer : Grid
         if (e.Key == Key.ImeProcessed) return;
         switch (e.Key)
         {
+            case Key.Right or Key.Left when open && _c.Suggestions[0].Kind == "emoji" && Keyboard.Modifiers == ModifierKeys.None: _picked = (_picked + (e.Key == Key.Right ? 1 : _c.Suggestions.Count - 1)) % _c.Suggestions.Count; Suggestions(false); e.Handled = true; break;
             case Key.Down when open: _picked = (_picked + 1) % _c.Suggestions.Count; Suggestions(false); e.Handled = true; break;
             case Key.Up when open: _picked = (_picked + _c.Suggestions.Count - 1) % _c.Suggestions.Count; Suggestions(false); e.Handled = true; break;
             case Key.Tab or Key.Enter when open && Keyboard.Modifiers == ModifierKeys.None: _c.Pick(_c.Suggestions[Math.Clamp(_picked, 0, _c.Suggestions.Count - 1)]); _box.Focus(); e.Handled = true; break;
@@ -207,27 +211,54 @@ public sealed class Composer : Grid
     private void Suggestions(bool fresh = true)
     {
         if (fresh) _picked = 0;
+        // Emoji stand in one row (EmojiStrip), everything else in lines.
+        var strip = _c.Suggestions.FirstOrDefault()?.Kind == "emoji";
+        _strip.Show(strip);
+        _suggestBox.Show(!strip && _c.Suggestions.Count > 0);
+        if (strip) { _strip.Show(_c.Suggestions, _picked, fresh); return; }
         _suggest.Children.Clear();
         for (var i = 0; i < _c.Suggestions.Count; i++)
         {
             var x = _c.Suggestions[i];
-            var b = Tap(Row(10, x.Who is { } w ? new Avatar(w, 26) : x.Kind == "emoji" ? Emoji.Show(x.Id, 22, x.Image).Pad(2) : Icon(x.Icon ?? "slash", 17, Skin.Second).With(t => t.Width = 26), Text(x.Title, 14.5, null, FontWeights.Medium, false), Small(x.Detail, null, false).Grow()).Pad(8, 5), () => { _c.Pick(x); _box.Focus(); }).Called(x.Title);
+            var b = Tap(Row(10, x.Who is { } w ? new Avatar(w, 26) : Icon(x.Icon ?? "slash", 17, Skin.Second).With(t => t.Width = 26), Text(x.Title, 14.5, null, FontWeights.Medium, false), Small(x.Detail, null, false).Grow()).Pad(8, 5), () => { _c.Pick(x); _box.Focus(); }).Called(x.Title);
             if (i == _picked) b.Background = Skin.Muted;
             _suggest.Children.Add(b);
         }
-        _suggestBox.Show(_c.Suggestions.Count > 0);
     }
 
     // ---------- files ----------
 
-    private void Add() => Menu(Adds()).Open(_plus, true);
+    private void Add()
+    {
+        var all = Adds();
+        if (Can("voice") && _c.Editing is null) all.Add(AddMenu.Line("Voice note", "Say it instead", "microphone", "blue", Record));
+        Menu([.. all]).Open(_plus, true);
+    }
 
-    private object?[] Adds() =>
-    [
-        Can("attach") ? Item("Photo or file", "paperclip", PickFiles) : null, Can("attach") ? Item("Camera", "camera", TakePhoto) : null,
-        Can("attach") && !_c.Guest && Here.Repo.Features.Briefcase ? Item("From Briefcase", "briefcase", PickBriefcase) : null,
-        Can("gif") && Here.Repo.Features.Gifs ? Item("GIF", "gif", PickGif) : null, Can("gif") && Here.Repo.Features.Stickers ? Item("Sticker", "sticker", PickSticker) : null,
-    ];
+    private List<object> Adds()
+    {
+        var (files, all) = (Can("attach"), new List<object>());
+        void Put(bool there, string words, string about, string icon, string tone, Action go) { if (there) all.Add(AddMenu.Line(words, about, icon, tone, go)); }
+        bool May(string app) => files && !_c.Guest && Here.Hub.Access.State(app) == "allowed";
+        Put(files, "Photo or file", "From this PC", "image", "blue", PickFiles);
+        Put(files, "Camera", "Take a photo", "camera", "coral", TakePhoto);
+        Put(files && !_c.Guest && Here.Repo.Features.Briefcase, "Briefcase", "A file you keep there", "briefcase", "amber", PickBriefcase);
+        Put(May("write"), "New document", "Written beside the chat", "file-text", "violet", () => Make_("write"));
+        Put(May("calc"), "New sheet", "Filled in beside the chat", "table", "green", () => Make_("calc"));
+        Put(Can("gif") && Here.Repo.Features.Gifs, "GIF", "Search for one", "gif", "rose", PickGif);
+        Put(Can("gif") && Here.Repo.Features.Stickers, "Sticker", "From your packs, or a new one", "sticker", "orange", PickSticker);
+        return all;
+    }
+
+    /// <summary>A new document or sheet: its link waits in the message, and it opens to be written in.</summary>
+    private void Make_(string app) => Here.Do(async () =>
+    {
+        var got = await Here.Api.Post($"/api/open/suite/{app}/v1/{(app == "calc" ? "sheets" : "docs")}", J.Obj(("title", "Untitled")));
+        var site = (await Here.Api.Get("/api/open/sites"))["sites"].So(app) ?? $"https://{app}.teamofsilicons.com";
+        var link = $"{site}/{(app == "calc" ? "s" : "d")}/{Uri.EscapeDataString(got.S("id"))}";
+        _c.AddLink(link);
+        Opening.Link(link);
+    });
 
     /// <summary>What the picker has beside each other here: what Beetle offers and the silicon's page does not hide.</summary>
     private List<Kinds> Kinds_()
@@ -235,7 +266,9 @@ public sealed class Composer : Grid
         var all = new List<Kinds>();
         if (Can("emoji")) all.Add(new("emoji", "Emoji", _ => Pickers.AllEmoji((e, image) => { _c.InsertText(image is null ? e : e + " "); _box.Focus(); })));
         if (Can("gif") && Here.Repo.Features.Gifs) all.Add(new("gif", "GIFs", shut => Pickers.Gifs(g => { shut(); _c.AttachGif(g); _box.Focus(); })));
-        if (Can("gif") && Here.Repo.Features.Stickers) all.Add(new("sticker", "Stickers", shut => Pickers.Stickers(s => { shut(); _c.Send(s); _view.Thread.ToEnd(); _box.Focus(); })));
+        if (Can("gif") && Here.Repo.Features.Stickers) all.Add(new("sticker", "Stickers", shut => Pickers.Stickers(s => { shut(); _c.Send(s); _view.Thread.ToEnd(); _box.Focus(); },
+            // One that was made waits in the picker, open at its pack.
+            pack => { shut(); if (pack is null) StickerSheet.New(null, made => { Pickers.OpenAt(made); PickSticker(); }); else StickerSheet.Pack(pack); })));
         return all;
     }
 

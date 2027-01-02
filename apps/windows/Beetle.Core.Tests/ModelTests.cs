@@ -82,7 +82,10 @@ public class ModelTests
     [InlineData("si:ana", null, 0)]
     [InlineData("word:smile", null, 0)]
     [InlineData(":smile:", null, 0)]
-    [InlineData(":not a", null, 0)]
+    [InlineData("now :Ship it", "ship it", 4)]
+    [InlineData(":ship it ", null, 0)]
+    [InlineData(":a cat", null, 0)]
+    [InlineData(":one two three four five", null, 0)]
     public void The_name_of_an_emoji_is_found_where_it_is_typed(string text, string? word, int at)
     {
         var t = ChatWords.Typed(text, text.Length);
@@ -91,17 +94,19 @@ public class ModelTests
     }
 
     [Fact]
-    public void Emoji_are_found_by_name_and_then_by_what_they_are_for()
+    public void Emoji_are_found_by_name_and_then_by_what_they_mean()
     {
         List<string> For(string q, params Emojis.One[] own) => Emojis.For(q, own).Select(x => $"{x.Emoji.Emoji} {x.Name}").ToList();
-        // The whole name, then one that begins with it, then a tag, then what has it somewhere.
         Assert.Equal("😄 smile", For("smile")[0]);
         Assert.Equal("👍 thumbsup", For("thumbsu")[0]);
-        var how = Emojis.For("happy", []).Select(x => (Name: x.Emoji.Names.Any(n => n.StartsWith("happy")), Tag: x.Emoji.Tags.Contains("happy"))).ToList();
-        Assert.Contains(how, h => h.Tag);
-        Assert.Equal(how.OrderByDescending(h => h.Name).ToList(), how);
-        Assert.Equal(8, For("sm").Count);
-        Assert.Empty(For("nothing_like_it"));
+        Assert.Equal(["🎉", "🥳", "🎊", "🎈"], Emojis.For("party", []).Take(4).Select(x => x.Emoji.Emoji));
+        Assert.Equal(40, For("sm").Count);
+        Assert.Empty(For("zzzzqq"));
+        // A phrase goes on past a space, a sentence does not.
+        Assert.Equal("🚀 rocket", For("ship it")[0]);
+        Assert.NotEmpty(For("ship i"));
+        Assert.Empty(For("done see you"));
+        Assert.NotEmpty(Emojis.Find("see you later"));
         // Their own come before all others, as far as they fit.
         Emojis.One Own(string n) => new($":{n}:", n, [n], [], -1, "https://dm.test/" + n);
         Assert.Equal([":smiling_ana: smiling_ana"], For("smi", Own("party_ana"), Own("smiling_ana"))[..1]);
@@ -109,6 +114,17 @@ public class ModelTests
         Assert.Equal(9, Emojis.Categories.Count);
         Assert.NotEmpty(Emojis.In(8));
         Assert.Contains(Emojis.Find("face joy"), e => e.Emoji == "😂");
+        Assert.Throws<InvalidDataException>(() => new EmojiFinder("Not found, and more words"u8.ToArray()));
+    }
+
+    /// <summary>What the web finds (test/emoji.test.js): the same, in the same order.</summary>
+    [Fact]
+    public void Emoji_are_found_as_on_the_web()
+    {
+        var at = new DirectoryInfo(AppContext.BaseDirectory);
+        while (at is not null && !File.Exists(Path.Combine(at.FullName, "test", "standins", "emoji-finds.json"))) at = at.Parent;
+        if (at is null) return;                 // tried away from the rest of Beetle
+        foreach (var (q, want) in J.Parse(File.ReadAllBytes(Path.Combine(at.FullName, "test", "standins", "emoji-finds.json")))!.Fields) Assert.Equal((q, string.Join(' ', want.Strings())), (q, string.Join(' ', Emojis.Find(q, 20).Select(e => e.Emoji))));
     }
 
     [Fact]

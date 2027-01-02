@@ -20,6 +20,8 @@ enum ChatSheet: Identifiable, Hashable {
     case notify
     /// A panel its silicon made.
     case panel(String)
+    /// A new sticker, or a pack's page.
+    case sticker(StickerAsk)
 
     var id: String {
         switch self {
@@ -35,6 +37,7 @@ enum ChatSheet: Identifiable, Hashable {
         case .share: return "share"
         case .notify: return "notify"
         case .panel(let id): return "panel-\(id)"
+        case .sticker(let ask): return "sticker-\(ask.id)"
         }
     }
 }
@@ -57,6 +60,9 @@ struct ChatSheetBody: View {
                 ChatEmojiPicker { emoji, image in close(); m.react(e, ChatReact(emoji: emoji, image: image)) }
             }
             .frame(width: 380, height: 420)
+        case .sticker(let ask):
+            // One that was made waits in the picker, open at its pack.
+            SheetBody(width: 400) { ChatStickerDesk(ask: ask) { _ in close(); page.add(.sticker) } }
         case .reactions(let id):
             SheetBody(width: 340) {
                 ChatReactionsSheet(reactions: m.entries.first { $0.id == id }?.reactions ?? []) { r in
