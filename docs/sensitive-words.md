@@ -602,6 +602,8 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | Joining as a guest | You talk to it from your own account. You won’t be a member of Acme. | *Am I signing up for something?* | You talk to Pebble from your own account, and you don’t become a member of Acme. |
 | Asked to join | Acme’s admins were asked. You’ll hear here and by email. / Take it back | *And now?* | We’ve asked Acme’s admins. You’ll hear here and by email. / Take it back |
 | Not let in | – | *Why not?* | **Acme didn’t let you in** / If you think that’s a mistake, talk to whoever sent you the link. / OK |
+| Asked to talk to one silicon | You asked to talk to Quill / You’ll hear here as soon as you’re let in. / OK | *And if it’s a no?* | **You asked to talk to Quill** / You’ll hear here when there’s an answer. / OK · Take it back |
+| The answer is no | – | *Did Quill say that? Did I do something wrong?* | **You can’t talk to Quill** / We asked, and the answer was no. If you think that’s a mistake, talk to whoever sent you the link. / OK |
 | A link that is over | This link doesn’t work any more. Ask whoever sent it for a new one. | – | the same |
 | An app is blocked | Acme doesn’t allow all the apps Beetle needs. / Ask an owner or admin of Acme. | *What did I do?* | **Beetle can’t open Acme yet** / Acme hasn’t allowed {app}, and Beetle needs it. An owner or admin can turn it on. / Use another account · Try again |
 | A silicon was taken away | You can’t use Pebble any more. | *Was I punished? By whom?* | **Pebble isn’t available to you any more** / Somebody at Acme changed who can use it. If you still need it, ask an owner or admin. / OK |
@@ -623,6 +625,10 @@ you write to it can be in there. Whoever looks after Pebble can open that log."
 | Who can use it, always there | Owners and admins can always use it. | – | the same |
 | Made in an admin’s name | Silicons they make are made in your name at Silicon Organizations. Beetle’s log says who asked. | *Am I liable for it?* | At Silicon Organizations it’ll say that you made them. Beetle notes who asked. |
 | Silicon Organizations is away | Silicon Organizations isn’t answering. You can chat; changes have to wait. | – | You can chat as always. Changes to Acme have to wait: Silicon Organizations isn’t answering right now. |
+
+**A no to one silicon.** Not "You weren’t let in to Quill": nobody comes *into* a silicon, they want to talk to it. The line
+says that it is an answer and not a fault, and "we asked" keeps it from sounding as if Quill had said no. It doesn’t say who
+did or why, and doesn’t promise that asking again helps.
 
 **They/them:** where the plan says "they" about one named person next to a group, repeat the name instead, as above. It is
 clearer, and nobody’s pronoun is guessed.
