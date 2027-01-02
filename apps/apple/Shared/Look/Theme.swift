@@ -126,6 +126,19 @@ enum Fonts {
     /// Allo is one variable font ("Allo Variable"): its weight is an axis ('wght'). The named cut
     /// nearest the weight is asked for, then the axis set to the weight itself.
     static func allo(_ size: CGFloat, _ weight: CGFloat = 400) -> NativeFont {
+        let cut = Cut(size: size, weight: weight)
+        return lock.withLock {
+            if let f = made[cut] { return f }
+            let f = make(size, weight)
+            made[cut] = f
+            return f
+        }
+    }
+    /// (To find one costs a good deal, and each line of words asks for its own.)
+    private struct Cut: Hashable { var size: CGFloat, weight: CGFloat }
+    nonisolated(unsafe) private static var made: [Cut: NativeFont] = [:]
+    private static let lock = NSLock()
+    private static func make(_ size: CGFloat, _ weight: CGFloat) -> NativeFont {
         register()
         let cuts: [(CGFloat, String)] = [(100, "Thin"), (200, "ExtraLight"), (300, "Light"), (400, "Regular"), (500, "Medium"),
                                          (600, "SemiBold"), (700, "Bold"), (800, "ExtraBold"), (900, "Black")]
@@ -181,7 +194,7 @@ extension Text {
     init(_ s: String, _ style: TypeStyle) { self = Text(verbatim: s).font(style.font).foregroundColor(style.color).tracking(style.tracking * style.size) }
 }
 
-/// A Phosphor icon: a character of the icon font (see `Ph`).
+/// An icon, by its name in `Ph`: the system's own drawing of it (see `Symbols`).
 struct PhIcon: View {
     var icon: String
     var size: CGFloat = 20
@@ -193,11 +206,7 @@ struct PhIcon: View {
     }
 
     var body: some View {
-        Text(verbatim: icon)
-            .font(Font(Fonts.phosphor(size, fill: fill, for: icon)))
-            .foregroundStyle(tint)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        Glyph(icon, size, fill: fill).foregroundStyle(tint)
     }
 }
 

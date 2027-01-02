@@ -130,6 +130,8 @@ class ChatModel(val key: String) : ViewModel() {
     var olderTries by mutableStateOf(0)
         private set
     private var olderPages = 0
+    /** The calls of this chat, among the messages held (ui/chat/ChatCalls.kt). */
+    val calls = ChatCalls(key, base, viewModelScope) { if (older == null) "" else truth.firstOrNull()?.at }
     private var startAgain = false
     /** Counts the carbon's own sends: the thread goes to its end for each. */
     var sent by mutableStateOf(0)
@@ -311,6 +313,7 @@ class ChatModel(val key: String) : ViewModel() {
                     older = nextOlder(asked, h.older, add.size)
                     olderPages++
                     olderTries = 0
+                    calls.reach()
                 }
             } catch (e: ApiError) {
                 // The place is gone (its message was deleted): the thread is read again from its end.
@@ -354,6 +357,7 @@ class ChatModel(val key: String) : ViewModel() {
         val nonces = list.mapNotNull { it.nonce }.toSet()
         outbox.filter { it.nonce in nonces }.forEach { Outbox.arrived(key, it.nonce) }
         outbox.removeAll { it.nonce in nonces }
+        calls.again()
     }
 
     /** The messages on their way, as the phone keeps them. One Beetle refused says why, once. */
@@ -422,6 +426,7 @@ class ChatModel(val key: String) : ViewModel() {
                 typing = if (ev["on"]?.toString() == "true") typing + (whoId to name) else typing - whoId
             }
             "conversation" -> viewModelScope.launch { loadInfo() }
+            "call.log" -> calls.told(ev)
             "rail" -> item = repo.item(key) ?: item
             "rail.gone" -> gone = true
         }
@@ -928,7 +933,7 @@ class ChatModel(val key: String) : ViewModel() {
         if (closed(at) || q == null || set == null) { suggestions = emptyList(); return }
         val mine = Emojis.mine.filter { EmojiSet.spaced(it.name).contains(EmojiSet.spaced(q)) }.sortedBy { !EmojiSet.spaced(it.name).startsWith(EmojiSet.spaced(q)) }
         show((mine.map { Suggestion("emoji", ":${it.name}:", ":${it.name}:", emoji = ":${it.name}:", image = it.image) } +
-            set.fits(q).map { (e, name) -> Suggestion("emoji", e.emoji, ":$name:", emoji = e.emoji) }).take(8))
+            set.fits(q).map { (e, name) -> Suggestion("emoji", e.emoji, ":$name:", emoji = e.emoji) }).take(40))
     }
 
     /** ":smile:" written in full is 😄 at once ([BoxWords]). The name of one of the carbon's own stays as written. */
@@ -958,7 +963,7 @@ class ChatModel(val key: String) : ViewModel() {
         // A word of these is chosen and confirmed with the same keys: as long as one is held, they are the writing's.
         if (words.state.composition != null && confirmsWords(Beetle.app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.currentInputMethodSubtype?.languageTag)) return false
         val list = suggestions
-        when (keyDoes(e.keyCode, plain = !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed, shift = e.isShiftPressed, open = list.isNotEmpty(), row = chosen in list.indices)) {
+        when (keyDoes(e.keyCode, plain = !e.isAltPressed && !e.isCtrlPressed && !e.isMetaPressed, shift = e.isShiftPressed, open = list.isNotEmpty(), row = chosen in list.indices, along = list.firstOrNull()?.kind == "emoji")) {
             KeyDoes.Nothing -> return false
             KeyDoes.Up -> chosen = if (chosen <= 0) list.size - 1 else chosen - 1
             KeyDoes.Down -> chosen = (chosen + 1) % list.size

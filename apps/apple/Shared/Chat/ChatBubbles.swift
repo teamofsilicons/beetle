@@ -28,7 +28,7 @@ final class ChatHandlers {
     #endif
 }
 
-/// A Phosphor icon as a picture, for the system's own menus (which take no font).
+/// An icon as a picture, for the system's own menus (which take no font).
 @MainActor
 enum ChatGlyph {
     private static var made: [String: NativeImage] = [:]
@@ -36,6 +36,7 @@ enum ChatGlyph {
     static func image(_ icon: String, size: CGFloat = 20) -> Image {
         let key = "\(icon)|\(size)"
         if let hit = made[key] { return Image(native: hit) }
+        if let c = Symbols.cut(icon, size: size, fill: false) { return Image(systemName: c.name) }
         let s = NSAttributedString(string: icon, attributes: [.font: Fonts.phosphor(size), .foregroundColor: NativeColor.black]), b = s.size()
         let box = CGSize(width: size + 2, height: size + 2), at = CGPoint(x: (box.width - b.width) / 2, y: (box.height - b.height) / 2)
         #if os(macOS)
@@ -332,47 +333,6 @@ struct ChatPendingRow: View {
     }
 }
 
-/// What a silicon's turn did when its words went over DM: a quiet line, opened to see the steps.
-struct ChatWorkLine: View {
-    var e: Entry
-    @State private var open = false
-
-    var body: some View {
-        let err = e.errorText
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                guard !e.steps.isEmpty else { return }
-                Feel.tick()
-                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
-            } label: {
-                // A turn that failed says why in the same quiet look as the rest: a warning mark, grey words.
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    PhIcon(err != nil ? Ph.warning : Ph.sparkle, size: 14, tint: Ui.textMuted)
-                    Text(verbatim: err ?? "Worked\(e.ms.map { " \(Int((Double($0) / 1000).rounded())) s" } ?? "") · \(e.steps.count) step\(e.steps.count == 1 ? "" : "s")")
-                        .type(Txt.tiny.size(12).color(Ui.textMuted)).lineLimit(err != nil ? 4 : 2).multilineTextAlignment(.leading)
-                    if !e.steps.isEmpty { PhIcon(Ph.caretDown, size: 12, tint: Ui.faint).rotationEffect(.degrees(open ? 180 : 0)) }
-                }
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .contentShape(Shapes.control)
-            }
-            .buttonStyle(PlainPress())
-            .accessibilityHint(e.steps.isEmpty ? "" : (open ? "Hides the steps" : "Shows the steps"))
-            if open {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(e.steps) { s in
-                        Text(verbatim: s.label.isBlank ? s.kind : s.label).type(Txt.small.color(Ui.secondary)).lineLimit(1)
-                        if !s.detail.isBlank && s.kind != "think" { Text(verbatim: s.detail).type(Txt.tiny).lineLimit(3) }
-                    }
-                }
-                .padding(.leading, 26).padding(.top, 2)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-    }
-}
-
 /// The silicon can't think (its provider is signed out, or at its limit): said where "Thinking…"
 /// would be, quietly, with at most one small button that opens the Home. It can't be dismissed and
 /// goes by itself when Beetle says the silicon can think again.
@@ -502,12 +462,12 @@ struct ChatAttachmentView: View {
         switch a.kind {
         case "image", "gif": if a.sticker != nil { sticker } else { picture }
         case "video": video
-        case "audio": ChatAudio(a, mine: mine, working: a.voice && uploading && going)
+        case "audio": ChatAudio(a, mine: mine, working: a.voice && uploading && going).background { nearby }
         case "link": link
         default:
             if !still, let url = OpenLinks.briefcaseFile(a) {
                 OpenCardView(url: url, wide: wide) { file }
-            } else { file }
+            } else { file.background { nearby } }
         }
     }
 
@@ -523,14 +483,41 @@ struct ChatAttachmentView: View {
     }
 
     @State private var near = false
+    @State private var measured: CGSize?
+    @State private var poster: NativeImage?
+    private var visual: Bool { a.kind == "image" || a.kind == "gif" || a.kind == "video" }
+
+    private var nearby: some View {
+        ChatNear(near: $near)
+            .task(id: a.url) {
+                guard visual, a.width == nil || a.height == nil,
+                      let owner = SessionStore.shared.owner else { return }
+                if let size = await ChatArchive.shared.dimensions(a.url,owner: owner), !Task.isCancelled { measured = size }
+            }
+            .task(id: near) {
+                guard near, !still, let owner = SessionStore.shared.owner else { poster = nil; return }
+                if a.kind != "video", visual, a.width != nil, a.height != nil { return }
+                guard let image = await ChatFiles.nearby(a), !Task.isCancelled, owner == SessionStore.shared.owner else { return }
+                if a.kind == "video" { poster = image }
+                if a.width == nil || a.height == nil {
+                    measured = image.size
+                    _ = await ChatArchive.shared.dimensions(a.url,owner: owner,save: image.size)
+                }
+            }
+    }
+
+    private var mediaSize: CGSize {
+        let most = Double(min(wide,340))
+        return ChatActs.fitMedia(a.width ?? measured.map { Int($0.width) }, a.height ?? measured.map { Int($0.height) },
+                                 maxWidth: most,maxHeight: most * 1.33)
+    }
 
     @ViewBuilder private var picture: some View {
-        let most = Double(min(wide, 340))
-        let fit = ChatActs.fitMedia(a.width, a.height, maxWidth: most, maxHeight: most * 1.33)
-        Button { if !still { on.open(a) } } label: {
+        let fit = mediaSize
+        Button { if !still, !FileShut.shared.again(chatSrc(a, preview: a.kind == "gif")) { on.open(a) } } label: {
             Ui.muted.frame(width: fit.width, height: fit.height)
                 // Lay out the frame with the thread. Only fetch and animate nearby pictures.
-                .background { ChatNear(near: $near) }
+                .background { nearby }
                 .overlay {
                     if near { ChatPicture(a: a, preview: a.kind == "gif", pixels: 720, fit: true) }
                 }
@@ -543,13 +530,23 @@ struct ChatAttachmentView: View {
         .accessibilityLabel(a.kind == "gif" ? "GIF\(a.name.isBlank ? "" : ": \(a.name)")" : "Photo\(a.name.isBlank ? "" : ": \(a.name)")")
     }
 
-    /// Its picture as it is: no frame, and nothing to open.
+    /// Its picture as it is, without a frame. It opens the pack it came from.
     private var sticker: some View {
-        ChatPicture(a: a, preview: true, pixels: 420, fit: true).frame(width: 128, height: 128).accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
+        Color.clear.frame(width: 128,height: 128).background { ChatNear(near: $near) }
+            .overlay { if near { ChatPicture(a: a, preview: true, pixels: 420, fit: true) } }
+            .contentShape(Rectangle())
+            .onTapGesture { if !still, StickerAsk.of(a) != nil { on.open(a) } }
+            .accessibilityElement().accessibilityLabel(a.sticker?.label ?? "Sticker")
     }
 
     private var video: some View {
-        Button { if !still { on.open(a) } } label: {
+        let src = chatSrc(a), shut = FileShut.shared.why(src)
+        return Button { if !still, shut?.over != true { FileShut.shared.again(src); on.open(a) } } label: {
+            Ui.plate.frame(width: mediaSize.width,height: mediaSize.height)
+            .background { nearby }
+            .overlay { if let shut { ShutPicture(why: shut, name: a.name).onAppear { FileShut.shared.seen(src) } } else if let poster { Image(native: poster).resizable().scaledToFit() } }
+            .overlay(alignment: .bottom) {
+            if shut == nil {
             HStack(spacing: 10) {
                 PhIcon(Ph.play, size: 18, tint: .white, fill: true).frame(width: 36, height: 36).background(.white.opacity(0.18), in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
@@ -560,8 +557,10 @@ struct ChatAttachmentView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(minWidth: 180, maxWidth: min(wide, 300), alignment: .leading)
-            .background(Ui.plate, in: Shapes.overlay)
+            .background(.black.opacity(0.45))
+            }
+            }
+            .clipShape(Shapes.overlay)
             .overlay { progress }
             .contentShape(Shapes.overlay)
         }
@@ -629,6 +628,7 @@ struct ChatFileCard: View {
                             Text(verbatim: up?.words ?? "Starting…").type(Txt.tiny).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                         } else {
                             Text(verbatim: [ext, bytes(a.size)].filter { !$0.isEmpty }.joined(separator: " · ")).type(Txt.tiny)
+                            ShutLine(address: chatSrc(a), ink: Ui.textMuted)
                         }
                     }
                     Spacer(minLength: 0)

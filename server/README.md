@@ -39,9 +39,10 @@ the runner over stdin and stdout only, and starts it again after a crash. `omni.
 | `auth.js`, `accounts.js`, `access.js` | Signing in, silicons' accounts, what a sign-in may use of other apps |
 | `home.js`, `home-*.js`, `omni.js`, `minds.js`, `model-options.js` | A person's Home, their model accounts, which model does what |
 | `silicons.js`, `compose.js`, `catalog.js`, `defaults.js`, `updates.js` | Making a silicon, its files, its apps, and bringing it up to date |
+| `silicon-requests.js` | Silicons that silicons ask a person for: what may be asked, and that only the person's yes makes one |
 | `supervisor.js`, `sandbox.js`, `records.js`, `logbook.js` | Running silicons, reaching into a Home, what Beetle keeps of them, their logs |
 | `chats.js`, `dm.js`, `dmchat.js`, `media.js`, `rail.js`, `feed.js`, `social.js`, `contacts.js`, `finding.js` | Chats, files in them, the list of chats, live updates, people and groups |
-| `ring.js`, `ringing.js`, `oncall.js` | Calls |
+| `ring.js`, `ringing.js`, `oncall.js`, `groupcalls.js`, `calllog.js`, `routes-calls.js` | Calls, and the ones a chat had |
 | `phone.js`, `actions.js`, `push.js`, `apns.js`, `widgets.js`, `activity.js`, `computer.js` | People's phones and computers, and what silicons may do there |
 | `custom.js`, `interface-*.js` | What silicons make of their chats |
 | `open.js`, `routes-open.js`, `briefcase.js`, `suite.js`, `suite-proxy.js`, `previews.js`, `fetchweb.js` | Opening files, documents and sheets inside Beetle |
@@ -57,13 +58,15 @@ Beetle has no OpenAPI file. What silicons call is described in [beetle-interface
 | `/auth/start`, `/auth/callback`, `/auth/app` | Signing in on the web, and from the apps |
 | `/api/me`, `/api/access` | Who is signed in, and which other apps they allowed |
 | `/api/silicons…` | Make, change, start and stop silicons, and chat with them |
+| `/api/silicon-requests…` | The silicons that silicons ask this person for, and the answers |
 | `/api/home…`, `/api/accounts…` | The Home, its model accounts and limits |
 | `/api/chats…`, `/api/rail…`, `/api/people…`, `/api/contacts…` | Chats with people and groups, and the list of chats |
 | `/api/feed`, `/api/silicons/:h/events` | Live streams (server-sent events) |
-| `/api/calls…` | Calls, through Ring |
+| `/api/calls…` | Calls, through Ring. The calls of a chat are at `/api/chats/:cid/calls` and `/api/silicons/:h/calls` |
 | `/api/phone…`, `/api/computers…` | The person's devices, and what silicons may use there |
 | `/api/open…`, `/api/media` | Cards and files for the viewer |
-| `/api/get` | The newest version of each app |
+| `/api/get` | The newest version of each app, and what is new in it |
+| `/api/apps` | The same with the person's own devices: which version each has, and whether a newer one waits for it |
 | `/healthz`, `/health` | `ok` as plain text while Beetle runs, for anyone who asks |
 | `/readyz` | `ok` when Beetle can also keep what it is given, else 503 |
 | `/api/interface/v1/…` | For silicons only, with their own token |

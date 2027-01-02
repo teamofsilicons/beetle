@@ -41,7 +41,8 @@ public static class ChatFiles
             FromTheWeb(temp);
             File.Move(temp, file, true);
         }
-        catch { try { File.Delete(temp); } catch (IOException) { } throw; }
+        catch (Exception e) { if (e is ApiError a_) FileShut.Heard(Address(a), a_); try { File.Delete(temp); } catch (IOException) { } throw; }
+        FileShut.Heard(Address(a), null);
         return file;
     }
 

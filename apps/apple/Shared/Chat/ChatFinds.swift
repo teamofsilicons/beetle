@@ -5,27 +5,15 @@ import SwiftUI
 
 /// Words with the ones looked for standing out.
 enum ChatFound {
-    static func snippet(_ text: String, around q: String, room: Int = 160) -> String {
-        let one = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        guard let r = q.isBlank ? nil : one.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return String(one.prefix(room)) }
-        let before = one.distance(from: one.startIndex, to: r.lowerBound)
-        if before < 48 { return String(one.prefix(room)) }
-        // Starts a little before the word, at a word's start.
-        let from = one.index(r.lowerBound, offsetBy: -36)
-        let start = one[from..<r.lowerBound].firstIndex(of: " ").map { one.index(after: $0) } ?? from
-        return "…" + String(one[start...].prefix(room))
+    static func snippet(_ text: String, room: Int = 160) -> String {
+        String(text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").prefix(room))
     }
 
-    static func marked(_ text: String, _ q: String, _ style: TypeStyle) -> AttributedString {
-        var out = AttributedString(text)
-        guard !q.isBlank else { return out }
-        var from = text.startIndex
-        while let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
-            if let a = AttributedString.Index(r.lowerBound, within: out), let b = AttributedString.Index(r.upperBound, within: out) {
-                out[a..<b].font = style.weight(650).font
-                out[a..<b].foregroundColor = Ui.ink
-            }
-            from = r.upperBound > from ? r.upperBound : text.endIndex
+    static func marked(_ line: FoundWords, _ mark: (inout AttributedString, Range<AttributedString.Index>) -> Void) -> AttributedString {
+        var out = AttributedString(line.text)
+        for r in line.at {
+            let a = String.Index(utf16Offset: r.lowerBound, in: line.text), b = String.Index(utf16Offset: r.upperBound, in: line.text)
+            if let a = AttributedString.Index(a, within: out), let b = AttributedString.Index(b, within: out) { mark(&out, a..<b) }
         }
         return out
     }
@@ -71,7 +59,8 @@ struct FoundRow: View {
     var title: String
     var sub: String?
     var e: Entry
-    var q = ""
+    /// What to show of it when it was looked for.
+    var line: FoundWords?
 
     var body: some View {
         let style = Txt.small.size(14).color(Ui.textMuted)
@@ -84,7 +73,7 @@ struct FoundRow: View {
                     Text(verbatim: When.short(e.at)).type(Txt.tiny.size(12)).fixedSize()
                 }
                 if let sub { Text(verbatim: sub).type(Txt.tiny.size(12)).lineLimit(1) }
-                Text(ChatFound.marked(ChatFound.snippet(ChatFound.words(e), around: q), q, style)).type(style)
+                Text(line.map { ChatFound.marked($0) { $0[$1].font = style.weight(650).font; $0[$1].foregroundColor = Ui.ink } } ?? AttributedString(ChatFound.snippet(ChatFound.words(e)))).type(style)
                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -163,7 +152,7 @@ struct ChatPinsBar: View {
     }
 
     private func line(_ e: Entry) -> String {
-        ChatFound.words(e).split(whereSeparator: { $0.isWhitespace }).prefix(40).joined(separator: " ")
+        Mentions.said(ChatFound.words(e), names).split(whereSeparator: { $0.isWhitespace }).prefix(40).joined(separator: " ")
     }
 }
 
@@ -252,6 +241,8 @@ struct SharedThing: Identifiable, Hashable {
 /// What was sent in a chat, by month. `look` opens one of them (told everything that is listed), `save` keeps a file.
 struct SharedList: View {
     var m: ChatModel
+    /// What it opens at.
+    var from = SharedKind.all
     var look: (SharedThing, [Attachment]) -> Void
     var save: (Attachment) -> Void
     @State private var kind = SharedKind.all
@@ -299,6 +290,7 @@ struct SharedList: View {
             }
         }
         .background(Ui.background)
+        .onChange(of: from, initial: true) { kind = from }
         .task(id: kind) { if pages[kind] == nil { await load() } }
         .refreshable { await load() }
         .onDisappear { ChatPlayer.shared.stop() }
@@ -415,63 +407,118 @@ struct SharedList: View {
 struct SearchList: View {
     var m: ChatModel
     @State private var q = ""
-    @State private var page: EntryPage?
-    @State private var asked = ""
-    @State private var busy = false
-    @State private var problem: String?
+    @State private var find: SearchFind
     @FocusState private var writing: Bool
+
+    init(m: ChatModel) {
+        self.m = m
+        let base = m.base
+        _find = State(initialValue: SearchFind(chat: m.key) { FindPaths.search(base, $0, before: $1) })
+    }
 
     private var words: String { q.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         VStack(spacing: 0) {
-            Field($q, "Search in \(m.title)", icon: Ph.magnifyingGlass).submitLabel(.search).focused($writing).asTyped()
-                .padding(.horizontal, 14).padding(.vertical, 8)
+            HStack(spacing: 8) {
+                Field($q, "Search in \(m.title)", icon: Ph.magnifyingGlass).submitLabel(.search).focused($writing).asTyped()
+                SpanMenu(find: find)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
             ScrollView {
-                if let page, !words.isEmpty {
+                if let page = find.page {
                     LazyVStack(spacing: 0) {
-                        ForEach(page.items) { e in
-                            Button { writing = false; Beetle.nav.openChat(m.key, at: e) } label: {
-                                FoundRow(who: m.sender(e), title: e.mine ? "You" : m.sender(e).label, e: e, q: asked)
+                        ForEach(page.items) { f in
+                            Button { writing = false; Beetle.nav.openChat(m.key, at: f.entry) } label: {
+                                FoundRow(who: m.sender(f.entry), title: f.entry.mine ? "You" : m.sender(f.entry).label, e: f.entry, line: f.line)
                             }
                             .listed()
                         }
-                        if page.older != nil { MoreMark(busy: busy) { Task { await more() } }.id(page.older) }
+                        if page.older != nil { MoreMark(busy: find.busy) { Task { await find.more() } }.id(page.older) }
                     }
                     .padding(.bottom, 24)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
             .overlay {
-                if words.isEmpty { EmptyView() }
-                else if let problem { Text(verbatim: problem).type(Txt.small).multilineTextAlignment(.center).padding(24) }
-                else if page == nil { Dots(color: Ui.faint) }
-                else if page?.items.isEmpty == true { Text(verbatim: "Nothing with “\(asked)”").type(Txt.small) }
+                if words.count > 1, find.page?.items.isEmpty != false {
+                    if let problem = find.problem { Text(verbatim: problem).type(Txt.small).multilineTextAlignment(.center).padding(24) }
+                    else if find.busy { Dots(color: Ui.faint) }
+                    else if find.page != nil { Text(verbatim: "Nothing with “\(find.q)”").type(Txt.small) }
+                }
             }
         }
         .background(Ui.background)
-        .onAppear { if page == nil { writing = true } }
-        .task(id: words) {
-            guard !words.isEmpty else { page = nil; problem = nil; return }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            let q = words
-            do {
-                let got = EntryPage(try await Beetle.api.get(FindPaths.search(m.base, q)))
-                guard !Task.isCancelled else { return }
-                page = got; asked = q; problem = nil
-            } catch { if !Task.isCancelled, !(error is CancellationError) { page = nil; problem = error.saying } }
+        .onAppear { if find.page == nil { writing = true } }
+        .task(id: words) { await find.look(words) }
+    }
+}
+
+/// The time a search looks in, beside its field.
+struct SpanMenu: View {
+    @Bindable var find: SearchFind
+
+    var body: some View {
+        Menu {
+            ForEach(Span.ready, id: \.0) { span, name in
+                Toggle(name, isOn: Binding(get: { find.span == span }, set: { _ in find.span = span }))
+            }
+            Toggle("Choose dates…", isOn: Binding(get: { if case .dates = find.span { return true }; return false }, set: { _ in find.choosing = true }))
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: find.span.label).type(Txt.small.color(find.span == .any ? Ui.secondary : Ui.accentStrong).weight(500)).lineLimit(1)
+                PhIcon(Ph.caretDown, size: 11, tint: find.span == .any ? Ui.textMuted : Ui.accentStrong)
+            }
+            .padding(.horizontal, 10).frame(height: Fit.pill)
+            .background(find.span == .any ? Ui.muted : Ui.accentSubtle, in: Shapes.avatar)
+            .contentShape(Shapes.avatar)
         }
+        .plainMenu()
+        .fixedSize()
+        .accessibilityLabel("Time: \(find.span.label)")
+        .beetleSheet(isPresented: $find.choosing) { SpanDates(find: find) }
+    }
+}
+
+/// From one day to another. Either can be left open.
+private struct SpanDates: View {
+    var find: SearchFind
+    @State private var from: Date?
+    @State private var to: Date?
+
+    var body: some View {
+        ChatSheetTitle("Choose dates")
+        VStack(spacing: 10) {
+            row("From", $from, Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date())
+            row("To", $to, Date())
+            Btn("Search", look: .accent, stretch: true) {
+                find.span = from == nil && to == nil ? .any : .dates(from, to)
+                find.choosing = false
+            }
+            .padding(.top, 8)
+        }
+        .padding(.horizontal, 20).padding(.bottom, 4)
+        .onAppear { if case .dates(let a, let b) = find.span { from = a; to = b } }
     }
 
-    private func more() async {
-        guard !busy, let before = page?.older else { return }
-        busy = true
-        defer { busy = false }
-        let q = asked
-        guard let got = try? await Beetle.api.get(FindPaths.search(m.base, q, before: before)), q == asked else { return }
-        page = page?.adding(EntryPage(got))
+    private func row(_ name: String, _ day: Binding<Date?>, _ first: Date) -> some View {
+        HStack(spacing: 8) {
+            Text(name).type(Txt.label)
+            Spacer(minLength: 0)
+            if let d = day.wrappedValue {
+                DatePicker(name, selection: Binding(get: { d }, set: { day.wrappedValue = $0 }), in: ...Date(), displayedComponents: .date).labelsHidden()
+                IconBtn(Ph.x, "Any day", tint: Ui.textMuted, size: Fit.side) { day.wrappedValue = nil }
+            } else {
+                Btn("Any day", look: .secondary) { day.wrappedValue = first }
+            }
+        }
+        .frame(minHeight: Fit.big)
     }
+}
+
+extension SearchFind {
+    /// Where every chat is searched, on a Beetle that can.
+    static func everywhere(_ q: String, _ before: String?) -> String? { Beetle.repo.features.search ? FindPaths.everywhere(q, before: before) : nil }
 }
 
 /// A message too far back to scroll to, on its own.

@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Beetle.Core;
 
 /// <summary>What a message's menu offers, in its order.</summary>
-public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Delete }
+public enum Act { Reply, Copy, Forward, Edit, Pin, Unpin, Select, Save, Reactions, Info, Inspect, Edits, Delete, Pack }
 
 /// <summary>An emoji given to a message, or (<paramref name="Remove"/>) taken back. <paramref name="Image"/>: a custom emoji's picture.</summary>
 public sealed record React(string Emoji, string? Image = null, bool Remove = false)
@@ -34,10 +34,23 @@ public static class Acts
         o.Add(Act.Select);
         if (Saved(e) is not null) o.Add(Act.Save);
         if (e.Reactions.Count > 0) o.Add(Act.Reactions);
+        if (StickerPacks.From(e.Attachments.FirstOrDefault(), f) is not null) o.Add(Act.Pack);
         o.Add(Act.Info);
         if (held && e.Edited) o.Add(Act.Edits);
         o.Add(Act.Inspect);
         if (held && e.Deletable) o.Add(Act.Delete);
+        return o;
+    }
+
+    /// <summary>
+    /// The same in four groups, as the menu has them: what is done with the message; what else there is (and what a silicon added
+    /// goes there); what is known of it; and deleting, by itself. (The Mac: ChatActs.groups. The web: messageItems in tab.js.)
+    /// </summary>
+    public static List<Act>[] Groups(IEnumerable<Act> all)
+    {
+        var o = new List<Act>[] { [], [], [], [] };
+        foreach (var a in all)
+            o[a switch { Act.Reply or Act.Copy or Act.Forward or Act.Edit or Act.Pin or Act.Unpin => 0, Act.Info or Act.Edits or Act.Inspect => 2, Act.Delete => 3, _ => 1 }].Add(a);
         return o;
     }
 

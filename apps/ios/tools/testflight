@@ -3,17 +3,35 @@
 # Every upload needs a new build number: bump CURRENT_PROJECT_VERSION in project.yml first.
 # Needs the team's App Store Connect key in ~/.appstoreconnect/private_keys/ and its issuer ID in
 # secrets/asc-issuer. Logs go to build/archive.log and build/export.log.
+#
+#   tools/testflight              archive it, then upload it
+#   tools/testflight archive      only the first, or `upload` for only the second: nothing is out before the upload
+#   WITHOUT_SCREEN=1 …            leaves out the part that films this device's screen for a call (BeetleScreen). Apple signs it
+#                                 only once somebody has put its app id in the app group: signed in to Xcode, or by hand under
+#                                 developer.apple.com, Identifiers, com.teamofsilicons.beetle.screen, App Groups. A key can't do
+#                                 that. Without the part the app doesn't offer to share a screen; it still shows those of others.
 set -e
 cd "$(dirname "$0")/.."
+what=${1:-both}
 K=$(ls ~/.appstoreconnect/private_keys/AuthKey_*.p8 | head -1)
 KID=$(basename "$K" .p8 | sed 's/AuthKey_//')
 ISS=$(cat secrets/asc-issuer)
-xcodegen >/dev/null
-mkdir -p build; rm -rf build/Beetle.xcarchive build/export
+mkdir -p build; rm -rf build/export
+if [ "$what" != upload ]; then
+if [ -n "$WITHOUT_SCREEN" ]; then
+  trap 'rm -f project.without.yml; xcodegen >/dev/null' EXIT
+  grep -v -e '- target: BeetleScreen$' -e 'RTCScreenSharingExtension:' -e 'RTCAppGroupIdentifier:' project.yml > project.without.yml
+  # the app group is named twice: for the app, and for the part itself, which is then not built
+  [ $(($(wc -l < project.yml) - $(wc -l < project.without.yml))) -eq 4 ] || { echo "project.yml names BeetleScreen differently now" >&2; exit 1; }
+  xcodegen --spec project.without.yml >/dev/null
+else xcodegen >/dev/null; fi
+rm -rf build/Beetle.xcarchive
 xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Release -destination 'generic/platform=iOS' \
   -archivePath build/Beetle.xcarchive -derivedDataPath build/dd-archive -allowProvisioningUpdates \
   -authenticationKeyPath "$K" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" -jobs 5 archive > build/archive.log 2>&1
 tail -2 build/archive.log
+fi
+[ "$what" = archive ] && exit
 xcodebuild -exportArchive -archivePath build/Beetle.xcarchive -exportOptionsPlist tools/export-appstore.plist -exportPath build/export \
   -allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" > build/export.log 2>&1
 tail -2 build/export.log

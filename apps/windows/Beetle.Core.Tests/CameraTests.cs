@@ -52,6 +52,18 @@ public sealed class FakeSight : ICallSight
     public async Task Publish(int width, int height) { Did.Add($"publish {width}x{height}"); if (Slow is { } s) await s.Task; else await Task.Yield(); Out = true; }
     public void Push(Nv12 p) => Pushed++;
     public Task Unpublish() { Did.Add("unpublish"); Out = false; return Task.CompletedTask; }
+    /// <summary>The screen's own way out, beside the camera's.</summary>
+    public sealed class Way(FakeSight of) : IWayOut
+    {
+        public bool Out;
+        public int Pushed;
+        public Task Publish(int width, int height) { of.Did.Add($"screen {width}x{height}"); Out = true; return Task.CompletedTask; }
+        public void Push(Nv12 p) => Pushed++;
+        public Task Unpublish() { of.Did.Add("no screen"); Out = false; return Task.CompletedTask; }
+    }
+    public Way Shown => _shown ??= new(this);
+    private Way? _shown;
+    public IWayOut Screen => Shown;
     public void Drawn(string who, int width, int height) => Did.Add($"{who} {width}x{height}");
     public void Films(string who, bool on = true) { if (on) Seen[who] = new VideoFeed(); else Seen.Remove(who); Changed?.Invoke(); }
 }
@@ -296,7 +308,7 @@ public class VideoCallTests
     private static J Media(string token = "k1", bool? sees = null) => J.Obj(("url", "ws://ring"), ("token", token), ("identity", "carbon:u-ana:pc"), ("silicon_video", sees is { } v ? (J)v : null));
 
     private sealed record Set(Temp T, FakeBeetle B, Hub Hub, Sound Audio, FakeCameras Eyes, Calls Calls) : IDisposable { public void Dispose() => T.Dispose(); }
-    private static Set Ready(J call)
+    private static Set Ready(J call, FakeCameras? screens = null)
     {
         var t = new Temp();
         var b = new FakeBeetle();
@@ -312,9 +324,210 @@ public class VideoCallTests
             J.Obj(("id", "d-2"), ("name", "Old laptop"), ("platform", "windows"), ("app", "Beetle"), ("reachable", false)),
             J.Obj(("id", "d-3"), ("name", "Pixel"), ("platform", "android"), ("app", "Ring"), ("reachable", true))]))));
         var (a, eyes) = (new Sound(), new FakeCameras());
-        return new Set(t, b, hub, a, eyes, new Calls(hub, a, eyes) { Beat = TimeSpan.FromMilliseconds(40) });
+        hub.Prefs["features"] = J.Obj(("addToCall", true), ("removeFromCall", true), ("joinCall", true), ("shareScreen", true));
+        hub.Repo.Restore();
+        return new Set(t, b, hub, a, eyes, new Calls(hub, a, eyes, screens) { Beat = TimeSpan.FromMilliseconds(40) });
     }
     private static async Task On(Set s, bool video = false) { s.Calls.Place("c:c2", "Noor", new Who("c:noor", "Noor"), false, video); await Until.True(() => s.Calls.Now?.Phase == CallPhase.On); }
+
+    // ---------- who comes to it, and who leaves ----------
+
+    /// <summary>The call Ana placed: who is on it, and who was rung, in order, each with how that went.</summary>
+    private static J Ours(J[] on, params (J Who, string State)[] rung) => J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("created_by", Person("c:ana", "Ana", "u-ana")["account"]),
+        ("participants", J.Arr([Person("c:ana", "Ana", "u-ana", identity: "carbon:u-ana:pc"), .. on])),
+        ("invitations", J.Arr(rung.Select((r, i) => J.Obj(("invitation_id", $"i{i + 1}"), ("state", r.State), ("from", Person("c:ana", "Ana", "u-ana")["account"]), ("to", r.Who["account"]))))));
+
+    [Fact]
+    public void Somebody_added_shows_at_once_and_it_is_said_when_they_do_not_come()
+    {
+        var now = Ours([Noor], (Noor, "accepted"));
+        using var s = Ready(now);
+        s.B.On("GET", "/api/calls/r1", _ => J.Obj(("call", now)));
+        var rings = new TaskCompletionSource<J>();
+        s.B.On("POST", "/api/calls/r1/invite", _ => rings.Task);
+        Pump.Run(async () =>
+        {
+            await On(s);
+            Assert.True(s.Calls.MayAdd);
+            Assert.Empty(s.Calls.Now!.People);
+            // Noor is on it already: nobody is rung twice.
+            s.Calls.Add([new Who("c:noor", "Noor")]);
+            s.Calls.Add([new Who("si:scout", "Scout"), new Who("si:juno", "Juno")]);
+            Assert.Equal(["Noor True", "Scout False", "Juno False"], s.Calls.Now!.People.Select(f => $"{f.Who.Label} {f.On}"));
+            Assert.Equal(("Noor, Scout and Juno", true), (s.Calls.Now.Title, s.Calls.Now.Group));
+            Assert.Equal("Ringing Scout and Juno…", s.Calls.Now.StillRung());
+            await Until.True(() => s.B.Heard.Any(h => h.Path == "/api/calls/r1/invite"));
+            var ask = Assert.Single(s.B.Heard, h => h.Path == "/api/calls/r1/invite").Body;
+            Assert.Equal(["si:scout", "si:juno"], ask["to"].Items.Select(x => x.Text));
+            Assert.False(ask.S("key").IsBlank());
+            now = Ours([Noor], (Noor, "accepted"), (Scout, "ringing"), (Juno, "busy"));
+            rings.SetResult(J.Obj(("call", now), ("notRung", J.Arr([J.Obj(("id", "si:juno"), ("name", "Juno"), ("code", "busy"), ("message", "Juno is on another call."))]))));
+            await Until.True(() => s.Calls.Now!.Note == "Juno is on another call.");
+            Assert.Equal(["Noor", "Scout"], s.Calls.Now!.People.Select(f => f.Who.Label));
+            Assert.Equal("Noor and Scout", s.Calls.Now.Title);
+            now = Ours([Noor], (Noor, "accepted"), (Scout, "declined"), (Juno, "busy"));
+            await Until.True(() => s.Calls.Now!.Note == "Scout declined.");
+            Assert.Equal(("Noor", false), (s.Calls.Now!.Title, s.Calls.Now.Group));
+            Assert.Empty(s.Calls.Now.People);
+        });
+    }
+
+    [Fact]
+    public void Adding_that_fails_takes_them_away_again_and_says_why()
+    {
+        using var s = Ready(Ours([Noor], (Noor, "accepted")));
+        s.B.On("POST", "/api/calls/r1/invite", _ => new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"error":{"code":"forbidden","message":"You are not on this call."}}""") });
+        Pump.Run(async () =>
+        {
+            await On(s);
+            s.Calls.Add([new Who("si:scout", "Scout")]);
+            Assert.Equal(2, s.Calls.Now!.People.Count);
+            await Until.True(() => s.Calls.Now!.Note?.StartsWith("You are not on this call.", StringComparison.Ordinal) == true);
+            Assert.Empty(s.Calls.Now!.People);
+            Assert.Equal("Noor", s.Calls.Now.Title);
+        });
+    }
+
+    [Fact]
+    public void One_is_taken_off_the_call_and_the_ring_of_another_stops()
+    {
+        var now = Ours([Noor, Scout], (Noor, "accepted"), (Scout, "accepted"), (Juno, "ringing"));
+        using var s = Ready(now);
+        s.B.On("GET", "/api/calls/r1", _ => J.Obj(("call", now)));
+        s.B.On("POST", "/api/calls/r1/remove", a =>
+        {
+            now = a.Body.S("to") == "si:scout" ? Ours([Noor], (Noor, "accepted"), (Scout, "accepted"), (Juno, "ringing")) : Ours([Noor], (Noor, "accepted"), (Scout, "accepted"), (Juno, "cancelled"));
+            return J.Obj(("call", now));
+        });
+        Pump.Run(async () =>
+        {
+            await On(s);
+            await Until.True(() => s.Calls.Now!.People.Count == 3);
+            var (scout, juno) = (s.Calls.Now!.People[1], s.Calls.Now.People[2]);
+            Assert.True(s.Calls.MayRemove(scout) && s.Calls.MayRemove(juno));
+            s.Calls.Remove(scout);
+            await Until.True(() => s.Calls.Now!.Note == "Scout was removed from the call.");
+            Assert.Equal(["Noor", "Juno"], s.Calls.Now!.People.Select(f => f.Who.Label));
+            s.Calls.Remove(juno);
+            await Until.True(() => s.Calls.Now!.Note == "Stopped ringing Juno.");
+            Assert.Equal(("Noor", 0), (s.Calls.Now!.Title, s.Calls.Now.People.Count));
+        });
+    }
+
+    [Fact]
+    public void Being_taken_off_ends_it_here_and_says_so()
+    {
+        var now = Ours([Noor], (Noor, "accepted"));
+        using var s = Ready(now);
+        s.B.On("GET", "/api/calls/r1", _ => J.Obj(("call", now)));
+        Pump.Run(async () =>
+        {
+            await On(s, true);
+            await Until.True(() => s.Eyes.Lit == 1);
+            now = J.Parse(now.ToString().Replace("\"participants\":[{\"state\":\"joined\"", "\"participants\":[{\"removed\":true,\"state\":\"left\"", StringComparison.Ordinal))!;
+            await Until.True(() => s.Calls.Now is { Over: true });
+            Assert.Equal("You were removed from the call", s.Calls.Now!.Words);
+            await Until.True(() => s.Eyes.Lit == 0);
+            Assert.DoesNotContain(s.B.Heard, h => h.Path == "/api/calls/r1/leave");
+        });
+    }
+
+    [Fact]
+    public void A_groups_call_that_goes_on_can_be_joined_and_calling_the_group_does_that()
+    {
+        using var s = Ready(Ours([Noor, Scout], (Noor, "accepted"), (Scout, "accepted")));
+        s.B.On("POST", "/api/calls/r1/join", _ => J.Obj(("call", Ours([Noor, Scout], (Noor, "accepted"), (Scout, "accepted"))), ("media", Media())));
+        Pump.Run(async () =>
+        {
+            var said = 0;
+            s.Calls.Changed += () => said++;
+            s.Hub.Repo.OnFeed(J.Obj(("type", "call.open"), ("open", J.Arr([J.Obj(("ringid", "r1"), ("cid", "c2"), ("count", 2), ("on", J.Arr([J.Obj(("id", "c:noor"), ("name", "Noor Khan")), J.Obj(("id", "si:scout"), ("name", "Scout"))])))]))));
+            Assert.Equal((1, "Noor and Scout are on a call"), (said, s.Calls.Going("c:c2")?.Words()));
+            Assert.Null(s.Calls.Going("c:c3"));
+            s.Calls.Place("c:c2", "Trip", new Who("c:c2", "Trip"), true);
+            Assert.Equal(CallPhase.Joining, s.Calls.Now!.Phase);
+            await Until.True(() => s.Calls.Now!.Phase == CallPhase.On);
+            Assert.Equal(("Trip", 2), (s.Calls.Now!.Title, s.Calls.Now.People.Count));
+            Assert.Null(s.Calls.Going("c:c2"));
+            Assert.DoesNotContain(s.B.Heard, h => h.Path == "/api/chats/c2/call" && h.Method == "POST");
+            Assert.True(s.B.Heard.Single(h => h.Path == "/api/calls/r1/join").Body.B("silicon_video"));
+            // It is over, or everybody left.
+            s.Hub.Repo.OnFeed(J.Obj(("type", "call.open"), ("open", J.Arr([]))));
+            Assert.Empty(s.Calls.AllGoing);
+        });
+    }
+
+    // ---------- the screen ----------
+
+    [Fact]
+    public void The_screen_goes_out_in_the_cameras_place_and_the_camera_in_the_screens()
+    {
+        var screens = new FakeCameras();
+        using var s = Ready(Call("active", true, Noor, Scout), screens);
+        s.B.On("POST", "/api/chats/c2/call", J.Obj(("call", Call("active", true, Noor, Scout)), ("media", Media(sees: true))));
+        Pump.Run(async () =>
+        {
+            await On(s, true);
+            await Until.True(() => s.Eyes.Lit == 1 && s.Calls.Now!.Shares);
+            var room = s.Audio.Room;
+            s.Calls.Share("back");
+            await Until.True(() => screens.Lit == 1 && room.Shown.Out);
+            Assert.Equal(("back", 0, false), (screens.Now.Id, s.Eyes.Lit, room.Out));
+            Assert.True(s.Calls.Sharing);
+            Assert.Equal("You’re sharing your screen. Scout can see it", s.Calls.Shown);
+            Assert.Null(s.Calls.SeenBy);
+            screens.Now.Show();
+            Assert.Equal((1, 0), (room.Shown.Pushed, room.Pushed));
+            // The connection drops: it goes into the room that is joined next, the same screen.
+            s.B.On("POST", "/api/calls/r1/media", J.Obj(("media", Media("k2", true))));
+            s.Audio.Drop();
+            await Until.True(() => s.Audio.Sight is not null && s.Audio.Room != room && s.Audio.Room.Shown.Out && screens.Lit == 1);
+            Assert.Equal("back", screens.Now.Id);
+            room = s.Audio.Room;
+            s.Calls.Film(true);
+            await Until.True(() => s.Eyes.Lit == 1 && room.Out);
+            Assert.Equal((0, false, false), (screens.Lit, room.Shown.Out, s.Calls.Sharing));
+            Assert.Null(s.Calls.Shown);
+            Assert.Equal("Scout can see your video", s.Calls.SeenBy);
+            s.Calls.Share("front");
+            await Until.True(() => screens.Lit == 1 && s.Eyes.Lit == 0);
+            s.Calls.Unshare();
+            await Until.True(() => screens.Lit == 0 && !room.Shown.Out);
+            Assert.Equal(0, s.Eyes.Lit);
+            s.Calls.Share("front");
+            await Until.True(() => room.Shown.Out);
+            s.Calls.End();
+            await Until.True(() => screens.Lit == 0);
+        });
+        Assert.DoesNotContain("two at once", screens.Did);
+    }
+
+    [Fact]
+    public void A_screen_that_can_not_be_shown_is_said_and_an_older_Ring_has_no_button_for_one()
+    {
+        var screens = new FakeCameras();
+        screens.Wrong["gone"] = CameraTrouble.NotFound;
+        using (var s = Ready(Call("active", true, Noor), screens)) Pump.Run(async () =>
+        {
+            await On(s);
+            await Until.True(() => s.Calls.Now!.Shares);
+            s.Calls.Share("gone");
+            await Until.True(() => s.Calls.Now!.Trouble == CameraTrouble.NotShared);
+            Assert.False(s.Calls.Sharing);
+            Assert.Equal("Your screen could not be shared.", CameraException.Words(CameraTrouble.NotShared));
+        });
+        using var old = Ready(Call("active", true, Noor), screens);
+        old.Hub.Prefs["features"] = J.Obj(("dm", true));
+        old.Hub.Repo.Restore();
+        Pump.Run(async () =>
+        {
+            await On(old);
+            await Until.True(() => old.Calls.Now!.Films);
+            Assert.False(old.Calls.Now!.Shares || old.Calls.MayAdd);
+            old.Calls.Share("front");
+            Assert.Equal(0, screens.Lit);
+        });
+    }
 
     [Fact]
     public void A_video_call_says_so_and_a_call_with_sound_can_have_a_camera_later()

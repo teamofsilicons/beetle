@@ -1,6 +1,5 @@
 import SwiftUI
 import AVFoundation
-import CryptoKit
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -28,9 +27,6 @@ enum ChatFiles {
         try? dir.setResourceValues(values)
         return dir
     }()
-    private static var fetched: URL {
-        Config.caches.appendingPathComponent("chat-files", isDirectory: true)
-    }
 
     private static func safe(_ name: String) -> String {
         let n = name.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,18 +62,50 @@ enum ChatFiles {
     }
 
     /// A message's file, here: fetched from Beetle once, then kept for a while.
-    static func local(_ a: Attachment) async throws -> URL {
+    static func local(_ a: Attachment, download: Bool = true) async throws -> URL {
         if let l = localFile(a) { return l }
+        guard let owner = SessionStore.shared.owner else { throw CancellationError() }
         let address = chatSrc(a)
         // A Briefcase path can change contents or permissions since a previous save.
         if OpenLinks.briefcaseFile(a) != nil { return try await OpenFile.fetch(address, name: a.name) }
-        let dir = fetched.appendingPathComponent(SHA256.hash(data: Data(address.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined(), isDirectory: true)
         var name = safe(a.name.isBlank ? "file" : a.name)
         if (name as NSString).pathExtension.isEmpty, let ext = a.mime.flatMap({ UTType(mimeType: $0)?.preferredFilenameExtension }) { name += "." + ext }
-        let file = dir.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: file.path) { return file }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return try await OpenFile.fetch(address, name: name, cache: file)
+        return try await MediaDisk.shared.local(address,name: name,owner: owner,download: download) { [name] file in
+            do { let got = try await OpenFile.fetch(address, name: name, cache: file); FileShut.heard(address, nil); return got } catch {
+                if let why = (error as? ApiError).flatMap(FileRefusal.init) { FileShut.heard(address, why) }
+                throw error
+            }
+        }
+    }
+
+    static func automatic(_ a: Attachment, unmetered: Bool) -> Bool {
+        if a.kind == "image" || a.kind == "gif" || a.sticker != nil || a.voice { return true }
+        guard unmetered, let size = a.size else { return false }
+        return (1...20 * 1024 * 1024).contains(size)
+    }
+
+    private static let posters: NSCache<NSURL, NativeImage> = {
+        let cache = NSCache<NSURL, NativeImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    static func nearby(_ a: Attachment) async -> NativeImage? {
+        guard !a.url.isEmpty, OpenLinks.briefcaseFile(a) == nil else { return nil }
+        if a.kind == "image" || a.kind == "gif" {
+            return await Pictures.shared.image(chatSrc(a,preview: a.kind == "gif"),pixels: 720)
+        }
+        let download = automatic(a, unmetered: await ChatBackfill.shared.unmetered)
+        let owner = SessionStore.shared.owner
+        guard let file = try? await local(a,download: download), a.kind == "video", !Task.isCancelled else { return nil }
+        if let image = posters.object(forKey: file as NSURL) { return image }
+        let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        maker.appliesPreferredTrackTransform = true
+        maker.maximumSize = CGSize(width: 720,height: 960)
+        guard let frame = try? await maker.image(at: .zero), owner == SessionStore.shared.owner else { return nil }
+        let image = NativeImage.of(frame.image)
+        posters.setObject(image, forKey: file as NSURL, cost: frame.image.bytesPerRow * frame.image.height)
+        return image
     }
 
     /// The file as it is here already: one the carbon picked here that is still around.
@@ -97,25 +125,21 @@ enum ChatFiles {
 
     /// Now and then: what is old goes.
     nonisolated static func sweep() {
-        let outDir = out, inDir = fetched
         DispatchQueue.global(qos: .utility).async {
             let fm = FileManager.default
             let kept = Drafts.shared.keptFolders()
-            for (dir, days) in [(outDir, 2.0), (inDir, 14.0), (Config.pictures, 14.0)] {
-                for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
-                    if dir == outDir && kept?.contains(f.lastPathComponent) != false { continue }
-                    guard let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
-                    if Date().timeIntervalSince(at) > days * 86_400 { try? fm.removeItem(at: f) }
-                }
+            for f in (try? fm.contentsOfDirectory(at: out, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+                guard kept?.contains(f.lastPathComponent) == false,
+                      let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { continue }
+                if Date().timeIntervalSince(at) > 2 * 86_400 { try? fm.removeItem(at: f) }
             }
         }
     }
 
     nonisolated static func clearCache() {
-        let inDir = fetched
-        DispatchQueue.global(qos: .utility).async {
-            try? FileManager.default.removeItem(at: inDir)
-        }
+        Pictures.shared.clear()
+        posters.removeAllObjects()
+        ChatPicture.kept.removeAllObjects()
     }
 }
 
@@ -135,29 +159,36 @@ struct ChatPicture: View {
     var pixels: CGFloat = 0
     var fit = false
     @State private var mine: NativeImage?
+    @State private var missing = false
 
-    private static let kept = NSCache<NSString, NativeImage>()
+    fileprivate static let kept = NSCache<NSString, NativeImage>()
 
     var body: some View {
-        if let file = ChatFiles.localFile(a) {
+        if let path = a.local, a.gif == nil, !missing {
             ZStack {
-                if let img = mine ?? Self.kept.object(forKey: file.path as NSString) {
+                if let img = mine ?? Self.kept.object(forKey: path as NSString) {
                     if img.moves { AnimatedPicture(image: img, fit: fit) } else { Image(native: img).resizable().aspectRatio(contentMode: fit ? .fit : .fill) }
                 } else {
                     Ui.muted
                 }
             }
-            .task(id: file) {
-                if let hit = Self.kept.object(forKey: file.path as NSString) { mine = hit; return }
-                let px = pixels
+            .task(id: path) {
+                if let hit = Self.kept.object(forKey: path as NSString) { mine = hit; return }
+                let px = pixels, attachment = a, owner = SessionStore.shared.owner
                 let img = await Task.detached(priority: .userInitiated) { () -> NativeImage? in
-                    guard let d = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+                    guard let file = ChatFiles.localFile(attachment),
+                          let d = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
                     return Pictures.decode(d, pixels: px)
                 }.value
-                if let img { Self.kept.setObject(img, forKey: file.path as NSString); mine = img }
+                guard !Task.isCancelled, owner == SessionStore.shared.owner else { return }
+                if let img { Self.kept.setObject(img, forKey: path as NSString); mine = img }
+                else { missing = true }
             }
         } else {
-            RemoteImage(chatSrc(a, preview: preview), pixels: pixels, fit: fit) { Ui.muted }
+            let src = chatSrc(a, preview: preview), shut = FileShut.shared
+            if let why = shut.why(src) { ShutPicture(why: why).onAppear { shut.seen(src) } } else {
+                RemoteImage(src, pixels: pixels, fit: fit) { Ui.muted }.id(shut.tries[src] ?? 0)
+            }
         }
     }
 }
@@ -210,7 +241,8 @@ final class ChatPlayer: NSObject, AVAudioPlayerDelegate {
             } catch {
                 if fetching == id {
                     stop()
-                    Toast.show((error as? ApiError)?.saying ?? "That can’t be played.")
+                    // Why Beetle won't give it is said in its bubble.
+                    if (error as? ApiError).flatMap(FileRefusal.init) == nil { Toast.show((error as? ApiError)?.saying ?? "That can’t be played.") }
                 }
             }
         }
@@ -414,6 +446,7 @@ struct ChatAudio: View {
             } else if !a.voice && !a.name.isBlank {
                 Text(a.name).type(Txt.tiny.color(ink.opacity(0.8))).lineLimit(1).padding(.leading, 10).padding(.bottom, 2)
             }
+            ShutLine(address: id, ink: ink.opacity(0.8)).padding(.leading, 10).padding(.top, 2).padding(.bottom, 4)
         }
         .padding(.leading, 6).padding(.trailing, 14).padding(.vertical, 6)
         .frame(minWidth: 200, maxWidth: 280, alignment: .leading)

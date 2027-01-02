@@ -23,18 +23,18 @@ struct ChatsScreen: View {
     }
 
     /// People who wrote first and wait for an answer.
-    private var waiting: Int { repo.invitations.count { $0.kind == "request" } + repo.items.count(where: \.request) }
+    private var waiting: Int { repo.invitations.count { $0.kind == "request" } + repo.items.count(where: \.request) + SiliconAsks.shared.waiting.count }
 
     var body: some View {
         let pins = shown.filter { $0.pin != nil }
         List {
             AppUpdateBanner().plain()
             if repo.needsHome {
-                Button { HomePage.open() } label: {
+                Button { nav.home() } label: {
                     HStack(spacing: 12) {
-                        PhIcon(repo.homeHasAccounts ? Ph.houseSimple : Ph.desktop, size: 22, tint: Ui.accent)
+                        PhIcon(Ph.houseSimple, size: 22, tint: Ui.accent)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(repo.homeHasAccounts ? "Sign in to your AI accounts" : "Set up your Home on a computer").type(Txt.label.color(Ui.accentStrong))
+                            Text(repo.homeHasAccounts ? "Sign in to your AI accounts" : "Connect an AI account").type(Txt.label.color(Ui.accentStrong))
                             Text("So your silicons have something to think with").type(Txt.small.color(Ui.accentStrong.opacity(0.75)))
                         }
                         Spacer(minLength: 0)
@@ -46,12 +46,12 @@ struct ChatsScreen: View {
                 .buttonStyle(.plain)
                 .plain(insets: EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
             }
-            if repo.items.count > 1 || !repo.invitations.isEmpty {
+            if repo.items.count > 1 || !repo.invitations.isEmpty || waiting > 0 {
                 Pills(items: ChatsKind.allCases.map { ($0, $0 == .requests && waiting > 0 ? "\($0.label) \(waiting)" : $0.label) }, on: $kind)
                     .padding(.vertical, 6).plain()
             }
             if filter.isEmpty {
-                if kind == .requests { requests } else if kind == .all { invitations }
+                if kind == .requests { ForEach(SiliconAsks.shared.waiting) { SiliconAskRow(ask: $0).plain() }; requests; SiliconAskBlocked().plain() } else if kind == .all { invitations }
             }
             ForEach(pins) { item in row(item) }
                 .onMove { from, to in
@@ -71,29 +71,33 @@ struct ChatsScreen: View {
                 }
                 .padding(.top, 40)
                 .plain()
-            } else if !filter.isEmpty && shown.isEmpty && !find.busy && find.page?.items.isEmpty != false {
-                Text("Nothing with “\(filter)”").type(Txt.small).frame(maxWidth: .infinity).padding(.top, 40).plain()
             } else if filter.isEmpty && shown.isEmpty && kind != .all && (kind != .requests || waiting == 0) {
                 Text(kind.none).type(Txt.small).frame(maxWidth: .infinity).padding(.top, 40).plain()
             }
             if !filter.isEmpty && kind != .requests { ChatsFoundRows(find: find) }
+            if !filter.isEmpty && shown.isEmpty && !repo.items.isEmpty && !find.busy && find.page?.items.isEmpty != false {
+                Text("Nothing with “\(filter)”").type(Txt.small).frame(maxWidth: .infinity).padding(.top, 40).plain()
+            }
             if let err = repo.railError, repo.items.isEmpty {
                 Text(err).type(Txt.small.color(Ui.warning)).padding(18).plain()
             }
         }
         .listStyle(.plain)
+        .safeAreaInset(edge: .bottom, spacing: 0) { SettingsFoot() }
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)
         .navigationTitle("Chats")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $filter, isPresented: Binding(get: { nav.finding }, set: { nav.finding = $0 }), placement: .navigationBarDrawer(displayMode: .automatic), prompt: repo.features.search ? "Search chats and messages" : "Search")
+        .autocorrectionDisabled()
         .task(id: filter) { await find.look(filter) }
         .refreshable {
             async let a: Void = repo.loadRail()
             async let b: Void = repo.loadInbox()
             async let c: HomeView? = repo.loadHome()
-            _ = await (a, b, c)
+            async let d: Void = SiliconAsks.shared.load()
+            _ = await (a, b, c, d)
         }
         // The last one answered: back to the chats.
         .onChange(of: waiting) { _, n in if n == 0, kind == .requests { withAnimation(.snappy(duration: 0.22)) { kind = .all } } }
@@ -135,13 +139,6 @@ struct ChatsScreen: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if pins.count > 1 && filter.isEmpty { EditButton() }
             }
-            ToolbarItem(placement: .topBarLeading) {
-                Button { nav.go(.settings) } label: {
-                    if let a = repo.me?.account { Avatar(a.who, size: 30) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Settings")
-            }
         }
     }
 
@@ -164,7 +161,7 @@ struct ChatsScreen: View {
     }
 
     @ViewBuilder private var invitations: some View {
-        let asked = repo.invitations.count { $0.kind == "request" }, waiting = repo.invitations.filter { $0.kind != "request" }
+        let asked = repo.invitations.count { $0.kind == "request" } + SiliconAsks.shared.waiting.count, waiting = repo.invitations.filter { $0.kind != "request" }
         if asked > 0 {
             Button { withAnimation(.snappy(duration: 0.22)) { kind = .requests } } label: {
                 HStack(spacing: 10) {
@@ -262,6 +259,7 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.name).type(Txt.label.size(16).weight(item.unread > 0 ? 650 : 550)).lineLimit(1)
+                    if item.isGroup { CallGoingMark(key: item.key, size: 14) }
                     if item.pin != nil { PhIcon(Ph.pushPin, size: 13, tint: Ui.faint) }
                     if item.muted {
                         PhIcon(Ph.bellSlash, size: 13, tint: Ui.faint).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
@@ -277,7 +275,7 @@ struct ChatRow: View {
                         if draft != nil {
                             Text("Draft").type(Txt.small.size(14).color(Ui.accentStrong).weight(600))
                                 .fixedSize(horizontal: true, vertical: false)
-                        }
+                        } else if item.last?.call == true { ChatMissedMark(size: 14) }
                         Text(verbatim: words).type(Txt.small.size(14).color(item.unread > 0 ? Ui.soft : Ui.textMuted))
                             .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -300,7 +298,7 @@ struct ChatRow: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.name)\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
+        .accessibilityLabel("\(item.name)\(item.isGroup && Beetle.calls.going(item.key) != nil ? ", on a call" : "")\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
     }
 }
 
@@ -385,28 +383,95 @@ struct NewChatScreen: View {
 
     private var repo = Beetle.repo
     private var nav: Nav { Beetle.nav }
-    @State private var q = ""
-    @State private var found: [Who] = []
     @State private var picked: [Who] = []
     @State private var name = ""
     @State private var busy = false
-    @FocusState private var searching: Bool
 
     /// Written out: before Swift 6.4 a private property with a value makes the one Swift writes private too.
     init(group: Bool = false) { self.group = group }
 
-    private var mineSilicons: [RailItem] { repo.items.filter { $0.isSilicon } }
+    var body: some View {
+        PeoplePicker(picked: $picked, unfinished: true) {
+            if group {
+                Field($name, "Group name", icon: Ph.usersThree)
+                Text("Name the group or choose at least two people.").type(Txt.tiny)
+            }
+        } below: {
+            if !group && picked.count > 1 { Field($name, "Group name (optional)", icon: Ph.usersThree) }
+        } first: {
+            if !group && repo.me?.member == true {
+                Button { nav.go(.newSilicon(resume: nil)) } label: {
+                    HStack(spacing: 12) {
+                        PhIcon(Ph.plus, size: 18, tint: Ui.soft).frame(width: 40, height: 40).background(Ui.muted, in: Shapes.avatar)
+                        Text("New silicon").type(Txt.label)
+                        Spacer()
+                        PhIcon(Ph.caretRight, size: 16, tint: Ui.faint)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                }
+                .buttonStyle(RowPress())
+            }
+        }
+        .navigationTitle(group ? "New group" : "New chat")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: start) {
+                    if busy { ProgressView() } else { Text(group ? "Create" : picked.count > 1 ? "Start group" : "Start").type(Txt.label.color(ready ? Ui.accent : Ui.faint).weight(600)) }
+                }
+                .disabled(!ready || busy)
+            }
+        }
+    }
+
+    private func start() {
+        guard ready, !busy else { return }
+        // One of the carbon's own silicons here already has its chat.
+        if !group, picked.count == 1, let mine = repo.items.first(where: { $0.isSilicon && $0.accountId == picked[0].id }) {
+            if mine.unfinished { nav.openSilicon(mine.key, unfinished: true) } else { nav.openChat(mine.key) }
+            return
+        }
+        busy = true
+        Task {
+            do {
+                let chat = try await Beetle.api.post("/api/chats", .of(["members": picked.map(\.id), "title": (group || picked.count > 1) && !title.isEmpty ? title : nil]))
+                guard let cid = chat.so("id") else { throw ApiError(status: 500, code: "no_chat", message: "That chat couldn’t be started.") }
+                await repo.loadRail()
+                nav.openChat("c:\(cid)")
+            } catch { Toast.show(error.saying) }
+            busy = false
+        }
+    }
+}
+
+/// A search field, who was picked, and the silicons and people to pick from.
+struct PeoplePicker<Above: View, Below: View, First: View>: View {
+    @Binding var picked: [Who]
+    /// Not offered, by their ids; and how many can be picked.
+    var without: Set<String> = []
+    var most = Int.max
+    /// Silicons that are still being made are in it too.
+    var unfinished = false
+    @ViewBuilder var above: () -> Above
+    @ViewBuilder var below: () -> Below
+    /// Before everybody else, while nothing is typed or picked.
+    @ViewBuilder var first: () -> First
+    @State private var q = ""
+    @State private var found: [Who] = []
+
+    private var silicons: [Who] { Beetle.repo.items.filter { $0.isSilicon && (unfinished || !$0.unfinished) && !without.contains($0.who.id) }.map(\.who) }
+    /// Before anything is typed, the carbon's own silicons are in the list above this one.
+    private var others: [Who] {
+        let above = q.isBlank ? Set(silicons.map(\.id)) : []
+        return found.filter { !without.contains($0.id) && !above.contains($0.id) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                if group {
-                    Field($name, "Group name", icon: Ph.usersThree)
-                    Text("Name the group or choose at least two people.").type(Txt.tiny)
-                }
+                above()
                 Field($q, "Name or id (c:ana, si:scout)", icon: Ph.magnifyingGlass, submit: .search)
-                    .focused($searching)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
                 if !picked.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -426,89 +491,47 @@ struct NewChatScreen: View {
                         }
                     }
                 }
-                if !group && picked.count > 1 { Field($name, "Group name (optional)", icon: Ph.usersThree) }
+                below()
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: 680)
             .animation(.snappy(duration: 0.25), value: picked)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if !group && q.isBlank && picked.isEmpty && repo.me?.member == true {
-                        Button { nav.go(.newSilicon(resume: nil)) } label: {
-                            HStack(spacing: 12) {
-                                PhIcon(Ph.plus, size: 18, tint: Ui.soft).frame(width: 40, height: 40).background(Ui.muted, in: Shapes.avatar)
-                                Text("New silicon").type(Txt.label)
-                                Spacer()
-                                PhIcon(Ph.caretRight, size: 16, tint: Ui.faint)
-                            }
-                            .padding(.horizontal, 14).padding(.vertical, 8)
-                        }
-                        .buttonStyle(RowPress())
-                    }
-                    if q.isBlank && !mineSilicons.isEmpty {
+                    if q.isBlank && picked.isEmpty { first() }
+                    if q.isBlank && !silicons.isEmpty {
                         SectionLabel("Your silicons").padding(.horizontal, 14)
-                        ForEach(mineSilicons) { s in
-                            PersonRow(who: s.who, on: picked.contains { $0.id == s.accountId }) { toggle(s.who) }
-                        }
+                        ForEach(silicons, content: row)
                     }
-                    if !found.isEmpty { SectionLabel(q.isBlank ? "People you know" : "Found").padding(.horizontal, 14) }
-                    ForEach(found) { w in
-                        PersonRow(who: w, on: picked.contains { $0.id == w.id }) { toggle(w) }
-                    }
+                    if !others.isEmpty { SectionLabel(q.isBlank ? "People you know" : "Found").padding(.horizontal, 14) }
+                    ForEach(others, content: row)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
         }
         .background(Ui.background)
-        .navigationTitle(group ? "New group" : "New chat")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: start) {
-                    if busy { ProgressView() } else { Text(group ? "Create" : picked.count > 1 ? "Start group" : "Start").type(Txt.label.color(ready ? Ui.accent : Ui.faint).weight(600)) }
-                }
-                .disabled(!ready || busy)
-            }
-        }
         .task(id: q) {
             try? await Task.sleep(nanoseconds: 200_000_000)
             if Task.isCancelled { return }
-            let v = q.trimmingCharacters(in: .whitespaces)
-            let people = ((try? await Beetle.api.get("/api/people/search?q=\(v.enc)"))?.list("items", Who.init)) ?? []
-            var exact: Who?
-            if v.lowercased().wholeMatch(of: /(c|si):[a-z0-9][a-z0-9_.-]{0,62}/) != nil {
-                exact = (try? await Beetle.api.get("/api/people/lookup?q=\(v.lowercased().enc)"))?.opt("account", Who.init)
-            }
-            if Task.isCancelled { return }
-            var seen = Set<String>()
-            // Before anything is typed, the carbon's own silicons are in the list above this one.
-            if v.isEmpty { seen = Set(mineSilicons.compactMap(\.accountId)) }
-            found = ((exact.map { [$0] } ?? []) + people).filter { !$0.me && seen.insert($0.id).inserted }
+            let got = await FindPeople.search(q)
+            if !Task.isCancelled { found = got }
         }
+    }
+
+    private func row(_ w: Who) -> some View {
+        let on = picked.contains { $0.id == w.id }
+        return PersonRow(who: w, on: on) { toggle(w) }.disabled(!on && picked.count >= most)
     }
 
     private func toggle(_ w: Who) {
         Feel.tick()
-        if let i = picked.firstIndex(where: { $0.id == w.id }) { picked.remove(at: i) } else { picked.append(w); q = "" }
+        if let i = picked.firstIndex(where: { $0.id == w.id }) { picked.remove(at: i) } else if picked.count < most { picked.append(w); q = "" }
     }
+}
 
-    private func start() {
-        guard ready, !busy else { return }
-        // One of the carbon's own silicons here already has its chat.
-        if !group, picked.count == 1, let mine = mineSilicons.first(where: { $0.accountId == picked[0].id }) {
-            if mine.unfinished { nav.openSilicon(mine.key, unfinished: true) } else { nav.openChat(mine.key) }
-            return
-        }
-        busy = true
-        Task {
-            do {
-                let chat = try await Beetle.api.post("/api/chats", .of(["members": picked.map(\.id), "title": (group || picked.count > 1) && !title.isEmpty ? title : nil]))
-                guard let cid = chat.so("id") else { throw ApiError(status: 500, code: "no_chat", message: "That chat couldn’t be started.") }
-                await repo.loadRail()
-                nav.openChat("c:\(cid)")
-            } catch { Toast.show(error.saying) }
-            busy = false
-        }
+extension PeoplePicker where Above == EmptyView, Below == EmptyView, First == EmptyView {
+    init(picked: Binding<[Who]>, without: Set<String>, most: Int) {
+        self.init(picked: picked, without: without, most: most) { EmptyView() } below: { EmptyView() } first: { EmptyView() }
     }
 }
 

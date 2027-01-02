@@ -19,7 +19,6 @@
 .home-tab:hover { color: var(--foreground); }
 .home-tabs .more-select { margin: 0 0 6px auto; min-width: 0; color: var(--text-secondary); border-color: var(--border); max-width: 210px; }
 .home-page h2 { font-size: 17px; font-weight: 500; }
-.home-page .home-first h2 { font-size: 22px; line-height: 1.15; }
 .home-page .acct { gap: 12px; padding: 12px; }
 .home-page .col-head { padding: 4px; }
 .home-page .acct-add.lone { height: 60px; }

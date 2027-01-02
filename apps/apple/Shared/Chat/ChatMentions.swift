@@ -67,6 +67,12 @@ final class Mentions {
         return inWords.all(text).map { ns.substring(with: $0.range(at: 2)) }
     }
 
+    /// The words with everybody they name by the name they have here. An id without one stays an id.
+    static func said(_ text: String, _ names: (String) -> Who?) -> String {
+        guard text.contains("@") else { return text }
+        return inWords.replace(text) { m in "\(m[1])@\(names(m[2])?.name.nilIfBlank ?? m[2])" }
+    }
+
     /// Ids nobody here has a name for are asked about, once each: a contact's saved name is shown
     /// where their id was written, and an id that is no contact stays an id.
     func resolve(_ ids: Set<String>) {

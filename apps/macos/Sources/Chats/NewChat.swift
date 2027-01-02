@@ -3,10 +3,7 @@ import SwiftUI
 /// Starting a chat with one person or silicon, or a group.
 struct NewChat: View {
     var group: Bool
-    private var repo = Beetle.repo
     @Environment(\.dismiss) private var dismiss
-    @State private var q = ""
-    @State private var found: [Who] = []
     @State private var picked: [Who] = []
     @State private var name = ""
     @State private var busy = false
@@ -17,14 +14,57 @@ struct NewChat: View {
     private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var many: Bool { group || picked.count > 1 }
     private var ready: Bool { !picked.isEmpty && (!group || picked.count > 1 || !title.isEmpty) && title.count <= 120 }
-    private var mine: [Who] { repo.items.filter { $0.isSilicon && !$0.unfinished }.map(\.who) }
 
     var body: some View {
         VStack(spacing: 0) {
             SheetTitle(group ? "New group" : "New chat") { dismiss() }.padding(.top, 16)
-            VStack(spacing: 8) {
+            PeoplePicker(picked: $picked, searching: $searching) {
                 if many { Field($name, group ? "Group name" : "Group name (optional)", icon: Ph.usersThree) }
-                Field($q, "Name or id", icon: Ph.magnifyingGlass) { if let first = found.first ?? mine.first(where: match) { toggle(first) } }
+            }
+            HStack {
+                Spacer()
+                Btn("Cancel", look: .ghost) { dismiss() }.keyboardShortcut(.cancelAction)
+                Btn(many ? "Create group" : "Start chat", look: .accent, busy: busy) { start() }.disabled(!ready).keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .overlay(alignment: .top) { Ui.border.frame(height: 1) }
+        }
+        .frame(width: 440)
+        .background(Ui.background)
+        .onAppear { searching = true }
+    }
+
+    private func start() {
+        guard ready, !busy else { return }
+        busy = true
+        Task {
+            if await StartChat.with(picked, title: many ? title.nilIfBlank : nil, group: group) { dismiss() }
+            busy = false
+        }
+    }
+}
+
+/// A search field, who was picked, and the silicons and people to pick from.
+struct PeoplePicker<Above: View>: View {
+    @Binding var picked: [Who]
+    @FocusState.Binding var searching: Bool
+    /// Not offered, by their ids; and how many can be picked.
+    var without: Set<String> = []
+    var most = Int.max
+    /// How tall the list is; nil: as tall as there is room.
+    var height: CGFloat? = 320
+    @ViewBuilder var above: () -> Above
+    @State private var q = ""
+    @State private var found: [Who] = []
+
+    private var mine: [Who] { Beetle.repo.items.filter { $0.isSilicon && !$0.unfinished && !without.contains($0.who.id) }.map(\.who) }
+    private var others: [Who] { found.filter { !without.contains($0.id) } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                above()
+                Field($q, "Name or id", icon: Ph.magnifyingGlass) { if let first = others.first ?? mine.first(where: match) { toggle(first) } }
                     .focused($searching)
                 if !picked.isEmpty {
                     FlowRow(spacing: 6) {
@@ -52,43 +92,29 @@ struct NewChat: View {
                     let silicons = mine.filter(match)
                     if !silicons.isEmpty {
                         head("Your silicons")
-                        ForEach(silicons) { w in PersonRow(who: w, on: on(w)) { toggle(w) } }
+                        ForEach(silicons, content: row)
                     }
-                    let people = found.filter { w in !silicons.contains { $0.id == w.id } }
+                    let people = others.filter { w in !silicons.contains { $0.id == w.id } }
                     if !people.isEmpty {
                         head(q.isBlank ? "People you know" : "Found")
-                        ForEach(people) { w in PersonRow(who: w, on: on(w)) { toggle(w) } }
+                        ForEach(people, content: row)
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
             }
-            .frame(height: 320)
-            HStack {
-                Spacer()
-                Btn("Cancel", look: .ghost) { dismiss() }.keyboardShortcut(.cancelAction)
-                Btn(many ? "Create group" : "Start chat", look: .accent, busy: busy) { start() }.disabled(!ready).keyboardShortcut(.defaultAction)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            .overlay(alignment: .top) { Ui.border.frame(height: 1) }
+            .frame(height: height)
         }
-        .frame(width: 440)
-        .background(Ui.background)
-        .onAppear { searching = true }
         .task(id: q) {
             try? await Task.sleep(nanoseconds: 200_000_000)
             if Task.isCancelled { return }
-            let v = q.trimmingCharacters(in: .whitespaces)
-            let people = ((try? await Beetle.api.get("/api/people/search?q=\(v.enc)"))?.list("items", Who.init)) ?? []
-            var exact: Who?
-            if v.lowercased().wholeMatch(of: #/(c|si):[a-z0-9][a-z0-9_.-]{0,62}/#) != nil {
-                exact = (try? await Beetle.api.get("/api/people/lookup?q=\(v.lowercased().enc)"))?.opt("account", Who.init)
-            }
-            if Task.isCancelled { return }
-            var seen = Set<String>()
-            found = ((exact.map { [$0] } ?? []) + people).filter { !$0.me && seen.insert($0.id).inserted }
+            let got = await FindPeople.search(q)
+            if !Task.isCancelled { found = got }
         }
     }
 
+    private func row(_ w: Who) -> some View {
+        PersonRow(who: w, on: on(w)) { toggle(w) }.disabled(!on(w) && picked.count >= most)
+    }
     private func head(_ t: String) -> some View {
         Text(t).type(Txt.tiny.weight(600)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 3)
     }
@@ -99,16 +125,13 @@ struct NewChat: View {
     }
 
     private func toggle(_ w: Who) {
-        if let i = picked.firstIndex(where: { $0.id == w.id }) { picked.remove(at: i) } else { picked.append(w); q = "" }
+        if let i = picked.firstIndex(where: { $0.id == w.id }) { picked.remove(at: i) } else if picked.count < most { picked.append(w); q = "" }
     }
+}
 
-    private func start() {
-        guard ready, !busy else { return }
-        busy = true
-        Task {
-            if await StartChat.with(picked, title: many ? title.nilIfBlank : nil, group: group) { dismiss() }
-            busy = false
-        }
+extension PeoplePicker where Above == EmptyView {
+    init(picked: Binding<[Who]>, searching: FocusState<Bool>.Binding, without: Set<String>, most: Int, height: CGFloat?) {
+        self.init(picked: picked, searching: searching, without: without, most: most, height: height) { EmptyView() }
     }
 }
 
@@ -194,9 +217,10 @@ struct RequestsList: View {
     private let repo = Beetle.repo
 
     var body: some View {
-        let waiting = repo.invitations.filter { $0.kind == "request" }
+        let waiting = repo.invitations.filter { $0.kind == "request" }, asks = SiliconAsks.shared.waiting
         SheetTitle("Requests") { dismiss() }
-        if waiting.isEmpty { Text("Nobody is waiting").type(Txt.small).padding(28) }
+        ForEach(asks) { SiliconAskRow(ask: $0).padding(.horizontal, 10) }
+        if waiting.isEmpty && asks.isEmpty { Text("Nobody is waiting").type(Txt.small).padding(28) }
         ForEach(waiting) { inv in
             RequestRow(inv: inv).padding(.horizontal, 20).padding(.vertical, 12)
             if inv.id != waiting.last?.id { Ui.border.frame(height: 1).padding(.horizontal, 20) }

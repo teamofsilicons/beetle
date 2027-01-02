@@ -40,7 +40,7 @@ struct Root: View {
                 }
             } else if repo.needsHome && setupLater == 0 && nav.path.isEmpty {
                 // Only when the Home is not set up yet: once, before anything else, then as a banner in the list.
-                HomeSetupScreen(onLater: later, onDone: later).readable(560)
+                HomeScreen(onLater: later).readable(560)
             } else if width == .regular {
                 WideShell().transition(.opacity)
             } else {
@@ -59,7 +59,11 @@ struct Root: View {
         .modifier(AskHost())
         .overlay { ToastHost() }
         .task(id: repo.signIn) { load() }
-        .onChange(of: width, initial: true) { _, now in nav.wide = now == .regular }
+        .onChange(of: width, initial: true) { _, now in
+            nav.wide = now == .regular
+            let path = Nav.settled(nav.path, wide: nav.wide)
+            if path != nav.path { nav.path = path }
+        }
     }
 
     private func later() {
@@ -89,17 +93,22 @@ struct Page: View {
         case .chat(let key): ChatScreen(key: key)
         case .newChat: NewChatScreen().readable()
         case .newGroup: NewChatScreen(group: true).readable()
-        case .newSilicon(let resume): NewSiliconScreen(resume: resume).readable()
-        case .usage: UsageScreen().readable()
-        case .settings: SettingsScreen().readable()
+        // By its name: one that is finished right after a new one is another page, not the same one's.
+        case .newSilicon(let resume): NewSiliconScreen(resume: resume).id(resume).readable()
+        case .siliconAsk(let id): SiliconAskPage(id: id).readable()
+        // Beside its own sections (an iPad) it opens with the first of them.
+        case .settings: if Beetle.nav.wide { SettingsPartScreen(part: .general).readable() } else { SettingsScreen().readable() }
+        case .settingsPart(let part): SettingsPartScreen(part: part).readable()
+        case .homeModels: HomeModelsScreen().readable()
+        case .homeLane(let id): HomeLaneScreen(id: id).readable()
         case .phoneTools: PhoneToolsScreen().readable()
         case .computers: ComputersScreen().readable()
         case .terminal(let id): TerminalScreenPage(id: id)
         case .computerLog: ComputerLogScreen().readable()
         case .device(let id): PhoneDeviceScreen(id: id).readable()
-        case .homeSetup: HomeSetupScreen(onLater: { Beetle.nav.back() }, onDone: { Beetle.nav.back() }).readable(560)
         case .info(let key): InfoScreen(key: key).readable()
         case .shared(let key): ChatSharedScreen(key: key).readable(760)
+        case .links(let key): ChatSharedScreen(key: key, from: .links).readable(760)
         case .pins(let key): ChatPinsScreen(key: key).readable()
         case .search(let key): ChatSearchScreen(key: key).readable()
         case .logs(let handle): LogsScreen(handle: handle).readable(760)
@@ -126,7 +135,11 @@ struct WideShell: View {
         // button on an iPad held upright: the chats are always there, as on a Mac.
         GeometryReader { geo in
             HStack(spacing: 0) {
-                NavigationStack { ChatsScreen(beside: true).background(BarMargins()) }
+                ZStack {
+                    NavigationStack { ChatsScreen(beside: true).background(BarMargins()) }
+                    // Settings has its sections where the chats were.
+                    if nav.path.first?.ofSettings == true { NavigationStack { SettingsScreen(beside: true).background(BarMargins()) }.transition(.opacity) }
+                }
                     .frame(width: Self.list(in: geo.size.width))
                     .environment(\.horizontalSizeClass, .compact)
                 Rectangle().fill(Ui.border).frame(width: 1).ignoresSafeArea()
@@ -214,61 +227,5 @@ struct SignInScreen: View {
         .frame(maxWidth: .infinity)
         .background(Ui.background)
         .onAppear { withAnimation(.spring(response: 0.55, dampingFraction: 0.72)) { arrived = true } }
-    }
-}
-
-/// Setting up a Home means copying codes and links between sites: that happens on a computer.
-struct HomeSetupScreen: View {
-    var onLater: () -> Void
-    var onDone: () -> Void
-    @State private var checking = false
-    private var link: String { "\(Beetle.api.base)/#/home" }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                PhIcon(Ph.desktop, size: 32, tint: Ui.accent).frame(width: 64, height: 64).background(Ui.accentSubtle, in: Shapes.overlay).padding(.top, 32)
-                Text("Set up your Home on a computer").type(Txt.heading).padding(.top, 20)
-                Text("Your silicons think with the AI accounts in your Home. Connecting them takes a browser on a computer. Open this there:")
-                    .type(Txt.body.color(Ui.secondary)).padding(.top, 8)
-                HStack(spacing: 10) {
-                    PhIcon(Ph.bugBeetle, size: 18, tint: Ui.secondary)
-                    Text(link.replacingOccurrences(of: "https://", with: "")).type(Txt.label).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                    IconBtn(Ph.copy, "Copy link") {
-                        UIPasteboard.general.string = link
-                        Feel.tap()
-                        Toast.show("Link copied")
-                    }
-                }
-                .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 4)
-                .background(Ui.muted, in: Shapes.container)
-                .padding(.top, 18)
-                ShareLink(item: URL(string: link)!) {
-                    HStack(spacing: 8) {
-                        PhIcon(Ph.shareNetwork, size: 18)
-                        Text("Send the link to my computer").type(Txt.label)
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .overlay { Shapes.control.strokeBorder(Ui.border, lineWidth: 1) }
-                }
-                .padding(.top, 10)
-                Text("Once it’s set up, come back here: your silicons work from your \(Device.noun) too.").type(Txt.small).padding(.top, 28)
-                Btn("I’ve set it up", look: .primary, busy: checking, big: true, stretch: true) {
-                    checking = true
-                    Task {
-                        let home = await Beetle.repo.loadHome()
-                        await Beetle.repo.loadSilicons()
-                        checking = false
-                        if home?.ready == true { onDone() } else { Toast.show("Your Home has no AI account connected yet.") }
-                    }
-                }
-                .padding(.top, 16)
-                Btn("Not now", look: .ghost, stretch: true, action: onLater).padding(.top, 6)
-            }
-            .padding(24)
-        }
-        .background(Ui.background)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

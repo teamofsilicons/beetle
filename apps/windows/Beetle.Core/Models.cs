@@ -23,12 +23,13 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
     public bool Owner { get; init; }
     public bool Pending { get; init; }
     public bool Deleted { get; init; }
+    public bool Legacy { get; init; }
     /// <summary>In the carbon's contacts, or a silicon of theirs: called by name in a mention. Anyone else by id.</summary>
     public bool Saved { get; init; }
 
     public Who(J j) : this(j.S("id"), j.S("name"), j.So("pfp"), j.So("kind"), j.So("uuid"), j.So("seed"))
     {
-        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted"); Saved = j.B("saved") || j.B("mine");
+        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted"); Legacy = j.B("legacy"); Saved = j.B("saved") || j.B("mine");
     }
 
     public J Json => J.Obj(("id", Id), ("name", Name), ("pfp", Pfp), ("kind", Kind),
@@ -59,7 +60,9 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
 
 public sealed record Last(string Text, string? At, Who? From, bool Mine, string? Status = null)
 {
-    public Last(J j) : this(j.S("text"), j.So("at"), j.Opt("from", x => new Who(x)), j.B("mine"), j.So("status")) { }
+    /// <summary>It is no message but a call they missed (server/calllog.js).</summary>
+    public bool Call { get; init; }
+    public Last(J j) : this(j.S("text"), j.So("at"), j.Opt("from", x => new Who(x)), j.B("mine"), j.So("status")) => Call = j["call"].IsObject;
 }
 
 /// <summary>One chat in the list: <c>s:handle</c> for a silicon on this Beetle, <c>c:conversation</c> for any other.</summary>
@@ -149,13 +152,20 @@ public sealed record Gif(string ProviderId, string Url, string? PreviewUrl, stri
 
 public sealed record Sticker(string Id, string Url, string Emoji)
 {
-    public Sticker(J j) : this(j.S("id"), j.S("url"), j.S("emoji")) { }
-    public J Json => J.Obj(("id", Id), ("url", Url), ("emoji", Emoji));
+    /// <summary>The pack it came from, when somebody sent it.</summary>
+    public string? Pack { get; init; }
+    public Sticker(J j) : this(j.S("id"), j.S("url"), j.S("emoji")) => Pack = j.So("pack").OrNull();
+    public J Json => J.Obj(("id", Id), ("url", Url), ("emoji", Emoji), ("pack", Pack));
 }
 
 public sealed record StickerPack(string Id, string Name, List<Sticker> Stickers)
 {
-    public StickerPack(J j) : this(j.S("id"), j.S("name"), j.List("stickers", x => new Sticker(x))) { }
+    /// <summary>Who made it ("": Silicon DM) and what they say of it; whether that is this carbon, and whether it is among their stickers.</summary>
+    public string By { get; init; } = "";
+    public string About { get; init; } = "";
+    public bool Mine { get; init; }
+    public bool Added { get; init; }
+    public StickerPack(J j) : this(j.S("id"), j.S("name"), j.List("stickers", x => new Sticker(x))) => (By, About, Mine, Added) = (j.S("by"), j.S("about"), j.B("mine"), j.B("added"));
 }
 
 public sealed record Attachment
@@ -249,6 +259,8 @@ public sealed record Entry
     public string? Nonce { get; init; }
     public int? Ms { get; init; }
     public J Error { get; init; } = J.Null;
+    /// <summary>The turn was stopped before it was done.</summary>
+    public bool Stopped { get; init; }
     public bool Changed { get; init; }
     public bool Deletable { get; init; }
     public bool Forwarded { get; init; }
@@ -265,7 +277,7 @@ public sealed record Entry
         Id = j.S("id"); Code = j.So("code"); Role = j.So("role") ?? "other"; Text = j.S("text"); At = j.So("at");
         Steps = j.List("steps", x => new Step(x)); From = j.Opt("from", x => new Who(x)); Attachments = j.List("attachments", x => new Attachment(x));
         Edited = j.B("edited"); EditedAt = j.So("edited_at"); Reply = j.Opt("reply", x => new Reply(x)); Status = j.So("status");
-        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"];
+        DeliveredAt = j.So("delivered_at"); ReadAt = j.So("read_at"); Nonce = j.So("nonce"); Ms = j.Io("ms"); Error = j["error"]; Stopped = j.S("stopReason") == "cancelled";
         Changed = j.B("changed"); Deletable = j.B("deletable"); Forwarded = j["forwarded"].IsObject; ForwardedSilicon = j["forwarded"].B("silicon");
         Reactions = j.List("reactions", x => new Reaction(x)).Where(r => r.Emoji.Length > 0).ToList();
         Pinned = j["pinned"].IsObject ? new Pinned(j["pinned"].So("by") ?? j["pinned"]["by"].So("id"), j["pinned"].So("at")) : null;
@@ -279,7 +291,7 @@ public sealed record Entry
         ("attachments", Attachments.Count == 0 ? null : J.Arr(Attachments.Select(a => a.Json))),
         ("edited", Edited ? true : null), ("edited_at", EditedAt), ("reply", Reply?.Json), ("status", Status),
         ("delivered_at", DeliveredAt), ("read_at", ReadAt), ("nonce", Nonce),
-        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("deletable", Deletable ? true : null),
+        ("ms", Ms), ("error", Error.IsNull ? null : Error), ("stopReason", Stopped ? "cancelled" : null), ("deletable", Deletable ? true : null),
         ("forwarded", Forwarded ? J.Obj(("silicon", ForwardedSilicon)) : null),
         ("reactions", Reactions.Count == 0 ? null : J.Arr(Reactions.Select(r => r.Json))),
         ("pinned", Pinned is { } p ? J.Obj(("by", p.By), ("at", p.At)) : null),
@@ -350,21 +362,33 @@ public sealed record SiliconSpec(J Raw)
 
 public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, string Description, string? Pfp, List<Who> Members, bool CanManage)
 {
-    public ChatInfo(J j) : this(j.S("id"), j.So("kind") ?? "direct", j.S("title"), j.B("named"), j.S("description"), j.So("pfp"), j.List("members", x => new Who(x)), j.B("canManage")) { }
+    public ChatInfo(J j) : this(j.S("id"), j.So("kind") ?? "direct", j.S("title"), j.B("named"), j.S("description"), j.So("pfp"), j.List("members", x => new Who(x)), j.B("canManage")) => More = GroupMore.Read(j);
+    /// <summary>What a newer Beetle says of a group (GroupRules.cs).</summary>
+    public GroupMore More { get; init; } = GroupMore.None;
 }
 
 /// <summary>What this sign-in can do in a chat, so only what works is offered.</summary>
 public sealed record Features(bool Dm, bool Gifs, bool Transcripts, bool People, bool Pins, bool Shared, bool Search, long MaxBytes, bool Contacts = false, bool Stickers = false, bool Briefcase = false)
 {
     public static readonly Features None = new(false, false, false, false, false, false, false, 25 * 1024 * 1024);
-    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false) { }
+    /// <summary>What can be done on a call: ring more people into it, take somebody off it, join one that goes on in a group, show a screen. A Beetle or a Ring from before these says nothing of them.</summary>
+    public bool AddToCall { get; init; }
+    public bool RemoveFromCall { get; init; }
+    public bool JoinCall { get; init; }
+    public bool ShareScreen { get; init; }
+    /// <summary>Sticker packs of one's own can be made.</summary>
+    public bool StickerPacks { get; init; }
+    /// <summary>The calls of a chat among its messages (CallLog.cs).</summary>
+    public bool CallLog { get; init; }
+    public Features(J j) : this(j.B("dm"), j.B("gifs"), j.B("transcripts"), j.B("people"), j.B("pins"), j.B("shared"), j.B("search"), j.Lo("maxBytes") ?? 25 * 1024 * 1024, j.B("contacts"), j.B("stickers"), j["briefcase"].Flag != false)
+        => (AddToCall, RemoveFromCall, JoinCall, ShareScreen, StickerPacks, CallLog) = (j.B("addToCall"), j.B("removeFromCall"), j.B("joinCall"), j.B("shareScreen"), j.B("stickerPacks"), j.B("callLog"));
 }
 
 // ---------- the Home ----------
 
-public sealed record Meter(string? Label, double? Used, string? ResetAt)
+public sealed record Meter(string? Label, double? Used, string? ResetAt, double? Window = null)
 {
-    public Meter(J j) : this(j.So("label"), j.D("used"), j.So("resetAt")) { }
+    public Meter(J j) : this(j.So("label"), j.D("used"), j.So("resetAt"), j.D("windowSecs")) { }
     public int? LeftPercent => Used is { } u ? (int)Math.Round((1 - u) * 100) : null;
 }
 
@@ -401,9 +425,9 @@ public sealed record Provider(string Id, string? Plugin, string Name, bool Ready
     public IReadOnlyList<ConnectWay> Choices => Known || Ways is not { Count: > 1 } all ? [] : all.Where(w => w.Method != "oauth" || !all.Any(x => x.Slot == w.Slot && x.Method == "device_code")).ToList();
 }
 
-public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers)
+public sealed record HomeView(bool Ready, bool StandIn, List<Provider> Providers, bool Live = true)
 {
-    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x))) { }
+    public HomeView(J j) : this(j.B("ready"), j.B("standIn"), j.List("providers", x => new Provider(x)), j["live"].Flag ?? true) { }
 }
 
 // ---------- calls ----------
@@ -428,7 +452,12 @@ public sealed record RingInvitation(string Id, RingAccount? From, RingAccount? T
 }
 
 /// <summary>Somebody on a call. <paramref name="Identity"/>: what they are called in its room, where their camera is.</summary>
-public sealed record RingPerson(RingAccount Account, string State, string Identity);
+public sealed record RingPerson(RingAccount Account, string State, string Identity)
+{
+    /// <summary>Somebody took them off the call: they did not hang up.</summary>
+    public bool Removed { get; init; }
+    public RingPerson(J j) : this(new RingAccount(j["account"]), j.S("state"), j.S("media_identity")) => Removed = j.B("removed");
+}
 
 public sealed record RingCall(string RingId, string State, string? AnsweredAt, string? EndReason, RingAccount? CreatedBy, List<RingPerson> Participants, List<RingInvitation> Invitations)
 {
@@ -462,7 +491,7 @@ public sealed record RingCall(string RingId, string State, string? AnsweredAt, s
     }
 
     public RingCall(J j) : this(j.S("ringid"), j.S("state"), j.So("answered_at"), j.So("end_reason"), j.Opt("created_by", x => new RingAccount(x)),
-        j.List("participants", x => new RingPerson(new RingAccount(x["account"]), x.S("state"), x.S("media_identity"))), j.List("invitations", x => new RingInvitation(x))) => Video = j["video"].Flag;
+        j.List("participants", x => new RingPerson(x)), j.List("invitations", x => new RingInvitation(x))) => Video = j["video"].Flag;
 }
 
 public sealed record Other(string Key, string Identity, Who Who);
@@ -480,6 +509,20 @@ public sealed record RingDevice(string Id, string? Name, string? Platform, strin
 public sealed record CallOffer(string RingId, Who With, bool Group, List<Who> Others, bool Video, RingDevice From, RingDevice To, int? ExpiresInMs)
 {
     public CallOffer(J j) : this(j.S("ringid"), j.Opt("with", x => new Who(x)) ?? new Who("", "Your call"), j.B("group"), j.List("others", x => new Who(x)), j.B("video"), new RingDevice(j["from"]), new RingDevice(j["to"]), j.Io("expires_in_ms")) { }
+}
+
+/// <summary>A call that goes on in a group without the carbon, as the feed says it (server/ringing.js): they can join it. <paramref name="Cid"/>: the group's chat here.</summary>
+public sealed record GroupCall(string RingId, string Cid, int Count, List<Who> On, bool Video)
+{
+    public GroupCall(J j) : this(j.S("ringid"), j.S("cid"), j.I("count"), j.List("on", x => new Who(x)), j.B("video")) { }
+    public string Key => "c:" + Cid;
+}
+
+/// <summary>Somebody who was asked onto a call and not rung, and why.</summary>
+public sealed record NotRung(string Id, string Name, string? Code, string? Message)
+{
+    public NotRung(J j) : this(j.S("id"), j.S("name"), j.Said("code"), j.Said("message")) { }
+    public string Label => Name.IsBlank() ? Id : Name;
 }
 
 /// <summary>A call the carbon is on somewhere (server/oncall.js), and which Beetle has it.</summary>

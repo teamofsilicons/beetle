@@ -38,6 +38,14 @@ extension NotifyKit {
 
     // ---------- a message's push, by the list as it is now ----------
 
+    /// Whether the list has the message a push came for, said at `at`. Beetle pushes a moment before its list has it: until
+    /// then the newest line there is the one before, often the carbon's own. (Two clocks may have told the time: a second apart is the same.)
+    static func has(_ rail: Rail, _ key: String, at: Double?) -> Bool {
+        guard let at else { return true }
+        guard let item = (rail.items + rail.hidden).first(where: { $0.key == key }), let said = When.parse(item.last?.at ?? item.at) else { return false }
+        return said.timeIntervalSince1970 * 1000 + 1000 >= at
+    }
+
     /// Fills in a push of `key`'s chat. Without a sound when Beetle asked for that, or when there is nothing to tell any
     /// more: read somewhere else by now, the carbon's own from another device, or a chat they muted.
     static func message(_ content: UNMutableNotificationContent, key: String, rail: Rail) async -> UNNotificationContent {
@@ -46,8 +54,8 @@ extension NotifyKit {
         guard let item = (rail.items + rail.hidden).first(where: { $0.key == key }) else { return rail.stale ? content : hush(content) }
         let muted = item.muted || rail.hidden.contains { $0.key == key }
         guard let last = item.last else { return muted || b.b("quiet") ? hush(content) : content }
-        // The list as it was before (Silicon DM is out of reach): it knows whose chat, not what was said.
-        if rail.stale, item.unread == 0 || last.mine {
+        // The list as it was before (Silicon DM is out of reach, or it is a moment behind): it knows whose chat, not what was said.
+        if rail.stale && (item.unread == 0 || last.mine) || !has(rail, key, at: b.d("at")) {
             content.title = item.name
             return muted || b.b("quiet") ? hush(content) : content
         }

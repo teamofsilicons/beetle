@@ -20,7 +20,7 @@ import com.teamofsilicons.beetle.notify.Notifier
 /**
  * Keeps Beetle running while a call is on, with the call's notification (hang up from it, or tap
  * it to go back to the call). The call itself lives in [Calls]. Android is told what the call uses,
- * again when the camera comes on or goes off ([uses]).
+ * again when the camera comes on or goes off, or the phone's screen is shown ([uses]).
  */
 class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -45,7 +45,10 @@ class CallService : Service() {
         val notification = Beetle.notifier.ongoingCall(ui ?: CallUi(key = null, title = "Beetle", who = Who(), group = false, phase = Phase.Over, words = "Call ended"))
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val film = Beetle.calls.camera.filming && CallCamera.granted(this)
+        val cast = Beetle.calls.camera.casting
         val types = buildList {
+            if (Build.VERSION.SDK_INT >= 30 && mic && cast) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
+            if (Build.VERSION.SDK_INT >= 29 && cast) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
             if (Build.VERSION.SDK_INT >= 30 && mic && film) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
             if (Build.VERSION.SDK_INT >= 30 && mic) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL)
             if (Build.VERSION.SDK_INT >= 30 && mic) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -80,7 +83,7 @@ class CallService : Service() {
                 .onFailure { coming--; Log.w(TAG, "Could not start the call service", it) }
         }
 
-        /** The camera came on, or went off. */
+        /** The camera came on, or went off; or the screen is shown, or no longer. */
         fun uses() {
             val ui = Beetle.calls.now.value?.takeIf { !it.over } ?: return
             running?.show(ui)

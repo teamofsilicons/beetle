@@ -34,6 +34,12 @@ struct EntryPage: Hashable, Sendable {
     }
 }
 
+/// The words around what was looked for, and where that is in them (counted in UTF-16).
+struct FoundWords: Hashable, Sendable {
+    var text = ""
+    var at: [Range<Int>] = []
+}
+
 /// A message found in some chat.
 struct FoundMessage: Hashable, Sendable, Identifiable {
     var key = ""
@@ -42,8 +48,11 @@ struct FoundMessage: Hashable, Sendable, Identifiable {
     /// Whose chat it is, for one that is not in the list here.
     var who = Who()
     var entry = Entry()
+    /// What a list shows of it, made ready away from the main thread.
+    var line = FoundWords()
     var id: String { key + "|" + entry.id }
 
+    init(key: String, entry: Entry, line: FoundWords = FoundWords()) { self.key = key; self.entry = entry; self.line = line }
     init(_ j: JSON) {
         who = Who(j["chat"])
         if who.name.isBlank { who.name = j["chat"].s("title") }

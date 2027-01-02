@@ -9,15 +9,6 @@ import SwiftUI
 /// Where a call is, as its screen says it.
 enum CallPhase: Sendable { case starting, ringing, joining, on, voicemail, over }
 
-/// Someone else on a call of several: on it, or still being rung.
-struct CallFace: Hashable, Identifiable, Sendable {
-    var who: Who
-    var on: Bool
-    /// Who they are in the call's room.
-    var media: String?
-    var id: String { who.uuid ?? who.id }
-}
-
 /// The call on this device, as its screen and the system show it.
 struct CallUi: Equatable, Sendable {
     /// The call's name to CallKit.
@@ -37,7 +28,6 @@ struct CallUi: Equatable, Sendable {
     /// The microphone is not on the call at all: no access yet, or the recording notice still waits.
     var micOff = false
     var note: String?
-    var heard: String?
     var people: [CallFace] = []
     /// It rang, or was placed, as a video call.
     var video = false
@@ -47,6 +37,11 @@ struct CallUi: Equatable, Sendable {
     var over: Bool { phase == .over }
     /// Nobody hears this device now.
     var silent: Bool { muted || micOff }
+
+    mutating func sit(_ s: (people: [CallFace], name: CallTitle?)) {
+        people = s.people
+        if let n = s.name { who = n.who; title = n.title; group = n.group }
+    }
 }
 
 /// A call the carbon is on somewhere else (another phone, a computer, Silicon Ring's own app), which
@@ -70,6 +65,8 @@ enum CallAsk: Equatable, Sendable {
     case answer(Ringing, camera: Bool)
     /// A call on another device, moved here.
     case move(CallElsewhere)
+    /// One that goes on in a group without them (`key`, its chat).
+    case join(GroupCall, title: String, who: Who, video: Bool)
     /// A call already on, answered from the system's call screen before this device had agreed: it
     /// goes on with the microphone off until then.
     case answered
@@ -104,15 +101,16 @@ final class Calls {
     /// The call ringing on Beetle's own screen (while the app is in front; the system rings otherwise).
     var incoming: Ringing? { didSet { if incoming != oldValue { looks() } } }
     /// The recording notice or the microphone, and the call that waits for it.
-    var card: CallCard? { didSet { if card != oldValue { looks() } } }
+    var card: CallCard? { didSet { if card != nil { adding = false }; if card != oldValue { looks() } } }
     /// The call's screen is open; else the call is a pill at the top of whatever page is open.
-    var expanded = false { didSet { if expanded != oldValue || expanded { looks() } } }
+    var expanded = false { didSet { if !expanded { adding = false }; if expanded != oldValue || expanded { looks() } } }
     /// A call the carbon is on elsewhere, offered here as "Move here" while it goes on.
     private(set) var elsewhere: CallElsewhere?
     /// Someone else on the call is speaking right now.
     private(set) var voice = false
 
-    // (Sending it elsewhere: CallsMoves.swift. The camera: CallsCamera.swift.)
+    // (Sending it elsewhere: CallsMoves.swift. The camera: CallsCamera.swift. Adding people, taking them off and joining
+    // one of a group: CallsAdding.swift. Showing this device's screen: CallsScreen.swift.)
     /// Their other devices, while a call is on; the one asked to take it; and a call this device is asked to take.
     var devices: [CallDevice] = []
     var sent: CallOffer?
@@ -122,6 +120,10 @@ final class Calls {
     var ownCamera: OwnCamera?
     var cameras: [String: CameraFeed] = [:]
     var cameraTrouble: CameraTrouble?
+    /// This device's screen is shown to the others, or is about to be, in place of the camera.
+    var sharing = false
+    /// The calls that go on in the carbon's groups without them.
+    var open: [GroupCall] = []
     /// Everyone else who is on the call, a call of two's one too.
     var faces: [CallFace] = []
     /// The chats that can be called with video.
@@ -131,6 +133,17 @@ final class Calls {
     private(set) var siliconsSee = false
     /// The silicons on the call, and those it still rings for: one that picks up sees at once, before this device hears that it did.
     private(set) var silicons: [Who] = []
+
+    /// The list of people to add is open; and who can't be picked there, being on the call or rung already.
+    var adding = false { didSet { if adding != oldValue { looks() } } }
+    private(set) var there: Set<String> = []
+    /// Those Beetle was asked to ring and has not answered about; those rung from here, by invitation, until their ring is
+    /// over; and how often Beetle has answered: what was read of the call before that is older.
+    @ObservationIgnored var asking: [Who] = []
+    @ObservationIgnored var added: [String: Who] = [:]
+    @ObservationIgnored var answers = 0
+    /// What the call went by as it began, unless it is a chat's own.
+    @ObservationIgnored private var began: CallTitle?
 
     /// A call is going on (ringing out, joining or on).
     var busy: Bool { now.map { !$0.over } ?? false }
@@ -157,8 +170,7 @@ final class Calls {
     /// Each call placed or answered here is a generation; what an older one still does is dropped.
     @ObservationIgnored var gen = 0
     @ObservationIgnored private(set) var call: RingCall?
-    @ObservationIgnored private var seq = 0
-    @ObservationIgnored private var me: RingAccount?
+    @ObservationIgnored private(set) var me: RingAccount?
     @ObservationIgnored private var invitation: String?
     @ObservationIgnored private var rejoining = false
     @ObservationIgnored private var lost = false
@@ -212,6 +224,7 @@ final class Calls {
         media.onCameras = { [weak self] on in self?.cameras = on; self?.videoChanged() }
         media.onOwnCamera = { [weak self] c in self?.ownCamera = c; self?.videoChanged() }
         media.onCameraFailed = { [weak self] why in self?.cameraFailed(why) }
+        listenToSharing()
         prepare()
         Task { [weak self] in
             for await ev in Beetle.repo.events() { self?.onFeed(ev) }
@@ -242,6 +255,7 @@ final class Calls {
         for r in ringing { gone(r.ringid, reason: "cancelled") }
         card = nil
         on = []
+        open = []
         elsewhere = nil
         offered = nil
         videoChats = []
@@ -260,6 +274,7 @@ final class Calls {
             for r in ringing where !ids.contains(r.ringid) && !Calls.isPretend(r.ringid) { gone(r.ringid, reason: nil) }
             list.forEach(ringIn)
             heardOn(ev["on"])
+            heardOpen(ev["open"])
             // What was asked of this device while the feed was away, or is no longer.
             if ev["offers"].arrayOrNil != nil {
                 let offers = ev.list("offers", CallOffer.init)
@@ -268,6 +283,7 @@ final class Calls {
             }
             feedCame()
         case "call.on": heardOn(ev["on"])
+        case "call.open": heardOpen(ev["open"])
         case "call.ring":
             if ev["call"].isObject { ringIn(Ringing(ev["call"])) }
         case "call.gone":
@@ -330,7 +346,7 @@ final class Calls {
         guard alive(g) else { return }
         if let j = try? await api.get("/api/calls/\(c.ringid.enc)"), alive(g) {
             let got = RingCall(j["call"])
-            if !got.ringid.isBlank, got.state != "active" { show(got); return }
+            if !got.ringid.isBlank, got.state != "active" || got.wasRemoved(me: me?.key ?? "") { show(got); return }
         }
         let at = try? await api.get("/api/calls").list("calls", OnCall.init).first { $0.ringid == c.ringid }
         guard alive(g) else { return }
@@ -361,6 +377,20 @@ final class Calls {
         begin(ui, origin: .outgoing) { [api] in
             if pretend { throw CallPretendSignal() }
             let ask = Calls.ways.media(e.ringid, take: true)
+            return PlacedCall(try await api.post(ask.path, ask.body))
+        }
+    }
+
+    /// A group's call that goes on without them: they come onto it as they are, and nobody is rung.
+    private func beginJoin(_ c: GroupCall, title: String, who: Who, video: Bool) {
+        invitation = nil
+        held = false
+        var ui = CallUi(uuid: UUID(), key: c.key, title: title, who: who, group: true)
+        ui.ringid = c.ringid
+        ui.phase = .joining
+        ui.words = "Joining…"
+        begin(ui, origin: .outgoing, camera: video) { [api] in
+            let ask = Calls.ways.join(c.ringid)
             return PlacedCall(try await api.post(ask.path, ask.body))
         }
     }
@@ -417,7 +447,7 @@ final class Calls {
         invitation = inv
         // Answered on the system's screen, where the notice can't be shown. Never agreed to: on, but unheard. Agreed to
         // before silicons could see: on with its sound, and no silicon sees (`from`). Beetle asks before the next call.
-        held = viaSystem && !Calls.agreed && !Beetle.prefs.recordingConsent
+        held = viaSystem && !Calls.agreed && !Beetle.prefs.agreedToOlderNotice(Beetle.store.owner)
         var ui = CallUi(uuid: Calls.uuid(for: r.ringid), key: nil, title: r.from.label, who: r.from, group: r.group)
         ui.incoming = true
         ui.video = r.video
@@ -445,6 +475,8 @@ final class Calls {
             return
         }
         guard card == nil, incoming == nil else { return }
+        // One goes on in this group already: they come onto that one, and nobody is rung again.
+        if let c = going(key) { proceed(.join(c, title: title, who: who, video: video)); return }
         proceed(.place(key: key, title: title, who: who, group: group, video: video))
     }
 
@@ -479,6 +511,9 @@ final class Calls {
         case .move(let e):
             guard !busy else { expanded = true; return }
             beginMove(e)
+        case .join(let c, let title, let who, let video):
+            guard !busy else { expanded = true; return }
+            beginJoin(c, title: title, who: who, video: video)
         case .answered:
             break
         }
@@ -553,7 +588,6 @@ final class Calls {
         gen += 1
         let g = gen
         call = nil
-        seq = 0
         me = nil
         rejoining = false
         lost = false
@@ -564,6 +598,7 @@ final class Calls {
         card = nil
         forgetExtras()
         camera = wanted
+        began = ui.group && ui.key != nil ? nil : CallTitle(who: ui.who, title: ui.title, group: ui.group)
         now = ui
         if offered?.ringid == ui.ringid { offered = nil }
         offer()
@@ -638,8 +673,9 @@ final class Calls {
             set { $0.joined = true }
             if let call { show(call) }
             await restoreMicrophone(asking: Calls.front)
-            // The voice first; then the camera, if they want it.
+            // The voice first; then the camera or the screen, if they want it.
             if alive(g) { await startCamera() }
+            if alive(g) { await sendScreen() }
         } else {
             await rejoin(g)
         }
@@ -687,7 +723,7 @@ final class Calls {
         if ok {
             joinedAt = Date()
             set { $0.joined = true; $0.note = nil }
-            Task { await startCamera() }
+            Task { await startCamera(); if alive(g) { await sendScreen() } }
         } else {
             lost = true
             note("The audio could not be joined. Hang up and call again.")
@@ -695,21 +731,12 @@ final class Calls {
         if let call { show(call) }
     }
 
-    private func look(_ g: Int) async {
+    func look(_ g: Int) async {
         guard let c = call, !pretending else { return }
+        let n = answers
         do {
-            let j = try await api.get("/api/calls/\(c.ringid.enc)?after=\(seq)")
-            guard alive(g) else { return }
-            var heard: String?
-            let page = j["transcript"]
-            for e in page.list("items", TranscriptEntry.init) {
-                seq = max(seq, e.seq)
-                if e.kind == "speech", !e.text.isBlank {
-                    heard = [e.actor?.name.nilIfBlank, e.text].compactMap { $0 }.joined(separator: ": ")
-                }
-            }
-            if let next = page.io("next_after_seq") { seq = max(seq, next) }
-            if let heard { set { $0.heard = heard } }
+            let j = try await api.get("/api/calls/\(c.ringid.enc)")
+            guard alive(g), n == answers else { return }
             let got = RingCall(j["call"])
             if !got.ringid.isBlank { show(got) }
         } catch let e as ApiError {
@@ -717,27 +744,32 @@ final class Calls {
         } catch {}
     }
 
-    private func show(_ c: RingCall) {
+    func show(_ c: RingCall) {
         call = c
         guard let ui = now, !ui.over else { return }
-        let people = seat(c, ui)
         let there = others(on: c)
+        // Not a hang-up of theirs, so it is said.
+        if c.wasRemoved(me: me?.key ?? "") { finish("You were removed from the call", cause: .remoteEnded); return }
         if there != faces { faces = there; pictured() }
+        let seats = c.seated(me: me?.key ?? "", asking: asking, began: began)
+        let taken = c.there.union(asking.map(\.id))
+        if taken != self.there { self.there = taken }
         if c.video == true, !ui.video { set { $0.video = true } }
-        let list = c.silicons(on: there.map(\.who))
+        // (One being added too: it may see from the moment it picks up.)
+        let list = c.silicons(on: there.map(\.who), asking: asking)
         if list != silicons { silicons = list }
         // Placed with video, the camera waits for the first who sees: a silicon that can't and picks up first does not end it.
         if c.state == "active", there.contains(where: { !$0.who.isSilicon }) { met = true }
         videoMay(c.hasEyes(on: there.map(\.who), calling: !met && !ui.incoming && ui.video, silicons: siliconsSee))
         switch c.state {
         case "ringing":
-            set { $0.ringid = c.ringid; $0.phase = .ringing; $0.words = "Ringing…"; $0.people = people }
+            set { $0.ringid = c.ringid; $0.phase = .ringing; $0.words = "Ringing…"; $0.sit(seats) }
         case "active":
             let at = When.parse(c.answeredAt) ?? ui.answeredAt ?? Date()
             // Nobody is told they are on the call before they can be heard on it.
             let phase: CallPhase = lost || ui.joined ? .on : .joining
             let words = lost ? "No audio" : ui.joined ? "On the call" : "Joining…"
-            set { $0.ringid = c.ringid; $0.phase = phase; $0.words = words; $0.answeredAt = at; $0.people = people }
+            set { $0.ringid = c.ringid; $0.phase = phase; $0.words = words; $0.answeredAt = at; $0.sit(seats) }
             kit.connected(ui.uuid)
             if phase == .on, !lost, !saidConnected {
                 saidConnected = true
@@ -747,8 +779,10 @@ final class Calls {
         case "voicemail":
             // Ring offers voicemail only on a call to one: from a group of two, that is the one it rang.
             let one = ui.group ? c.invitations.first?.to?.name : nil
+            adding = false
+            stopSharing()
             set {
-                $0.ringid = c.ringid; $0.phase = .voicemail; $0.people = people
+                $0.ringid = c.ringid; $0.phase = .voicemail; $0.sit(seats)
                 $0.words = "\(one ?? ui.title) didn’t pick up. Leave a message after the tone, then hang up."
             }
             kit.connected(ui.uuid)
@@ -756,6 +790,8 @@ final class Calls {
             finish(Calls.endOf(c), cause: c.answeredAt == nil && !ui.incoming ? .unanswered : .remoteEnded)
             return
         }
+        if let title = now?.title, title != ui.title { kit.named(ui.uuid, title) }
+        heardBack(c)
         ringback()
     }
 
@@ -763,8 +799,6 @@ final class Calls {
     func ringback() {
         if now?.phase == .ringing, kit.audioActive { tones.startRingback() } else { tones.stopRingback() }
     }
-
-    private func keyOf(_ a: RingAccount?) -> String { a?.uuid ?? a?.id ?? "" }
 
     /// The carbon themself on `c`: by their account, else as whoever placed it or was rung here.
     private func whoIAm(_ c: RingCall, _ ui: CallUi) -> RingAccount? {
@@ -777,8 +811,8 @@ final class Calls {
     private func others(on c: RingCall) -> [CallFace] {
         guard let ui = now else { return [] }
         if me == nil { me = whoIAm(c, ui) }
-        var seen: Set<String> = [keyOf(me)]
-        return c.participants.filter { $0.state == "joined" && !keyOf($0.account).isEmpty && seen.insert(keyOf($0.account)).inserted }
+        var seen: Set<String> = [me?.key ?? ""]
+        return c.participants.filter { $0.state == "joined" && !$0.account.key.isEmpty && seen.insert($0.account.key).inserted }
             .map { CallFace(who: $0.account.who, on: true, media: $0.media) }
     }
 
@@ -787,25 +821,6 @@ final class Calls {
         if let m = f.media { return cameras[m] }
         guard let u = f.who.uuid else { return nil }
         return cameras.first { $0.key.split(separator: ":").contains(Substring(u)) }?.value
-    }
-
-    /// Who else is on a call of several: joined, or still rung, in the order they were rung.
-    private func seat(_ c: RingCall, _ ui: CallUi) -> [CallFace] {
-        guard c.invitations.count >= 2 else { return [] }
-        if me == nil { me = whoIAm(c, ui) }
-        var seen: Set<String> = []
-        var out: [CallFace] = []
-        for a in [c.createdBy] + c.invitations.map(\.to) {
-            let k = keyOf(a)
-            guard let a, !k.isEmpty, k != keyOf(me), !seen.contains(k) else { continue }
-            let on = c.participants.contains { $0.state == "joined" && keyOf($0.account) == k }
-            let rung = c.invitations.contains { $0.state == "ringing" && keyOf($0.to) == k }
-            if on || rung {
-                seen.insert(k)
-                out.append(CallFace(who: a.who, on: on))
-            }
-        }
-        return out
     }
 
     // ---------- on the call ----------
@@ -921,9 +936,14 @@ final class Calls {
         ownCamera = nil
         cameras = [:]
         cameraTrouble = nil
+        if sharing { sharing = false; CallShare.shared.stop() }
         faces = []
         sent = nil
         devices = []
+        adding = false
+        there = []
+        asking = []
+        added = [:]
         pictured()
     }
 
@@ -1053,20 +1073,52 @@ final class Calls {
         case "microphone": card = .microphone(.answered)
         default: break
         }
-        let name = ui.who.label.split(separator: " ").first.map(String.init) ?? "Scout"
-        let lines = [
-            "\(name): Hi! I can hear you.",
-            "You: Good. What’s on for today?",
-            "\(name): Two things: the build finished, and Maya asked about Friday.",
-            "\(name): Want me to go through the build first?",
-        ]
-        var i = 0
-        while await wait(2.6) {
-            voice = i % 2 == 0
-            let line = lines[i % lines.count]
-            set { $0.heard = line }
-            i += 1
+        show(pretendCall())
+        while await wait(2.6) { voice.toggle() }
+    }
+
+    /// The pretended call as Ring would say it, so that adding to it goes the way a real one does.
+    private func pretendCall() -> RingCall {
+        func account(_ w: Who) -> JSON { .of(["id": w.id, "uuid": w.uuid, "kind": w.kind, "display_name": w.name, "pfp_url": w.pfp]) }
+        let me = account(Who(id: SessionStore.shared.current?.accountId ?? "c:me", name: "You"))
+        let ui = now
+        let others = ui.map { $0.people.isEmpty ? [CallFace(who: $0.who, on: true)] : $0.people } ?? []
+        return RingCall(.of([
+            "ringid": ui?.ringid, "state": "active", "created_by": me, "video": ui?.video == true,
+            "participants": JSON.array(([me] + others.filter(\.on).map { account($0.who) }).map { .of(["account": $0, "state": "joined"]) }),
+            "invitations": JSON.array(others.map { .of(["invitation_id": $0.id, "to": account($0.who), "state": $0.on ? "accepted" : "ringing"]) }),
+        ]))
+    }
+
+    func pretendRemoving(_ f: CallFace) -> RingCall {
+        guard var c = call else { return pretendCall() }
+        for i in c.participants.indices where c.participants[i].account.key == f.id { c.participants[i].state = "left"; c.participants[i].removed = true }
+        for i in c.invitations.indices where c.invitations[i].to?.key == f.id && c.invitations[i].state == "ringing" { c.invitations[i].state = "cancelled" }
+        return c
+    }
+
+    /// The first one picks up, the second is on another call, and the others don't pick up.
+    func pretendAdding(_ who: [Who], _ g: Int) async throws -> CallAdded {
+        try await Task.sleep(for: .seconds(1))
+        guard var c = call else { throw CallPretendSignal() }
+        let busy = who.count > 1 ? who[1] : nil
+        let rung = who.filter { $0.id != busy?.id }.map { w in
+            RingInvitation(.of(["invitation_id": UUID().uuidString, "to": JSON.of(["id": w.id, "uuid": w.uuid, "kind": w.kind, "display_name": w.name, "pfp_url": w.pfp]), "state": "ringing"]))
         }
+        c.invitations += rung
+        for (i, inv) in rung.enumerated() {
+            Task {
+                try? await Task.sleep(for: .seconds(i == 0 ? 4 : 7))
+                guard alive(g), var c = call, let at = c.invitations.firstIndex(where: { $0.invitationId == inv.invitationId }) else { return }
+                c.invitations[at].state = i == 0 ? "accepted" : "missed"
+                if i == 0, let a = inv.to { c.participants.append(RingParticipant(.of(["account": JSON.of(["id": a.id, "uuid": a.uuid, "kind": a.kind, "display_name": a.displayName, "pfp_url": a.pfpUrl]), "state": "joined"]))) }
+                show(c)
+            }
+        }
+        var got = CallAdded(.null)
+        got.call = c
+        got.notRung = busy.map { [NotRung(.of(["id": $0.id, "name": $0.name, "code": "busy"]))] } ?? []
+        return got
     }
     #endif
 }

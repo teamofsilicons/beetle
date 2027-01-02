@@ -6,15 +6,97 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class ChatPage {
-    private static var held: ChatPage?
+    /// The chats opened last, the one in the window first: going back to one of them finds its thread as it was left.
+    private static var held: [ChatPage] = []
+    private static let most = 6
 
     static func of(_ key: String) -> ChatPage {
         let model = ChatModel.of(key)
-        if let held, held.model === model { return held }
-        let p = ChatPage(model)
-        held = p
+        if let p = held.first, p.model === model { return p }
+        let p = held.first { $0.model === model } ?? ChatPage(model)
+        let kept = held.filter { $0 !== p }.filter { ChatModel.isHeld($0.model) }.prefix(most - 1)
+        held = [p] + kept
         return p
     }
+
+    static func isHeld(_ p: ChatPage) -> Bool { held.contains { $0 === p } }
+    /// Made anew when they are next wanted (`ChatDeck.again`).
+    static func letGo() { held = [] }
+
+    /// Makes one ready that is likely to be opened next (the pointer is on it in the list).
+    static func ready(_ key: String) -> ChatPage? {
+        let model = ChatModel.of(key)
+        guard !held.contains(where: { $0.model === model }) else { return nil }
+        let p = ChatPage(model)
+        held.insert(p, at: min(1, held.count))
+        held = Array(held.prefix(most))
+        return p
+    }
+
+    /// It is the page in the window; and the room it has there.
+    private(set) var shown = false
+    private(set) var room = PageRoom()
+    /// There is room for what its silicon keeps beside the messages too. (Only a page that has such a thing asks.)
+    private(set) var fits = true
+    /// How much of its left side lies under the list. Only what keeps clear of it reads this (`KeepsClear`): it is another
+    /// at each step while the list is made wider.
+    private(set) var under: CGFloat = 0
+    /// (Both as they were said last. Asking the two above here would have whoever says it asked again at every step.)
+    @ObservationIgnored private var said = (room: PageRoom(), fits: true, left: CGFloat(0))
+    /// How wide what its silicon keeps there may be made: what the messages leave it. (In a wide window always the same.)
+    private(set) var most = StandardSide.widest
+    @ObservationIgnored private var widest = StandardSide.widest
+    func put(full: CGFloat, left l: CGFloat, beside: Beside?, eased: Bool = false) {
+        let r = PageRoom(wide: full - l, beside: beside), spare = full - l - r.side - StandardSide.messages, f = spare >= ChatView.kept, was = said
+        said = (r, f, l)
+        if was.room != r { room = r }
+        if was.fits != f { fits = f }
+        let m = max(0, min(StandardSide.widest, spare))
+        if m != widest { widest = m; most = m }
+        guard was.left != l else { return }
+        under = l
+        thread?.page.clear(left: l, eased: eased)
+    }
+
+    /// What its silicon keeps beside the messages: there while the messages keep their room.
+    fileprivate var kept: Bool { !model.standard.columns.isEmpty }
+    /// They are beside the messages now, and this wide.
+    fileprivate var out: Bool { kept && fits && model.standard.sideOut }
+    fileprivate var column: CGFloat { model.standard.now.sideResizes ? model.standard.sideWidth(ChatView.kept, most: most) : ChatView.kept }
+    fileprivate var right: CGFloat { room.side + (out ? column : 0) }
+
+    /// It is in the window now.
+    func came() {
+        guard !shown else { return }
+        shown = true
+        thread?.page.parked = false
+        thread?.page.again()
+        model.onCommand = { [weak self] cmd, words in self?.run(cmd, words) }
+        on.extra = model.standard.buttons("message").map { ChatActItem(id: "iface-\($0.id)", title: $0.label, icon: Ph.named($0.icon) ?? Ph.squaresFour, iface: $0.id) }
+        model.opened()
+        mark.behind = !Beetle.foreground
+        model.start(mark)
+        offer()
+        focus.focus()
+        if canCall { let key = model.key; Task { await Beetle.calls.askVideo(key) } }
+    }
+
+    /// Gone from the window: what was open over it or picked in it is not there when it comes back.
+    func left() {
+        guard shown else { return }
+        shown = false
+        recorded(.save)
+        ChatPlayer.shared.stop()
+        model.onCommand = nil
+        model.stop(mark)
+        thread?.page.parked = true
+        sheet = nil; pop = nil; sel = []; deleting = nil; flash = nil; panels = false
+    }
+
+    fileprivate func offer() { if shown, model.offerNotifications, sheet == nil { sheet = .notify } }
+
+    /// The rows of its thread.
+    @ObservationIgnored fileprivate weak var thread: ThreadScroll? { didSet { thread?.page.clear(left: said.left, eased: false) } }
 
     /// The chat in the window, if one is.
     static var current: ChatPage? {
@@ -35,10 +117,26 @@ final class ChatPage {
     var jump = ChatJump()
     /// In a window too narrow for them, the panels its silicon put beside the messages are opened by hand.
     var panels = false
+    /// The panels beside the messages are there, or put away, as it is kept for this chat.
+    func side() { withAnimation(Slide.animation) { model.standard.side.toggle() } }
     @ObservationIgnored let on = ChatHandlers()
     @ObservationIgnored let mark = ChatPageMark()
 
-    private init(_ m: ChatModel) { model = m }
+    private init(_ m: ChatModel) {
+        model = m
+        on.act = { [weak self] act, e in self?.act(act, e) }
+        on.share = { a in Task { await ChatShareItem.save(a) } }
+        let look: (Attachment) -> Void = { [m] a in
+            let all = m.entries.flatMap(\.attachments).filter { ["image", "video", "gif", "file"].contains($0.kind) }
+            Glance.shared.show(a, among: all)
+        }
+        on.open = { [weak self] a in if let pack = StickerAsk.of(a) { self?.sheet = .sticker(pack) } else { look(a) } }
+        on.look = look
+        on.react = { [m] e, r in m.react(e, r) }
+        on.goTo = { [m] id in m.goal = ChatGoal(id: id) }
+        on.pick = { [weak self] e in if let self { if self.sel.contains(e.id) { self.sel.remove(e.id) } else { self.sel.insert(e.id) } } }
+        on.iface = { [weak self] id, e in if let self, let a = self.model.standard.now.actions.first(where: { $0.id == id }) { self.press(a, on: e) } }
+    }
 
     var replying: Bool { model.silicon && model.live != nil }
     var canCall: Bool { Access.shared.offers("ring") }
@@ -97,23 +195,27 @@ final class ChatPage {
     // ---------- what its silicon added ----------
 
     func press(_ a: StandardAction, on e: Entry? = nil) {
-        if let id = a.opens { does(.opens(id)) } else if let words = a.sends { does(.sends(words)) } else {
+        if let id = a.opens { opens(id, turn: true) } else if let words = a.sends { does(.sends(words)) } else {
             model.standard.tell(model.standard.now.tapped(a, message: e?.id), from: "action/\(a.id)")
         }
     }
 
     func does(_ what: StandardDoes) {
         switch what {
-        case .opens(let id):
-            guard let p = model.standard.now.panel(id) else { return }
-            if p.place == "sidebar" { withAnimation(.snappy(duration: 0.25)) { panels.toggle() } } else { sheet = .panel(id) }
+        case .opens(let id): opens(id)
         case .sends(let words): model.say(words)
         case .link(let u): Open.link(u)
         case .closes: if case .panel = sheet { sheet = nil }
         }
     }
 
-    func beside(_ b: Beside) { withAnimation(.snappy(duration: 0.25)) { Beetle.nav.beside = Beetle.nav.beside == b ? nil : b } }
+    /// A panel is shown. `turn`: by its own button in the chat, which puts one that is beside the messages away too.
+    private func opens(_ id: String, turn: Bool = false) {
+        guard let p = model.standard.now.panel(id) else { return }
+        if p.place != "sidebar" { sheet = .panel(id) } else if !fits { if turn || !panels { withAnimation(Slide.animation) { panels.toggle() } } } else if model.standard.now.sideCloses, turn || !model.standard.side.open { side() }
+    }
+
+    func beside(_ b: Beside) { withAnimation(Slide.animation) { Beetle.nav.beside = Beetle.nav.beside == b ? nil : b } }
 
     func act(_ act: ChatAct, _ e: Entry) {
         switch act {
@@ -129,6 +231,7 @@ final class ChatPage {
         case .reactions: sheet = .reactions(e.id)
         case .react: sheet = .react(e)
         case .edits: sheet = .edits(e)
+        case .pack: if let pack = StickerAsk.of(e.attachments.first) { sheet = .sticker(pack) }
         }
     }
 
@@ -137,7 +240,7 @@ final class ChatPage {
         if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] }; return true }
         if model.editing != nil { model.endEdit(); return true }
         if model.reply != nil { model.cancelReply(); return true }
-        if Beetle.nav.beside != nil { withAnimation(.snappy(duration: 0.25)) { Beetle.nav.beside = nil }; return true }
+        if Beetle.nav.beside != nil { withAnimation(Slide.animation) { Beetle.nav.beside = nil }; return true }
         return false
     }
 
@@ -167,20 +270,140 @@ final class ChatPage {
     }
 }
 
+/// The room a page of the window has, or will have when what slides beside it is there. A chat lies across the whole
+/// window, under the list, and keeps clear of it: nothing in its thread is laid out again when the list comes or goes.
+struct PageRoom: Equatable {
+    /// What is open beside the messages.
+    private(set) var beside: Beside?
+    /// With no room for both, that column comes over the thread instead of beside it.
+    private(set) var narrow = false
+    var side: CGFloat { beside != nil && !narrow ? ChatView.beside : 0 }
+
+    init() {}
+    init(wide: CGFloat, beside: Beside?) {
+        self.beside = beside
+        narrow = wide < 620
+    }
+}
+
+/// Keeps clear of what lies over the sides of a chat. While the list is made wider only this is asked again, and not what is in it.
+private struct KeepsClear: ViewModifier {
+    var page: ChatPage
+    func body(content: Content) -> some View { content.padding(.leading, page.under).padding(.trailing, page.right) }
+}
+
+/// Whether VoiceOver is on.
+@MainActor @Observable
+final class Spoken {
+    static let shared = Spoken()
+    private(set) var on = NSWorkspace.shared.isVoiceOverEnabled
+    @ObservationIgnored private var watch: NSKeyValueObservation?
+    private init() {
+        watch = NSWorkspace.shared.observe(\.isVoiceOverEnabled, options: [.new]) { _, _ in Task { @MainActor in Spoken.shared.on = NSWorkspace.shared.isVoiceOverEnabled } }
+    }
+}
+
 /// What the picker at the composer is open at.
 struct ChatPop: Hashable {
     var kind: ChatKind
     var words = ""
 }
 
-/// One chat: its bar, its thread, where a message is written, and the column beside it.
-struct ChatScreen: View {
-    var key: String
+/// Where chats are in the window. The pages of those opened last stay as they are, out of sight, each in a drawing of its
+/// own: to go to one of them is to show it, and nothing of it is made again.
+struct ChatDeck: NSViewRepresentable {
+    /// The chat in the window; nil, another page is.
+    var key: String?
+    var full: CGFloat
+    /// The list of chats is there.
+    var list: Bool
+    var beside: Beside?
 
-    var body: some View {
-        let page = ChatPage.of(key)
-        ChatView(page: page, m: page.model).id(ObjectIdentifier(page))
+    final class Deck: NSView {
+        private var pages: [(page: ChatPage, host: NSHostingView<AnyView>)] = []
+        private var front: ChatPage?
+
+        override var isFlipped: Bool { true }
+
+        private func host(_ page: ChatPage) -> NSView {
+            let h = NSHostingView(rootView: AnyView(ChatView(page: page, m: page.model).tint(Ui.accent).noWritingTools()))
+            h.sizingOptions = []
+            h.safeAreaRegions = []
+            h.frame = bounds
+            addSubview(h)
+            pages.append((page, h))
+            return h
+        }
+
+        func ready(_ key: String) {
+            guard window != nil, bounds.width > 1, let page = ChatPage.ready(key) else { return }
+            page.put(full: full, left: left, beside: nil)
+            let h = host(page)
+            h.layoutSubtreeIfNeeded()
+            h.removeFromSuperview()
+        }
+        private var full: CGFloat = 800, list = false, beside: Beside?
+        private var left: CGFloat { list ? ListWidth.shared.now : 0 }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            ListWidth.shared.moved.append { [weak self] in if let self { self.front?.put(full: self.full, left: self.left, beside: self.beside) } }
+        }
+        required init?(coder: NSCoder) { nil }
+
+        func show(_ page: ChatPage?, full: CGFloat, list: Bool, beside: Beside?, eased: Bool = false) {
+            self.full = full; self.list = list; self.beside = beside
+            // (Its room first: it is laid out once.)
+            page?.put(full: full, left: left, beside: beside, eased: eased && page === front)
+            guard page !== front else { return }
+            let old = front
+            front = page
+            if let page {
+                if let p = pages.first(where: { $0.page === page }) { p.host.frame = bounds; addSubview(p.host) } else { _ = host(page) }
+            }
+            old?.left()
+            // (Out of the window, not hidden in it: at each step of everything that moves the system goes through all there is in it.)
+            for p in pages where p.page !== page { p.host.removeFromSuperview() }
+            page?.came()
+            pages.removeAll { !ChatPage.isHeld($0.page) && $0.page !== page }
+        }
+
+        /// The words have another size: every chat is made anew, the one in the window now.
+        func again() {
+            let now = front?.model.key, beside = beside
+            show(nil, full: full, list: list, beside: nil)
+            pages.forEach { $0.host.removeFromSuperview() }
+            pages = []
+            ChatPage.letGo()
+            if let now { show(ChatPage.of(now), full: full, list: list, beside: beside) }
+        }
+
+        override func setFrameSize(_ s: NSSize) {
+            super.setFrameSize(s)
+            for p in pages where p.page === front && p.host.frame != bounds { p.host.frame = bounds }
+        }
+        override func hitTest(_ p: NSPoint) -> NSView? { front == nil ? nil : super.hitTest(p) }
     }
+
+    private static weak var deck: Deck?
+    private static var next: DispatchWorkItem?
+    /// The pointer is on a chat in the list, or went off it: after a moment there its page is made, out of sight.
+    static func near(_ key: String?) {
+        next?.cancel()
+        next = nil
+        guard let key else { return }
+        let w = DispatchWorkItem { MainActor.assumeIsolated { deck?.ready(key) } }
+        next = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: w)
+    }
+
+    static func again() { deck?.again() }
+
+    func makeNSView(context: Context) -> Deck { let d = Deck(frame: .zero); Self.deck = d; return d }
+    func updateNSView(_ d: Deck, context: Context) { withTransaction(context.transaction) { d.show(key.map(ChatPage.of), full: full, list: list, beside: beside, eased: context.transaction.animation != nil) } }
+    /// (Said at once: to find it out by itself the system walks through all there is in every chat kept.)
+    func sizeThatFits(_ p: ProposedViewSize, nsView: Deck, context: Context) -> CGSize? { p.replacingUnspecifiedDimensions(by: CGSize(width: 800, height: 600)) }
+    static func dismantleNSView(_ d: Deck, coordinator: ()) { d.show(nil, full: 800, list: false, beside: nil) }
 }
 
 struct ChatView: View {
@@ -188,37 +411,33 @@ struct ChatView: View {
     var m: ChatModel
 
     private let nav = Beetle.nav
-    @State private var atBottom = true
-    @State private var nearTop = false
-    @State private var positioned = false
     @State private var dropping = false
 
     /// The messages and the composer keep to a readable column on a wide window.
-    private static let most: CGFloat = 820
+    static let most: CGFloat = 820
     static let beside: CGFloat = 310
-
-    private var features: Features { Beetle.repo.features }
+    fileprivate static let kept: CGFloat = 280
 
     private var whole: some View {
-        GeometryReader { room in
-            // With no room for both, the column comes over the thread instead of beside it.
-            let narrow = room.size.width < 620
-            // What its silicon keeps beside the messages: there while the messages keep their room.
-            let kept = !m.standard.columns.isEmpty
-            let fits = room.size.width - (nav.beside != nil && !narrow ? Self.beside : 0) >= 760
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    ChatBar(page: page, m: m, fits: fits)
-                    StandardBanners(s: m.standard, run: page.does)
-                    chat
-                }
-                .overlay(alignment: .trailing) {
-                    if kept && !fits && page.panels { StandardColumn(s: m.standard, run: page.does).frame(width: 280).padding(.top, Bar.height).shadow(color: .black.opacity(0.14), radius: 18).transition(.move(edge: .trailing)) }
-                }
-                if kept && fits { StandardColumn(s: m.standard, run: page.does).frame(width: 280).transition(.move(edge: .trailing)) }
-                if nav.beside != nil && !narrow { side.transition(.move(edge: .trailing)) }
+        let room = page.room, kept = page.kept, fits = !kept || page.fits, side = room.side
+        let out = page.out, column = page.column
+        return VStack(spacing: 0) {
+            ChatBar(page: page, m: m, fits: fits).modifier(KeepsClear(page: page))
+            StandardBanners(s: m.standard, run: page.does).modifier(KeepsClear(page: page))
+            ChatMiddle(page: page, m: m)
+        }
+        .overlay(alignment: .trailing) {
+            if out {
+                StandardColumn(s: m.standard, run: page.does).frame(width: column)
+                    .overlay(alignment: .leading) { if m.standard.now.sideResizes { ChatSideEdge(side: m.standard.side, width: column, most: page.most, closes: m.standard.now.sideCloses) } }
+                    .padding(.trailing, side).transition(.move(edge: .trailing))
+            } else if kept && !fits && page.panels {
+                StandardColumn(s: m.standard, run: page.does).frame(width: Self.kept).padding(.top, Bar.height).shadow(color: .black.opacity(0.14), radius: 18).padding(.trailing, side).transition(.move(edge: .trailing))
             }
-            .overlay(alignment: .trailing) { if nav.beside != nil && narrow { side.shadow(color: .black.opacity(0.14), radius: 18).transition(.move(edge: .trailing)) } }
+        }
+        .overlay(alignment: .trailing) {
+            SidePanel(shown: room.beside != nil, edge: .trailing, keep: true, soon: true) { ChatBeside(page: page, m: m, over: room.narrow).environment(\.chatTheme, m.standard.theme) }
+                .frame(width: Self.beside)
         }
         .clipped()
         .environment(\.chatTheme, m.standard.theme)
@@ -257,45 +476,85 @@ struct ChatView: View {
 
     var body: some View {
         asking
-        .onChange(of: m.offerNotifications, initial: true) { _, offer in if offer && page.sheet == nil { page.sheet = .notify } }
-        .onChange(of: Beetle.foreground) { _, now in if now { m.resumed(page.mark) } else { m.hid(page.mark) } }
-        .onChange(of: nav.writing) { page.focus.focus() }
+        .onChange(of: m.offerNotifications) { page.offer() }
+        .onChange(of: Beetle.foreground) { _, now in if page.shown { if now { m.resumed(page.mark) } else { m.hid(page.mark) } } }
+        .onChange(of: nav.writing) { if page.shown { page.focus.focus() } }
         .onChange(of: m.gone) { _, gone in if gone { nav.closeAll(of: m.key) } }
         .onChange(of: m.goal, initial: true) { _, goal in
             guard let goal else { return }
             m.goal = nil
             Task { await go(to: goal) }
         }
-        .task(id: "\(m.entries.first?.id ?? "")|\(m.entries.last?.id ?? "")|\(m.pins.first?.id ?? "")") { m.nameMentions() }
-        .task(id: page.canCall) { if page.canCall { await Beetle.calls.askVideo(m.key) } }
-        .onAppear(perform: appeared)
-        .onDisappear {
-            page.recorded(.save)
-            ChatPlayer.shared.stop()
-            m.onCommand = nil
-            m.stop(page.mark)
-        }
+        .onChange(of: page.canCall) { _, can in if can && page.shown { Task { await Beetle.calls.askVideo(m.key) } } }
         .onExitCommand { _ = page.escape() }
         // Handoff: the chat goes on in a browser near by, or in Beetle there.
-        .userActivity(Links.chatActivity) { a in
+        .userActivity(Links.chatActivity, isActive: page.shown) { a in
             a.title = m.title
             a.webpageURL = Links.web(m.key)
             a.isEligibleForHandoff = a.webpageURL != nil
         }
     }
 
-    private var side: some View {
-        ChatBeside(page: page, m: m).frame(width: Self.beside)
-            .overlay(alignment: .leading) { Ui.border.frame(width: 1) }
+    /// Goes to one message: read back to when it is further up than what is held, and shown on its
+    /// own when that is too far.
+    private func go(to goal: ChatGoal) async {
+        guard await m.reach(goal.id), let e = m.entries.first(where: { $0.id == goal.id }) else {
+            if let e = goal.entry { page.sheet = .found(e) } else { Toast.show("That message is no longer here.") }
+            return
+        }
+        try? await Task.sleep(nanoseconds: 120_000_000)       // its row is laid out first
+        page.jump.go(to: ChatItem.rowId(e))
+        page.flash = e.id
+        try? await Task.sleep(nanoseconds: 1_700_000_000)
+        if page.flash == e.id { page.flash = nil }
     }
+}
 
-    @ViewBuilder private var chat: some View {
-        let items = ChatItem.build(m)
-        if features.pins, !m.pins.isEmpty {
+/// Between a chat's bar and the window's foot: what is pinned, the thread, what is wrong, and where a message is written.
+/// Each part looks at what it shows and nothing else, so a word written or an answer coming in draws only its own part again.
+struct ChatMiddle: View {
+    var page: ChatPage
+    var m: ChatModel
+
+    var body: some View {
+        let clear = KeepsClear(page: page)
+        VStack(spacing: 0) {
+            SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil).modifier(clear)
+            ChatCalling(page: page).modifier(clear)
+            ChatPinned(page: page, m: m).modifier(clear)
+            ChatThread(page: page, m: m)
+            ChatTrouble(m: m).modifier(clear)
+            ChatFoot(page: page, m: m).modifier(clear)
+        }
+    }
+}
+
+private struct ChatCalling: View {
+    var page: ChatPage
+
+    var body: some View {
+        if !Beetle.calls.busy, let c = Beetle.calls.going(page.model.key) {
+            CallGoingBar(call: c) { page.call() }.transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
+
+private struct ChatPinned: View {
+    var page: ChatPage
+    var m: ChatModel
+
+    var body: some View {
+        if Beetle.repo.features.pins, !m.pins.isEmpty {
             ChatPinsBar(pins: m.pins, names: { m.name($0) }, goTo: { m.goal = ChatGoal(id: $0.id, entry: $0) }, all: { page.beside(.pins) }, unpin: { m.pin($0, false) })
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
-        GeometryReader { room in thread(items, room: room.size) }
+    }
+}
+
+private struct ChatTrouble: View {
+    var m: ChatModel
+
+    var body: some View {
         if m.disconnected || m.needsRefresh {
             Button { Task { await m.load() } } label: {
                 HStack(spacing: 6) {
@@ -309,7 +568,15 @@ struct ChatView: View {
         } else if let problem = m.problem, !m.entries.isEmpty {
             Text(verbatim: problem).type(Txt.small.color(Ui.warning)).padding(.vertical, 6).frame(maxWidth: .infinity).background(Ui.amber.tint)
         }
-        let picked = m.entries.filter { page.sel.contains($0.id) }
+    }
+}
+
+private struct ChatFoot: View {
+    @Bindable var page: ChatPage
+    var m: ChatModel
+
+    var body: some View {
+        let picked = page.sel.isEmpty ? [] : m.entries.filter { page.sel.contains($0.id) }
         VStack(spacing: 0) {
             if m.asked && page.sel.isEmpty && !page.recorder.recording {
                 ChatAskedBar(name: m.title, busy: m.answering, onRemove: { m.removeChat() }, onKeep: { m.keepChat() })
@@ -317,7 +584,7 @@ struct ChatView: View {
             }
             if !page.sel.isEmpty && !page.recorder.recording {
                 ChatSelectBar(
-                    count: picked.count, acts: ChatActs.picked(picked, dm: features.dm),
+                    count: picked.count, acts: ChatActs.picked(picked, dm: Beetle.repo.features.dm),
                     onCancel: { withAnimation(.snappy(duration: 0.22)) { page.sel = [] } },
                     onCopy: { Board.copy(ChatActs.copyAll(picked)); withAnimation(.snappy(duration: 0.22)) { page.sel = [] } },
                     onForward: { page.sheet = .forward(picked.compactMap(\.code)) },
@@ -328,83 +595,131 @@ struct ChatView: View {
                 ChatComposer(page: page, m: m).transition(.opacity)
             }
         }
-        .frame(maxWidth: Self.most)
+        .frame(maxWidth: ChatView.most)
         .frame(maxWidth: .infinity)
         .animation(.snappy(duration: 0.25), value: m.asked)
     }
+}
 
-    // ---------- the thread ----------
+/// What every message's look hangs on beside the message.
+private struct ThreadAbout: Equatable {
+    var group: Bool
+    var silicon: Who?
+    /// Changes when somebody gets a name.
+    var names: Int
+}
 
-    /// What every row of the thread is drawn with, worked out once.
-    private struct Dressed {
-        var names: ChatNames, silicon: Who?, wide: CGFloat, quiet: Bool, dm: Bool, pins: Bool, sel: Set<String>, on: ChatHandlers
+/// The messages. Much of what this asks changes all the time (what is last said in every chat): only when the answer is
+/// another are the messages gone through.
+private struct ChatThread: View {
+    var page: ChatPage
+    var m: ChatModel
+
+    var body: some View {
+        ChatMessages(page: page, m: m, about: ThreadAbout(
+            group: m.group, silicon: m.silicon ? m.who : nil,
+            names: ((m.info?.members.count ?? 0) &* 31 &+ Beetle.repo.items.count) &* 31 &+ Mentions.shared.stamp))
+        .equatable()
+    }
+}
+
+private struct ChatMessages: View, Equatable {
+    var page: ChatPage
+    var m: ChatModel
+    var about: ThreadAbout
+    @State private var place = ThreadPlace()
+
+    nonisolated static func == (a: ChatMessages, b: ChatMessages) -> Bool { a.page === b.page && a.m === b.m && a.about == b.about }
+
+    var body: some View {
+        let items = ChatItem.build(m)
+        // (How wide the column and a bubble in it are is the thread's to say, and what lies over its left side it hears by itself: `ThreadPage.reach`.)
+        ThreadView(keep: { page.thread = $0 }, looks: looks(items, ThreadPage.bubble), dress: ThreadDress(column: 0, theme: m.standard.theme, spoken: Spoken.shared.on), right: page.right, place: place, jump: page.jump,
+                   eased: !m.writing, view: { draw($0) }, menu: { r, words in page.sel.isEmpty ? ChatMenus.of(r.e, r.acts, page.on, words: words) : nil })
+            // As wide as the window whatever lies over its sides; its rows go to their place by themselves (ThreadPage.ease).
+            .transaction { $0.animation = nil }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .overlay { blank(items).frame(maxWidth: .infinity, maxHeight: .infinity).modifier(KeepsClear(page: page)) }
+            .overlay { ChatThreadOver(page: page, m: m, place: place, empty: items.isEmpty).modifier(KeepsClear(page: page)) }
+            .task(id: "\(m.entries.first?.id ?? "")|\(m.entries.last?.id ?? "")|\(m.pins.first?.id ?? "")") { m.nameMentions() }
     }
 
-    @ViewBuilder private func row(_ item: ChatItem, _ d: Dressed) -> some View {
-        switch item {
-        case .day(_, let text): ChatDayLine(text: text)
-        case .divider(_, let text): ChatDividerLine(text: text)
-        case .msg(_, let e, let first, let last, let receipt):
-            ChatMessageRow(
-                e: e, first: first, last: last, group: m.group, silicon: d.silicon, names: d.names, receipt: receipt,
-                selecting: !d.sel.isEmpty, picked: d.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: d.dm, pins: d.pins), wide: d.wide, on: d.on, marked: page.flash == e.id
-            )
-            .equatable()
-            .modifier(ChatArrive(at: e.at, on: !e.mine))
-        case .work(let e): if !d.quiet || e.errorText != nil { ChatWorkLine(e: e) }
-        case .pending(let o): ChatPendingRow(o: o, m: m, names: d.names, wide: d.wide, on: d.on, retry: { m.retry(o) }, discard: { withAnimation(.snappy(duration: 0.22)) { m.discard(o) } })
-        case .busy: ChatLiveRow(m: m, wide: d.wide)
-        case .stuck(let b): ChatStuckRow(blocked: b).transition(.opacity)
-        case .typing(let who): ChatTypingRow(names: who)
+    private func looks(_ items: [ChatItem], _ most: CGFloat) -> [(String, ThreadLook)] {
+        let f = Beetle.repo.features
+        let names = ChatNames(stamp: about.names, of: { [m] id in m.name(id) })
+        let silicon = about.silicon
+        // It may have asked that how it works is not shown; what went wrong always is.
+        let quiet = m.standard.hides("activity")
+        var out: [(String, ThreadLook)] = []
+        out.reserveCapacity(items.count + 1)
+        if m.hasOlder { out.append(("older", .older(m.loadingOlder))) }
+        for item in items {
+            switch item {
+            case .day(_, let text): out.append((item.id, .day(text)))
+            case .divider(_, let text): out.append((item.id, .divider(text)))
+            case .msg(let id, let e, let first, let last, let receipt):
+                // (Names matter to those who name somebody: for the rest nothing changes when somebody gets one.)
+                let names = e.text.contains("@") ? names : ChatNames.none
+                out.append((id, .msg(ChatMessageRow(
+                    e: e, first: first, last: last, group: about.group, silicon: silicon, names: names, receipt: receipt,
+                    selecting: !page.sel.isEmpty, picked: page.sel.contains(e.id), acts: ChatActs.acts(for: e, dm: f.dm, pins: f.pins, packs: f.stickerPacks), wide: most, on: page.on, marked: page.flash == e.id
+                ))))
+            case .work(let turns): if !quiet || turns.contains(where: { $0.errorText != nil }) { out.append((item.id, .work(turns))) }
+            case .call(let c): out.append((item.id, .call(c, join: f.joinCall && page.canCall)))
+            case .pending(let o): out.append((item.id, .pending(o, most, names.stamp)))
+            case .busy: out.append((item.id, .busy(most)))
+            case .stuck(let b): out.append((item.id, .stuck(b)))
+            case .typing(let who): out.append((item.id, .typing(who)))
+            }
+        }
+        return out
+    }
+
+    private func draw(_ look: ThreadLook) -> AnyView {
+        switch look {
+        case .older(let busy): return AnyView(ZStack { if busy { Dots(color: Ui.faint, dot: 4).accessibilityLabel("Loading earlier messages") } }.frame(maxWidth: .infinity).frame(height: 28))
+        case .day(let text): return AnyView(ChatDayLine(text: text))
+        case .divider(let text): return AnyView(ChatDividerLine(text: text))
+        case .msg(let row): return AnyView(row.modifier(ChatArrive(at: row.e.at, on: !row.e.mine)).animation(.easeInOut(duration: 0.3), value: row.marked))
+        case .work(let turns): return AnyView(ChatWorkLine(turns: turns))
+        case .call(let c, let join): return AnyView(ChatCallRow(call: c, joins: join, open: { page.sheet = .call(c) }, ring: { page.call(video: c.video) }))
+        case .pending(let o, let wide, let stamp):
+            return AnyView(ChatPendingRow(o: o, m: m, names: ChatNames(stamp: stamp, of: { [m] id in m.name(id) }), wide: wide, on: page.on, retry: { [m] in m.retry(o) }, discard: { [m] in m.discard(o) }))
+        case .busy(let wide): return AnyView(ChatLiveRow(m: m, wide: wide))
+        case .stuck(let b): return AnyView(ChatStuckRow(blocked: b))
+        case .typing(let who): return AnyView(ChatTypingRow(names: who))
         }
     }
 
-    private func thread(_ items: [ChatItem], room: CGSize) -> some View {
-        let col = min(room.width, Self.most)
-        // The hover buttons beside a bubble need their room.
-        let wide = max(200, min(560, col * 0.74 - 40))
-        let names = ChatNames(stamp: ((m.info?.members.count ?? 0) &* 31 &+ Beetle.repo.items.count) &* 31 &+ Mentions.shared.stamp, of: { [m] id in m.name(id) })
-        let siliconWho = m.silicon ? m.who : nil
-        // It may have asked that how it works is not shown; what went wrong always is.
-        let quiet = m.standard.hides("activity")
-        let dressed = Dressed(names: names, silicon: siliconWho, wide: wide, quiet: quiet, dm: features.dm, pins: features.pins, sel: page.sel, on: page.on)
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if m.hasOlder { ZStack { if m.loadingOlder { Dots(color: Ui.faint, dot: 4).accessibilityLabel("Loading earlier messages") } }.frame(maxWidth: .infinity).frame(height: 28) }
-                    ForEach(items) { item in
-                        row(item, dressed)
-                    }
-                    Color.clear.frame(height: 6).id("end")
-                }
-                .padding(.horizontal, 20).padding(.top, 10)
-                .frame(maxWidth: Self.most)
-                .frame(maxWidth: .infinity, minHeight: room.height, alignment: .bottom)
-                .animation(.easeInOut(duration: 0.3), value: page.flash)
+    @ViewBuilder private func blank(_ items: [ChatItem]) -> some View {
+        if m.loading && m.entries.isEmpty && m.outbox.isEmpty {
+            if m.showLoading { Dots(color: Ui.faint) }
+        } else if let problem = m.problem, m.entries.isEmpty {
+            Empty(Ph.warningCircle, "This chat can’t be read right now", problem) { Btn("Try again", look: .secondary) { Task { await m.load() } } }
+        } else if items.isEmpty {
+            VStack(spacing: 0) {
+                Avatar(m.who, size: 72, group: m.group)
+                Text(verbatim: m.title).type(Txt.heading).multilineTextAlignment(.center).padding(.top, 12)
+                Text(m.silicon ? "Say hello." : "No messages yet.").type(Txt.small).padding(.top, 4)
             }
-            // While the newest is in sight it stays in sight, and `jump` takes the thread to its end.
-            .modifier(ChatFollow(atBottom: $atBottom, nearTop: $nearTop, jump: page.jump, room: room.height, calm: { [m] in m.live?.text.isEmpty ?? true },
-                                 toEnd: { proxy.scrollTo("end", anchor: .bottom) }, toRow: { proxy.scrollTo($0, anchor: .center) }))
-            .onChange(of: items.isEmpty, initial: true) { _, empty in
-                guard !empty, !positioned else { return }
-                positioned = true
-                DispatchQueue.main.async { page.jump.go() }
-            }
-            // Near its top, with more of the chat before it: the page before is fetched, and the
-            // next one if that still leaves the top near.
-            .task(id: ChatOlderAsk(near: nearTop && m.hasOlder, from: m.older, again: m.olderTry)) {
-                guard nearTop, m.hasOlder else { return }
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                if !Task.isCancelled, nearTop { await m.loadOlder() }
-            }
-            // What the carbon sends is always seen.
-            .onChange(of: m.outbox.count) { old, new in
-                guard new > old else { return }
-                DispatchQueue.main.async { page.jump.go(ChatJump.glide) }
-            }
-            .overlay { blank(items) }
+            .padding(24)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Over the thread: the way to the newest, and what is being looked for.
+private struct ChatThreadOver: View {
+    var page: ChatPage
+    var m: ChatModel
+    var place: ThreadPlace
+    var empty: Bool
+
+    var body: some View {
+        Color.clear.allowsHitTesting(false)
             .overlay(alignment: .bottomTrailing) {
-                if !atBottom && !items.isEmpty {
+                if !place.atEnd && !empty {
                     Button { page.jump.go(.spring(response: 0.4, dampingFraction: 0.9)) } label: {
                         PhIcon(Ph.arrowDown, size: ChatBox.icon, tint: Ui.secondary).frame(width: ChatBox.side, height: ChatBox.side)
                             .background(Ui.raised, in: ChatBox.shape)
@@ -418,7 +733,7 @@ struct ChatView: View {
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .animation(.snappy(duration: 0.2), value: atBottom)
+            .animation(.snappy(duration: 0.2), value: place.atEnd)
             .overlay(alignment: .top) {
                 if m.reaching {
                     Text("Finding it…").type(Txt.small.color(Ui.secondary)).padding(.horizontal, 14).padding(.vertical, 7)
@@ -427,60 +742,15 @@ struct ChatView: View {
                 }
             }
             .animation(.snappy(duration: 0.2), value: m.reaching)
-        }
-    }
-
-    @ViewBuilder private func blank(_ items: [ChatItem]) -> some View {
-        if m.loading && m.entries.isEmpty && m.outbox.isEmpty {
-            Dots(color: Ui.faint)
-        } else if let problem = m.problem, m.entries.isEmpty {
-            Empty(Ph.warningCircle, "This chat can’t be read right now", problem) { Btn("Try again", look: .secondary) { Task { await m.load() } } }
-        } else if items.isEmpty {
-            VStack(spacing: 0) {
-                Avatar(m.who, size: 72, group: m.group)
-                Text(verbatim: m.title).type(Txt.heading).multilineTextAlignment(.center).padding(.top, 12)
-                Text(m.silicon ? "Say hello." : "No messages yet.").type(Txt.small).padding(.top, 4)
+            // Near its top, with more of the chat before it: the page before is fetched, and the
+            // next one if that still leaves the top near.
+            .task(id: ChatOlderAsk(near: place.nearTop && m.hasOlder, from: m.older, again: m.olderTry)) {
+                guard place.nearTop, m.hasOlder else { return }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                if !Task.isCancelled, place.nearTop { await m.loadOlder() }
             }
-            .padding(24)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    /// Goes to one message: read back to when it is further up than what is held, and shown on its
-    /// own when that is too far.
-    private func go(to goal: ChatGoal) async {
-        for _ in 0..<30 where !positioned { try? await Task.sleep(nanoseconds: 50_000_000) }
-        guard await m.reach(goal.id), let e = m.entries.first(where: { $0.id == goal.id }) else {
-            if let e = goal.entry { page.sheet = .found(e) } else { Toast.show("That message is no longer here.") }
-            return
-        }
-        try? await Task.sleep(nanoseconds: 120_000_000)       // its row is laid out first
-        page.jump.go(to: ChatItem.rowId(e))
-        page.flash = e.id
-        try? await Task.sleep(nanoseconds: 1_700_000_000)
-        if page.flash == e.id { page.flash = nil }
-    }
-
-    private func appeared() {
-        let on = page.on
-        on.act = { [page] act, e in page.act(act, e) }
-        on.share = { a in Task { await ChatShareItem.save(a) } }
-        let look: (Attachment) -> Void = { [m] a in
-            let all = m.entries.flatMap(\.attachments).filter { ["image", "video", "gif", "file"].contains($0.kind) }
-            Glance.shared.show(a, among: all)
-        }
-        on.open = look
-        on.look = look
-        on.react = { [m] e, r in m.react(e, r) }
-        on.goTo = { [m] id in m.goal = ChatGoal(id: id) }
-        on.pick = { [page] e in if page.sel.contains(e.id) { page.sel.remove(e.id) } else { page.sel.insert(e.id) } }
-        on.extra = m.standard.buttons("message").map { ChatActItem(id: "iface-\($0.id)", title: $0.label, icon: Ph.named($0.icon) ?? Ph.squaresFour, iface: $0.id) }
-        on.iface = { [page, m] id, e in if let a = m.standard.now.actions.first(where: { $0.id == id }) { page.press(a, on: e) } }
-        m.onCommand = { [page] cmd, words in page.run(cmd, words) }
-        m.opened()
-        page.mark.behind = !Beetle.foreground
-        m.start(page.mark)
-        page.focus.focus()
+            // What the carbon sends is always seen.
+            .onChange(of: m.outbox.count) { old, new in if new > old { page.jump.go(ChatJump.glide) } }
     }
 }
 
@@ -488,7 +758,7 @@ struct ChatView: View {
 struct ChatBar: View {
     var page: ChatPage
     var m: ChatModel
-    /// There is room for the panels beside the messages, so they need no button.
+    /// There is room for the panels beside the messages: one button for all of them. Else each has its own.
     var fits = true
 
     /// What it is doing for whoever it works for, while it isn't answering here.
@@ -498,7 +768,7 @@ struct ChatBar: View {
         if m.live != nil { return "Working…" }
         if !m.typing.isEmpty { return "typing…" }
         if m.silicon { return does ?? m.state.map(ChatBar.state) }
-        if m.group, let n = m.info?.members.filter({ !$0.pending && !$0.deleted }).count { return n == 1 ? "1 person" : "\(n) people" }
+        if m.group, let info = m.info { return info.count.words }
         return nil
     }
 
@@ -515,7 +785,7 @@ struct ChatBar: View {
 
     var body: some View {
         let f = Beetle.repo.features, s = m.standard
-        let added = s.buttons("header").filter { a in !fits || a.opens.flatMap { s.now.panel($0) }?.place != "sidebar" }
+        let added = s.now.buttons("header", beside: fits).filter { a in !fits || s.now.sideCloses || a.opens.flatMap { s.now.panel($0) }?.place != "sidebar" }
         HStack(spacing: 2) {
             Button { page.beside(.info) } label: {
                 HStack(spacing: 10) {
@@ -553,6 +823,9 @@ struct ChatBar: View {
                 if page.canVideo { IconBtn(Ph.videoCamera, "Video call", tint: Ui.secondary) { page.call(video: true) } }
             }
             if f.search { IconBtn(Ph.magnifyingGlass, "Search in this chat", tint: Ui.secondary) { page.beside(.search) } }
+            if fits, !s.columns.isEmpty, s.now.sideCloses {
+                IconBtn(Ph.squareSplitHorizontal, s.side.open ? "Hide side panel" : "Show side panel", tint: Ui.secondary) { page.side() }
+            }
             IconBtn(Ph.sidebarSimple, "Details", tint: Beetle.nav.beside != nil ? Ui.accentStrong : Ui.secondary) { page.beside(Beetle.nav.beside ?? .info) }
                 .scaleEffect(x: -1)
         }

@@ -35,8 +35,10 @@ struct WidgetPreview<Content: View>: View {
 }
 
 /// Settings: the ways Beetle shows up outside itself. Who answers "Ask" and where to summon it
-/// from, the widgets silicons made (drawn here as they are on the home screen), and the Live Activity.
+/// from (in General); the widgets silicons made, drawn here as they are on the home screen, and the Live Activity.
 struct EverywhereSection: View {
+    enum Show { case ask, widgets }
+    var show: Show
     private var repo = Beetle.repo
     private var phone = Beetle.phone
     @State private var placed: Set<String> = []
@@ -44,12 +46,13 @@ struct EverywhereSection: View {
     @State private var howAsk = false
     @Environment(\.scenePhase) private var phase
 
-    init() {}
+    init(show: Show) { self.show = show }
 
     var body: some View {
         let silicons = Ask.silicons()
         let answers = Ask.defaultSilicon()
         VStack(spacing: 0) {
+            if show == .ask {
             SectionLabel("Ask")
             Card {
                 if let answers {
@@ -73,7 +76,7 @@ struct EverywhereSection: View {
                     ListRow("No silicons yet", detail: "Once you have one, you can ask it from anywhere on your \(Device.noun).", icon: Ph.sparkle, divider: false)
                 }
             }
-
+            } else {
             SectionLabel("Widgets")
             if !phone.state.widgets.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -113,6 +116,7 @@ struct EverywhereSection: View {
                         icon: Ph.pulse, iconTint: on ? Ui.accent : Ui.secondary, chevron: !on, divider: false,
                         action: on ? nil : { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } },
                         trailing: { if on { PhIcon(Ph.checkCircle, size: 18, tint: Ui.success) } })
+            }
             }
         }
         .task(id: phase) { await look() }

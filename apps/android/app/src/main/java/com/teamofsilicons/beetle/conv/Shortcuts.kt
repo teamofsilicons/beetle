@@ -41,8 +41,8 @@ object Shortcuts {
         return (ranked.take(1) + first + ranked).distinctBy { it.key }.take(8)
     }
 
-    private suspend fun build(context: Context, key: String, title: String, who: Who, group: Boolean, rank: Int): ShortcutInfoCompat {
-        val icon = Pictures.adaptive(context, who, group)
+    private suspend fun build(context: Context, key: String, title: String, who: Who, group: Boolean, rank: Int, wait: Long = 6_000): ShortcutInfoCompat {
+        val icon = Pictures.adaptive(context, who, group, wait = wait)
         // Not marked as a bot here, even for a silicon: Android doesn't count a chat whose only people
         // are bots as a conversation (no conversation section, no bubble). Its messages still say so.
         val person = Person.Builder().setName(title.ifBlank { who.label }).setKey(if (group) key else who.id.ifBlank { key })
@@ -75,11 +75,11 @@ object Shortcuts {
         }.onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BeetleShortcuts", "Could not publish shortcuts", it) }
     }
 
-    /** One chat's shortcut, made or brought up to date: a notification or bubble for it needs it first. */
-    suspend fun ensure(context: Context, key: String, title: String, who: Who, group: Boolean) {
+    /** One chat's shortcut, made or brought up to date: a notification or bubble for it needs it first. Its photo is waited for as long as [wait]. */
+    suspend fun ensure(context: Context, key: String, title: String, who: Who, group: Boolean, wait: Long = 6_000) {
         val owner = Beetle.store.current ?: return
         runCatching {
-            val shortcut = build(context, key, title, who, group, 1)
+            val shortcut = build(context, key, title, who, group, 1, wait)
             if (owner == Beetle.store.current) ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
         }.onFailure { Log.w("BeetleShortcuts", "Could not push the shortcut of $key", it) }
     }

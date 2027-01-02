@@ -32,6 +32,8 @@ final class CallMedia: NSObject {
     var onOwnCamera: ((OwnCamera?) -> Void)?
     /// The camera could not start, and is off again.
     var onCameraFailed: ((CameraTrouble) -> Void)?
+    /// The room is there again after its connection was lost for a moment.
+    var onBack: (() -> Void)?
 
     private(set) var state: State = .idle {
         didSet { if state != oldValue { onState?(state) } }
@@ -68,6 +70,11 @@ final class CallMedia: NSObject {
     /// Which camera it shows, where there are several to choose from.
     private var cameraID: String?
     private var cameraWork: Task<Void, Never>?
+
+    /// This device's screen, while it is in the room, or on its way into it. Each that is shown or put away is a turn.
+    private(set) var screenTrack: LocalVideoTrack?
+    private var screenTurn = 0
+    private var screenGoing: Task<Void, Never>?
 
     /// The instance carrying the current call, told when the audio session becomes active.
     private static weak var current: CallMedia?
@@ -427,6 +434,8 @@ final class CallMedia: NSObject {
                 } else {
                     // Nothing can be published while it reconnects: `handleConnection` comes back to it.
                     guard state == .connected else { break }
+                    // One picture of them at a time: the screen goes first.
+                    await screenGoing?.value
                     do {
                         try await startCamera(in: room)
                         callLog("camera on")
@@ -491,20 +500,71 @@ final class CallMedia: NSObject {
         onOwnCamera?(mine)
     }
 
-    /// Whose camera is on right now, read from the room itself: the order its events come in never matters.
+    // ---------- the screen ----------
+
+    /// A screen is there to be read: sharp, in one size, and at 15 pictures a second at most.
+    private static var screenOptions: VideoPublishOptions {
+        VideoPublishOptions(screenShareEncoding: VideoEncoding(maxBitrate: 2_500_000, maxFps: 15, bitratePriority: .low, networkPriority: .low), simulcast: false, preferredCodec: .vp8)
+    }
+
+    /// Puts this device's screen into the room, once its first picture is there. The camera goes off before it.
+    func showScreen(_ track: LocalVideoTrack) async throws {
+        screenTurn += 1
+        let mine = screenTurn
+        screenTrack = track
+        cameraWanted = false
+        bringCamera()
+        do {
+            await cameraWork?.value
+            await screenGoing?.value
+            guard let room, state == .connected, mine == screenTurn else { throw CancellationError() }
+            try await track.start()
+            for _ in 0..<100 where track.capturer.dimensions == nil && mine == screenTurn { try await Task.sleep(for: .milliseconds(50)) }
+            guard room === self.room, mine == screenTurn else { throw CancellationError() }
+            try await room.localParticipant.publish(videoTrack: track, options: Self.screenOptions)
+            // Put away, or over, while it was published.
+            guard room === self.room, mine == screenTurn else {
+                if let p = room.localParticipant.localVideoTracks.first(where: { $0.track === track }) { try? await room.localParticipant.unpublish(publication: p) }
+                throw CancellationError()
+            }
+            callLog("screen shown")
+        } catch {
+            if screenTrack === track { screenTrack = nil }
+            try? await track.stop()
+            throw error
+        }
+    }
+
+    func hideScreen() {
+        screenTurn += 1
+        guard let track = screenTrack else { return }
+        screenTrack = nil
+        let room = room
+        screenGoing = Task {
+            if let p = room?.localParticipant.localVideoTracks.first(where: { $0.track === track }) { try? await room?.localParticipant.unpublish(publication: p) }
+            try? await track.stop()
+            callLog("screen put away")
+        }
+    }
+
+    /// Whose camera is on right now, read from the room itself: the order its events come in never matters. Somebody
+    /// showing their screen is seen with that, whatever their camera does.
     private func lookForCameras() {
         guard let room else { return }
         var on: [String: CameraFeed] = [:]
         for p in room.remoteParticipants.values {
-            guard let id = p.identity?.stringValue, let t = p.videoTracks.first(where: { $0.source == .camera && !$0.isMuted }) else { continue }
-            on[id] = CameraFeed(track: t.track as? VideoTrack)
+            let lit = p.videoTracks.filter { !$0.isMuted }
+            guard let id = p.identity?.stringValue, let t = lit.first(where: { $0.source == .screenShareVideo }) ?? lit.first(where: { $0.source == .camera }) else { continue }
+            on[id] = CameraFeed(track: t.track as? VideoTrack, screen: t.source == .screenShareVideo)
         }
         onCameras?(on)
     }
 
     /// The room is gone, and every camera with it. Answers this device's own, still to be stopped.
     private func forgetCameras() -> [LocalVideoTrack] {
-        let own = [cameraTrack, cameraStarting].compactMap { $0 }
+        let own = [cameraTrack, cameraStarting, screenTrack].compactMap { $0 }
+        screenTurn += 1
+        screenTrack = nil
         cameraTrack = nil
         cameraStarting = nil
         cameraRuns = false
@@ -521,6 +581,7 @@ final class CallMedia: NSObject {
             retryMicrophoneIfAllowed()
             lookForCameras()
             bringCamera()
+            onBack?()
         case .reconnecting: state = .reconnecting
         case .connecting: state = .connecting
         case .disconnected, .disconnecting:

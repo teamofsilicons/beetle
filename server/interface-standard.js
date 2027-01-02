@@ -220,7 +220,7 @@ export function actionOf(raw, given) {
   return drop({ id, label, icon: icon(raw.icon, at), place: pick(raw.place, ACTION_PLACES, `place for an action (${at})`, 'header'), color: colour(raw.color, at), on: onOf(raw.on, 'an action'), ...doesOf(raw, at) });
 }
 
-const PANEL = ['id', 'title', 'icon', 'place', 'layout', 'on', 'by'];
+const PANEL = ['id', 'title', 'icon', 'place', 'layout', 'on', 'by', 'resize', 'toggle'];
 export function panelOf(raw, given) {
   only(raw, PANEL, 'A panel');
   const id = idOf(given ?? raw.id, 'a panel');
@@ -230,8 +230,13 @@ export function panelOf(raw, given) {
   if (!title) throw bad(`The panel “${id}” needs a title.`);
   if (raw.layout === undefined || raw.layout === null) throw bad(`The panel “${id}” has nothing in it.`, 'Give it a layout: { "type": "col", "children": [ … ] }.');
   const { tree } = layoutOf(raw.layout, { extra, moment }, at);
-  return drop({ id, title, icon: icon(raw.icon, at), place, on: onOf(raw.on, 'a panel'), layout: tree });
+  return { ...drop({ id, title, icon: icon(raw.icon, at), place, on: onOf(raw.on, 'a panel'), layout: tree }), ...sideOf(raw, place === 'sidebar', at) };
 }
+// A column beside the messages can be made wider and put away, unless whoever made it says no. Only a no is kept.
+export const sideOf = (raw, beside, at) => Object.fromEntries(['resize', 'toggle'].filter((k) => {
+  flag(raw[k], k, at);
+  return beside && raw[k] === false;
+}).map((k) => [k, false]));
 
 // Everything that opens a panel opens one that is there.
 export function check(std) {

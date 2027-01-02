@@ -8,6 +8,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as contacts from './contacts.js';
 import * as dm from './dm.js';
+import { countOf, mayOf, permissionsOf } from './group-people.js';
 import * as media from './media.js';
 import * as silicons from './silicons.js';
 import { tokenFor } from './auth.js';
@@ -29,6 +30,7 @@ export function person(a, session) {
   const out = { id: a.id, name: contacts.nameOf(session, a) || a.display_name || a.id, pfp: pic(a), kind, ...(a.uuid ? { uuid: a.uuid } : {}) };     // uuid: the same colour in the list and the chat
   if (session && ((a.uuid && a.uuid === session.account.uuid) || a.id === session.account.id)) out.me = true;
   if (a.deleted) out.deleted = true;
+  if (a.legacy) out.legacy = true;
   if (a.custodian?.id && /^c:/.test(a.custodian.id)) out.custodian = { id: a.custodian.id, name: a.custodian.display_name || a.custodian.id };
   return out;
 }
@@ -92,7 +94,7 @@ export function plain(e, who = 'This account') {
     chat_request_pending: [`${who} only takes messages from contacts.`, 'They have been asked. The chat opens when they accept.'],
     first_contact_limit: ['You have started a lot of new chats in the last hour.', 'Wait a little, then try again.'],
     invitation_pending: ['You have been invited to this group but have not joined yet.', 'Accept the invitation first.'],
-    last_owner: ['You are the only owner of this group.', 'Make someone else an owner in Silicon DM before you leave.'],
+    last_owner: ['You are the only owner of this group.', 'Make someone else an owner before you leave.'],
     recipient_deleted: ['That account was deleted, so it can’t be messaged.'],
     dm_unavailable: ['Chats with people use Silicon DM, and Beetle is not signed in to it for you.', 'Sign in again and allow Silicon DM when Silicon Accounts asks.'],
   }[e.code];
@@ -101,7 +103,7 @@ export function plain(e, who = 'This account') {
   if (e.code === 'not_found') return new HttpError(404, e.code, e.message || 'That could not be found on Silicon DM.');
   return e;
 }
-const ask = async (session, method, p, opts, who) => { try { return await dm.request(session, method, p, opts); } catch (e) { throw plain(e, who); } };
+export const ask = async (session, method, p, opts, who) => { try { return await dm.request(session, method, p, opts); } catch (e) { throw plain(e, who); } };
 
 // The one DM call that needs a header dm.request does not send: renaming a group (If-Match).
 async function dmWith(session, method, p, { type, data, key: idem, headers }) {
@@ -266,22 +268,25 @@ export async function chatInfo(session, cid) {
   if (details?.picture_url) chat.picture = details.picture_url;
   const owners = new Set(((details || c.group)?.owners || []).map((a) => a.uuid || a.id));
   let members = chat.members;
+  let group = null;
   if (details) {
-    members = [
-      ...(details.members || []).map((a) => ({ ...person(a, session), owner: owners.has(a.uuid || a.id) })),
-      ...(details.pending_invitations || []).map((a) => ({ ...person(a, session), pending: true })),
-    ];
+    members = (details.members || []).map((a) => ({ ...person(a, session), owner: owners.has(a.uuid || a.id), ...(a.joined_at ? { joined: a.joined_at } : {}) }));
+    // Who was invited and hasn't answered is not in it: they come apart from those who are, and never count.
+    group = {
+      invited: (details.pending_invitations || []).map((a) => ({ ...person(a, session), pending: true, ...(a.invited_at ? { at: a.invited_at } : {}), ...(a.invited_by ? { by: person(a.invited_by, session) } : {}) })),
+      permissions: permissionsOf(details), may: mayOf(details, session.account),
+    };
   }
   const mine = members.find((m) => m.me);
   const me = { id: session.account.id, name: session.account.display_name || session.account.id, owner: !!mine?.owner };
   return {
     id: chat.id, kind: chat.kind, title: details?.name || chat.title, named: !!(details || c.group), description: (details || c.group)?.description || '',
     pfp: media.picture(chat.picture),                      // the group's picture, so Group info shows it however it was opened
-    members, me, canManage: !!details && me.owner, silicon: chat.silicon,
+    members, count: countOf(members), me, canManage: !!group?.may.manage, silicon: chat.silicon, ...group,
   };
 }
 
-function cleanIds(list, session) {
+export function cleanIds(list, session) {
   const out = [];
   for (const raw of Array.isArray(list) ? list : []) {
     const v = String(raw || '').trim().toLowerCase();
@@ -305,7 +310,30 @@ export async function startChat(session, { members, title } = {}) {
 }
 export const createChat = async (session, body) => chatOf(await startChat(session, body), session);
 
-const groupOnly = (cid, what) => { if (!isGroupId(cid)) throw bad(`Only a group can ${what}.`, 'A chat between a fixed set of people stays as it is. Start a group to change who is in it.'); };
+// Who of these may be rung into a call: a silicon this person can talk to here, and, as for a new chat or a group,
+// anybody who has the id. { people: [{ id, name }], notRung: [{ id, name, code, message }] }
+export async function callable(session, list) {
+  const ids = cleanIds(list, session);
+  if (!ids.length || ids.length > 20) throw bad('Add 1 to 20 people or silicons.');
+  const people = [];
+  const notRung = [];
+  await Promise.all(ids.map(async (v, i) => {
+    try {
+      if (v.startsWith('si:')) { people[i] = { id: v, name: silicons.reachable(session, v.slice(3)).displayName || v }; return; }
+      const got = await lookup(session, v);
+      const name = got.account?.name || v;
+      if (got.account?.deleted) notRung.push({ id: v, name, code: 'account_deleted', message: `${name}’s account was deleted.` });
+      else if (got.reason === 'unknown') notRung.push({ id: v, name, code: 'account_not_found', message: got.message });
+      else people[i] = { id: v, name };
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      notRung.push({ id: v, name: v, code: e.code, message: e.message });
+    }
+  }));
+  return { people: people.filter(Boolean), notRung };
+}
+
+export const groupOnly = (cid, what) => { if (!isGroupId(cid)) throw bad(`Only a group can ${what}.`, 'A chat between a fixed set of people stays as it is. Start a group to change who is in it.'); };
 
 // A group's picture: a link anyone can open (Beetle keeps the file, see /api/chats/:cid/picture),
 // or '' for none. Only its owners can; Silicon DM says so. Answers what it was before, and the chat.
@@ -315,24 +343,6 @@ export async function setPicture(session, cid, url) {
   if (!g) throw notFound('That group could not be read.');
   await dmWith(session, 'PATCH', `/groups/${at(cid)}`, { type: 'update_group', data: { name: g.name, description: g.description || '', picture_url: String(url || '') }, key: key('picture'), headers: { 'If-Match': String(g.version) } });
   return { before: g.picture_url || '', info: await chatInfo(session, cid) };
-}
-
-export async function renameChat(session, cid, title) {
-  groupOnly(cid, 'be renamed');
-  const name = String(title || '').trim();
-  if (!name || name.length > 120) throw bad('A group’s name is 1 to 120 characters.');
-  const g = (await ask(session, 'GET', `/groups/${at(cid)}`)).group;
-  if (!g) throw notFound('That group could not be read.');
-  await dmWith(session, 'PATCH', `/groups/${at(cid)}`, { type: 'update_group', data: { name, description: g.description || '' }, key: key('rename'), headers: { 'If-Match': String(g.version) } });
-  return chatInfo(session, cid);
-}
-
-export async function addMember(session, cid, who) {
-  groupOnly(cid, 'have people added');
-  const ids = cleanIds([who], session);
-  if (!ids.length) throw bad('You are already in this group.');
-  await ask(session, 'POST', `/groups/${at(cid)}/members`, { type: 'invite_group_members', data: { member_ids: ids }, key: key('invite') });
-  return chatInfo(session, cid);
 }
 
 // Removing yourself is leaving.
@@ -424,7 +434,7 @@ function read() {
 }
 const write = (d) => writeJson(file, d);                      // mode 600: the tokens in it let people in
 
-const baseUrl = (origin) => config.publicUrl || origin || '';
+export const baseUrl = (origin) => config.publicUrl || origin || '';
 const linkOf = (origin, token) => `${baseUrl(origin)}/#/invite/${token}`;
 const openLink = (origin, spec) => `${baseUrl(origin)}/#/s/${spec.handle}`;
 const who = (session) => ({ id: session.account.id, name: session.account.display_name || session.account.id, pfp: photoOf(session) });

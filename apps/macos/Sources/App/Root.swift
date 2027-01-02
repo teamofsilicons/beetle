@@ -8,11 +8,14 @@ struct Root: View {
     private var flow = SignInFlow.shared
     @State private var loading = false
     @State private var failed: String?
+    @State private var welcome = Welcome.due
 
     var body: some View {
         ZStack {
             Ui.background
-            if repo.signIn == nil {
+            if repo.signIn == nil && welcome {
+                WelcomeScreen { welcome = false }
+            } else if repo.signIn == nil {
                 SignInScreen(busy: flow.busy, problem: flow.problem) { flow.start() }.transition(.opacity)
             } else if repo.me == nil {
                 ZStack {
@@ -93,23 +96,32 @@ struct SignInScreen: View {
     }
 }
 
-/// The chats, a line that can be dragged, and what is open.
+/// The chats, a line that can be dragged, and what is open. The list is always there: put away, it lies left of the
+/// window, and slides in over the page.
 struct Shell: View {
     @Bindable private var nav = Beetle.nav
 
     var body: some View {
-        HStack(spacing: 0) {
-            if nav.sidebar {
-                SidebarColumn()
-                    .transition(.move(edge: .leading))
-                    .zIndex(1)
+        GeometryReader { room in
+            let chat = nav.page?.chatKey
+            ZStack(alignment: .topLeading) {
+                // A chat keeps clear of the list by itself (`PageRoom`).
+                ChatDeck(key: chat, full: room.size.width, list: nav.sidebar, beside: nav.beside).frame(width: room.size.width, height: room.size.height)
+                if chat == nil {
+                    Group {
+                        if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
+                    }
+                    .modifier(BesideList(shown: nav.sidebar))
+                    .frame(width: room.size.width, height: room.size.height)
+                }
+                // (As wide as it can get: in there it is as wide as it was made, see `ListWidth`.)
+                SidePanel(shown: nav.sidebar, edge: .leading, keep: true, list: true) { Sidebar() }
+                    .frame(width: ListWidth.most + ListWidth.Edge.wide, height: room.size.height)
             }
-            Group {
-                if let page = nav.page { Page(screen: page).id(page.identity) } else { NothingOpen() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .clipped()
+        // Settings lie over all of it but the strip: what silicons run here, and what waits for a yes, stays in sight.
+        .overlay { SettingsLayer() }
         .safeAreaInset(edge: .bottom, spacing: 0) { RunningStrip() }
         .overlay { CallHost() }
         .sheet(item: $nav.over) { over in
@@ -119,37 +131,13 @@ struct Shell: View {
             case .requests: SheetBody(width: 460) { RequestsList() }
             case .hidden: SheetBody(width: 420) { HiddenChats() }
             case .quick: GiveTo()
+            case .join(let token): SheetBody(width: 380) { GroupJoinSheet(token: token) { nav.over = nil } }
+            case .ask(let id): SiliconAskPage(id: id)
             }
         }
         .modifier(AskHost())
         .sheet(item: Binding(get: { Access.shared.asking }, set: { Access.shared.asking = $0 })) { ask in SheetBody(width: 380) { AccessSheet(ask: ask) } }
         .onDrop(of: [.fileURL], isTargeted: nil) { DropIn.files($0) { Handed.files($0) } }
-    }
-}
-
-/// Owns sidebar resizing so drag updates do not rebuild the whole window shell.
-private struct SidebarColumn: View {
-    @State private var width = Prefs.shared.sidebar
-    @State private var from: Double?
-
-    var body: some View {
-        Sidebar().frame(width: width)
-            .overlay(alignment: .trailing) { divider }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Ui.border).frame(width: 1)
-            .overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle())
-                    .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { v in
-                            let start = from ?? width
-                            from = start
-                            width = min(440, max(240, start + v.translation.width))
-                        }
-                        .onEnded { _ in from = nil; Prefs.shared.sidebar = width })
-            }
     }
 }
 
@@ -174,13 +162,9 @@ struct Page: View {
 
     var body: some View {
         switch screen {
-        case .chat(let key): ChatScreen(key: key)
+        case .chat: EmptyView()       // (`ChatDeck` has those.)
         case .newSilicon(let resume): NewSiliconPage(resume: resume)
-        case .silicon(let handle, let part): SiliconPage(handle: handle, part: part)
-        case .home: HomePage()
-        case .usage: UsagePage()
-        case .computer: ComputerPage()
-        case .terminals: TerminalsPage()
+        case .silicon, .home, .usage, .computer, .terminals: EmptyView()       // (Settings have those: `SettingsHub`.)
         }
     }
 }

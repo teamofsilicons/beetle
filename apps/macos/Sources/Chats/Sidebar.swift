@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Which chats the list shows.
 enum ChatFilter: String, CaseIterable, Identifiable {
@@ -25,7 +24,6 @@ struct Sidebar: View {
     @State private var filter: ChatFilter = .all
     @State private var q = ""
     @State private var found = SidebarFinds()
-    @State private var dragging: String?
     @FocusState private var searching: Bool
     @Namespace private var pills
 
@@ -43,31 +41,27 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             top
             VStack(spacing: 8) {
-                search
+                HStack(spacing: 6) {
+                    search
+                    if searching || !q.isEmpty || found.said.choosing { SpanMenu(find: found.said) }
+                }
                 filters
             }
             .padding(.horizontal, 12).padding(.bottom, 6)
-            ScrollView {
-                LazyVStack(spacing: 1) {
-                    UpdateBanner().padding(.bottom, 6)
-                    if repo.needsHome { homeBanner }
-                    waiting
-                    rows(shown.filter { $0.pin != nil })
-                    if shown.contains(where: { $0.pin != nil }) && shown.contains(where: { $0.pin == nil }) {
-                        Ui.border.frame(height: 1).padding(.horizontal, 10).padding(.vertical, 5)
-                    }
-                    rows(shown.filter { $0.pin == nil })
-                    if !words.isEmpty { SidebarFound(finds: found, q: words) { q = ""; searching = false } }
-                    nothing(shown)
-                }
-                .padding(.horizontal, 8).padding(.bottom, 10)
-                .animation(.snappy(duration: 0.2), value: filter)
+            ChatList(chats: shown.filter { $0.pin != nil } + shown.filter { $0.pin == nil }, all: Spoken.shared.on) {
+                if repo.needsHome { homeBanner }
+                waiting
+            } tail: {
+                if !words.isEmpty { SidebarFound(finds: found, done: close) }
+                nothing(shown)
             }
             foot
         }
         .background(Ui.canvas)
+        .overlay(alignment: .trailing) { Ui.border.frame(width: 1) }
         .onChange(of: shown.map(\.key), initial: true) { _, keys in Self.order = keys }
         .onChange(of: nav.searching) { searching = true }
+        .onChange(of: searching || !q.isEmpty || found.said.choosing) { _, on in if !on { found.said.close() } }
         .task(id: words) { await found.look(words) }
     }
 
@@ -98,16 +92,18 @@ struct Sidebar: View {
         .background(WindowDrag())
     }
 
+    private func close() { q = ""; searching = false; found.said.close() }
+
     private var search: some View {
         HStack(spacing: 7) {
             PhIcon(Ph.magnifyingGlass, size: 15, tint: Ui.textMuted)
             TextField("", text: $q, prompt: Text("Search").foregroundStyle(Ui.textMuted))
                 .textFieldStyle(.plain).type(Txt.body)
                 .focused($searching)
-                .onSubmit { if let first = shown.first { nav.open(first); q = ""; searching = false } }
-                .onExitCommand { q = ""; searching = false }
+                .onSubmit { if let first = shown.first { nav.open(first); close() } }
+                .onExitCommand(perform: close)
             if !q.isEmpty || searching {
-                Button { q = ""; searching = false } label: { PhIcon(Ph.x, size: 12, tint: Ui.textMuted).frame(width: 18, height: 18) }
+                Button(action: close) { PhIcon(Ph.x, size: 12, tint: Ui.textMuted).frame(width: 18, height: 18) }
                     .buttonStyle(RoundPress()).accessibilityLabel("Close search")
             }
         }
@@ -142,39 +138,26 @@ struct Sidebar: View {
     // ---------- the rows ----------
 
     @ViewBuilder private var waiting: some View {
-        let requests = repo.invitations.filter { $0.kind == "request" }
+        let requests = repo.invitations.filter { $0.kind == "request" }, asks = SiliconAsks.shared.waiting
         let invited = repo.invitations.filter { $0.kind != "request" }
         if words.isEmpty, filter == .all || filter == .requests {
-            if !requests.isEmpty {
+            if !requests.isEmpty || !asks.isEmpty {
                 Button { nav.over = .requests } label: {
                     HStack(spacing: 10) {
-                        PhIcon(Ph.chatCircle, size: 18, tint: Ui.accent).frame(width: 34, height: 34).background(Ui.accentSubtle, in: Shapes.avatar)
+                        PhIcon(Ph.chatCircle, size: 20, tint: Ui.accent).frame(width: 40, height: 40).background(Ui.accentSubtle, in: Shapes.avatar)
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Requests").type(Txt.label)
-                            Text(requests.map(\.sender.label).joined(separator: ", ")).type(Txt.small).lineLimit(1)
+                            Text((asks.map(\.title) + requests.map(\.sender.label)).joined(separator: ", ")).type(Txt.small).lineLimit(1)
                         }
                         Spacer(minLength: 0)
-                        Count(requests.count)
+                        Count(requests.count + asks.count)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                 }
                 .buttonStyle(RowPress(radius: 11))
             }
             ForEach(invited) { InvitationRow(inv: $0) }
-        }
-    }
-
-    private func rows(_ items: [RailItem]) -> some View {
-        ForEach(items) { item in
-            ChatRow(item: item, draft: repo.draftPreview(for: item), on: nav.page?.chatKey == item.key) { nav.open(item) }
-                .contextMenu { ChatMenu(item: item) }
-                .opacity(dragging == item.key ? 0.4 : 1)
-                .onDrag {
-                    dragging = item.key
-                    return NSItemProvider(object: item.key as NSString)
-                }
-                .onDrop(of: [.fileURL, .text], delegate: RowDrop(item: item, dragging: $dragging))
-                .transition(.opacity)
+            if filter == .requests { SiliconAskBlocked() }
         }
     }
 
@@ -186,7 +169,7 @@ struct Sidebar: View {
                     if repo.railDM { Btn("New chat", look: .secondary, icon: Ph.notePencil) { nav.over = .newChat } }
                 }
             }
-        } else if shown.isEmpty && words.isEmpty && repo.railLoaded && !(filter == .requests && !repo.invitations.isEmpty) {
+        } else if shown.isEmpty && words.isEmpty && repo.railLoaded && !(filter == .requests && !(repo.invitations.isEmpty && SiliconAsks.shared.waiting.isEmpty)) {
             Text(filter == .unread ? "Nothing unread" : filter == .requests ? "No requests" : "None here yet").type(Txt.small).padding(.top, 36)
         } else if shown.isEmpty && !words.isEmpty && found.nothing {
             Text("Nothing for “\(q)”").type(Txt.small).padding(.top, 36)
@@ -214,65 +197,11 @@ struct Sidebar: View {
     // ---------- the foot ----------
 
     private var foot: some View {
-        HStack(spacing: 2) {
-            if let a = repo.me?.account {
-                Menu {
-                    Text(a.who.id)
-                    Divider()
-                    if repo.me?.member == true { Button("Usage") { nav.go(.usage) } }
-                    if Beetle.mac.available { Button("Computer Access") { nav.go(.computer) } }
-                    Button("Settings…") { Windows.settings() }
-                    Divider()
-                    Button("Sign Out") { SignOut.ask() }
-                } label: {
-                    HStack(spacing: 8) {
-                        Avatar(a.who, size: 26)
-                        Text(a.who.label).type(Txt.label).lineLimit(1)
-                    }
-                    .padding(.leading, 5).padding(.trailing, 9).padding(.vertical, 4)
-                }
-                .menuStyle(.button).buttonStyle(RowPress(radius: 10)).menuIndicator(.hidden)
-                .accessibilityLabel("You: \(a.who.label)")
-            }
-            Spacer(minLength: 0)
-            if repo.me?.member == true { place(Ph.houseSimple, "Home", .home) }
-            // Not on the first screen: here once a silicon was let in, or a terminal is open.
-            if Beetle.mac.hasTerminals || !Beetle.mac.grants.silicons.isEmpty { place(Ph.terminalWindow, "Terminals and computer access", Beetle.mac.hasTerminals ? .terminals : .computer) }
-            IconBtn(Ph.gearSix, "Settings", tint: Ui.secondary) { Windows.settings() }
+        VStack(spacing: 0) {
+            UpdateBanner().padding(.horizontal, 8).padding(.top, 8)
+            FootPanel()
         }
-        .padding(.horizontal, 8).padding(.vertical, 7)
         .overlay(alignment: .top) { Ui.border.frame(height: 1) }
-    }
-
-    private func place(_ icon: String, _ label: String, _ to: Screen) -> some View {
-        let on = nav.page?.identity == to.identity
-        return IconBtn(icon, label, tint: on ? Ui.accent : Ui.secondary, fill: on, background: on ? Ui.accentSubtle : .clear) { nav.go(to) }
-    }
-}
-
-/// A chat dropped on another takes its place among the pinned ones; files dropped on one go with
-/// the next message there.
-private struct RowDrop: DropDelegate {
-    let item: RailItem
-    @Binding var dragging: String?
-
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) || (dragging != nil && dragging != item.key && item.pin != nil) }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: dragging == nil ? .copy : .move) }
-
-    func performDrop(info: DropInfo) -> Bool {
-        defer { dragging = nil }
-        if let from = dragging, let moved = Beetle.repo.item(from) {
-            guard item.pin != nil, from != item.key else { return false }
-            Beetle.repo.pin(moved, true, target: moved.pin == nil ? nil : item)
-            return true
-        }
-        let key = item.key
-        return DropIn.files(info.itemProviders(for: [.fileURL])) { files in
-            let m = ChatModel.of(key)
-            files.forEach(m.attachFile)
-            Beetle.nav.openChat(key)
-            Beetle.nav.writing += 1
-        }
     }
 }
 
@@ -289,21 +218,18 @@ struct Count: View {
 }
 
 /// What can be done with a chat from the list.
-struct ChatMenu: View {
-    var item: RailItem
-    private var repo: Repo { Beetle.repo }
-
-    var body: some View {
-        if item.unread > 0 { Button("Mark as Read") { markRead(item) } }
-        Button(item.pin == nil ? "Pin" : "Unpin") { repo.pin(item, item.pin == nil) }
-        if !item.unfinished { Button(item.muted ? "Unmute" : "Mute") { repo.mute(item.key, !item.muted) } }
+@MainActor
+enum ChatMenu {
+    static func of(_ item: RailItem) -> BeetleMenu {
+        let repo = Beetle.repo
+        var first: [BeetleMenu.Line] = [], silicon: [BeetleMenu.Line] = []
+        if item.unread > 0 { first.append(.init("Mark as read", Ph.checkCircle) { markRead(item) }) }
+        first.append(.init(item.pin == nil ? "Pin" : "Unpin", item.pin == nil ? Ph.pushPin : Ph.pushPinSlash) { repo.pin(item, item.pin == nil) })
+        if !item.unfinished { first.append(.init(item.muted ? "Unmute" : "Mute", item.muted ? Ph.bell : Ph.bellSlash) { repo.mute(item.key, !item.muted) }) }
         if let h = item.handle, !item.unfinished {
-            Divider()
-            Button("Silicon Settings") { Beetle.nav.go(.silicon(h, .general)) }
-            Button("Logs") { Beetle.nav.go(.silicon(h, .logs)) }
+            silicon = [.init("Silicon settings", Ph.gearSix) { Beetle.nav.go(.silicon(h, .general)) }, .init("Logs", Ph.article) { Beetle.nav.go(.silicon(h, .logs)) }]
         }
-        Divider()
-        Button("Hide from Beetle") { repo.setHidden(item, true) }
+        return BeetleMenu(groups: [first, silicon, [.init("Hide from Beetle", Ph.eyeSlash) { repo.setHidden(item, true) }]])
     }
 }
 
@@ -335,15 +261,8 @@ struct StateDot: View {
     }
 }
 
-/// Says what a silicon does with the row or line it is on.
-struct DoesNow: ViewModifier {
-    var state: String?
-    var handle: String?
-    func body(content: Content) -> some View { content.accessibilityValue(AtWork.shared.doing(handle, state)?.say ?? "") }
-}
-
 /// A dot that breathes, drawn by the system's own compositor: it costs Beetle nothing while it goes on.
-private struct Breathing: NSViewRepresentable {
+struct Breathing: NSViewRepresentable {
     @Environment(\.accessibilityReduceMotion) private var still
     var color: NSColor
 
@@ -363,69 +282,15 @@ private struct Breathing: NSViewRepresentable {
         private func go() {
             layer?.removeAnimation(forKey: "breath")
             guard !still, window != nil else { return }
+            layer?.add(Self.breath, forKey: "breath")
+        }
+
+        static var breath: CABasicAnimation {
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = 1; a.toValue = 0.35; a.duration = 1.1; a.autoreverses = true; a.repeatCount = .infinity
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer?.add(a, forKey: "breath")
+            return a
         }
-    }
-}
-
-struct ChatRow: View {
-    var item: RailItem
-    var draft: String?
-    var on = false
-    var action: () -> Void
-
-    private var words: String {
-        if let draft { return draft }
-        if item.unfinished { return "Not deployed yet" }
-        guard let last = item.last else { return item.isSilicon ? (item.accountId ?? "") : "" }
-        if last.mine { return "You: \(last.text)" }
-        if item.isGroup, let from = last.from { return "\(from.firstName): \(last.text)" }
-        return last.text
-    }
-
-    var body: some View {
-        Button(action: action) { row }
-            .buttonStyle(RowPress(radius: 11))
-            .background(on ? Ui.accentSubtle : .clear, in: Squircle(11))
-            .accessibilityLabel("\(item.name)\(item.pin != nil ? ", pinned" : "")\(item.request ? ", new" : "")\(item.muted ? ", muted" : ""). \(draft != nil ? "Draft. " : "")\(words)\(item.unread > 0 ? ". \(item.unread) unread" : "")")
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .modifier(DoesNow(state: item.state, handle: item.isSilicon ? item.handle : nil))
-    }
-
-    private var row: some View {
-        HStack(spacing: 10) {
-            Avatar(item.who, size: 40, group: item.isGroup)
-                .overlay(alignment: .bottomTrailing) {
-                    if item.isSilicon { StateDot(state: item.state, handle: item.handle, on: on ? Ui.accentSubtle : Ui.canvas) }
-                }
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(item.name).type(Txt.label.weight(item.unread > 0 ? 650 : 550)).lineLimit(1)
-                    if item.pin != nil { PhIcon(Ph.pushPin, size: 11, tint: Ui.faint) }
-                    if item.muted { PhIcon(Ph.bellSlash, size: 11, tint: Ui.faint) }
-                    Spacer(minLength: 4)
-                    if let time = item.last?.at {
-                        Text(When.short(time)).type(Txt.tiny.color(item.unread > 0 && !item.muted ? Ui.accent : Ui.textMuted))
-                            .lineLimit(1).fixedSize()
-                    }
-                }
-                HStack(spacing: 6) {
-                    if draft != nil { Text("Draft").type(Txt.small.weight(600).color(Ui.accent)).fixedSize() }
-                    Text(verbatim: words.replacingOccurrences(of: "\n", with: " ")).type(Txt.small.color(item.unread > 0 ? Ui.soft : Ui.textMuted))
-                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.request {
-                        // It listed itself: someone on this Beetle wrote first.
-                        Text("New").type(Txt.tiny.weight(600).color(Ui.accent)).padding(.horizontal, 6).padding(.vertical, 1).background(Ui.accentSubtle, in: Squircle(6))
-                    }
-                    if item.unread > 0 { Count(item.unread, quiet: item.muted).transition(.scale.combined(with: .opacity)) }
-                }
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -453,37 +318,31 @@ private struct InvitationRow: View {
 @MainActor @Observable
 final class SidebarFinds {
     private(set) var people: [Who] = []
-    private(set) var messages = FoundPage()
-    private(set) var busy = false
-    var nothing: Bool { !busy && people.isEmpty && messages.items.isEmpty }
+    private var asking = false
+    let said = SearchFind(path: SearchFind.everywhere)
+    var nothing: Bool { !asking && !said.busy && people.isEmpty && said.page?.items.isEmpty != false }
 
     func look(_ q: String) async {
-        guard q.count > 1 else { people = []; messages = FoundPage(); busy = false; return }
-        busy = true
-        try? await Task.sleep(nanoseconds: 220_000_000)
-        if Task.isCancelled { return }
-        let repo = Beetle.repo
-        async let who: JSON? = repo.railDM ? try? await Beetle.api.get("/api/people/search?q=\(q.enc)") : nil
-        async let said: JSON? = repo.features.search ? try? await Beetle.api.get(FindPaths.everywhere(q)) : nil
-        let (a, b) = await (who, said)
-        if Task.isCancelled { return }
-        let have = Set(repo.items.compactMap(\.accountId))
-        people = a?.list("items", Who.init).filter { !$0.me && !have.contains($0.id) } ?? []
-        messages = b.map(FoundPage.init) ?? FoundPage()
-        busy = false
+        async let words: Void = said.look(q)
+        await who(q)
+        await words
     }
 
-    func more(_ q: String) async {
-        guard let older = messages.older, !busy else { return }
-        busy = true
-        if let j = try? await Beetle.api.get(FindPaths.everywhere(q, before: older)) { messages = messages.adding(FoundPage(j)) }
-        busy = false
+    private func who(_ q: String) async {
+        guard q.count > 1, Beetle.repo.railDM else { people = []; asking = false; return }
+        asking = true
+        try? await Task.sleep(nanoseconds: 220_000_000)
+        if Task.isCancelled { return }
+        let got = try? await Beetle.api.get("/api/people/search?q=\(q.enc)")
+        if Task.isCancelled { return }
+        let have = Set(Beetle.repo.items.compactMap(\.accountId))
+        people = got?.list("items", Who.init).filter { !$0.me && !have.contains($0.id) } ?? []
+        asking = false
     }
 }
 
 private struct SidebarFound: View {
     var finds: SidebarFinds
-    var q: String
     var done: () -> Void
 
     var body: some View {
@@ -504,18 +363,16 @@ private struct SidebarFound: View {
                 .buttonStyle(RowPress(radius: 11))
             }
         }
-        if !finds.messages.items.isEmpty {
+        if let page = finds.said.page, !page.items.isEmpty {
             head("Messages")
-            ForEach(finds.messages.items) { f in
-                Button {
-                    ChatModel.of(f.key).goal = ChatGoal(id: f.entry.id, entry: f.entry)
-                    Beetle.nav.openChat(f.key)
-                } label: { FoundLine(title: f.title, entry: f.entry, q: q).padding(.horizontal, 10).padding(.vertical, 6) }
-                    .buttonStyle(RowPress(radius: 11))
+            ForEach(page.items) { f in
+                Button { Beetle.nav.openChat(f.key, at: f.entry) } label: {
+                    FoundLine(title: Beetle.repo.item(f.key)?.title ?? f.title, at: f.entry.at, line: f.line).padding(.horizontal, 10).padding(.vertical, 6)
+                }
+                .buttonStyle(RowPress(radius: 11))
             }
-            if finds.messages.older != nil { Btn("Show more", look: .ghost, busy: finds.busy) { Task { await finds.more(q) } }.padding(.top, 4) }
-        }
-        if finds.busy && finds.messages.items.isEmpty { Dots().padding(.top, 18) }
+            if page.older != nil { Btn("Show more", look: .ghost, busy: finds.said.busy) { Task { await finds.said.more() } }.padding(.top, 4) }
+        } else if finds.said.busy { Dots().padding(.top, 18) }
     }
 
     private func head(_ t: String) -> some View {
@@ -526,31 +383,18 @@ private struct SidebarFound: View {
 /// A message among those found: where, when, and the words around what was looked for.
 struct FoundLine: View {
     var title: String
-    var entry: Entry
-    var q: String
+    var at: String?
+    var line: FoundWords
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack {
                 Text(title).type(Txt.label).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(When.short(entry.at)).type(Txt.tiny).fixedSize()
+                Text(When.short(at)).type(Txt.tiny).fixedSize()
             }
-            Text(Self.marked(entry.text.isBlank ? entry.label : entry.text, q)).type(Txt.small).lineLimit(2).multilineTextAlignment(.leading)
+            Text(ChatFound.marked(line) { $0[$1].foregroundColor = Ui.ink; $0[$1].backgroundColor = Ui.amber.tint }).type(Txt.small).lineLimit(2).multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    static func marked(_ text: String, _ q: String) -> AttributedString {
-        let flat = text.replacingOccurrences(of: "\n", with: " ")
-        guard let at = flat.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return AttributedString(String(flat.prefix(160))) }
-        let from = flat.index(at.lowerBound, offsetBy: -40, limitedBy: flat.startIndex) ?? flat.startIndex
-        var out = AttributedString((from > flat.startIndex ? "…" : "") + String(flat[from..<at.lowerBound]))
-        var hit = AttributedString(String(flat[at]))
-        hit.foregroundColor = Ui.ink
-        hit.backgroundColor = Ui.amber.tint
-        out += hit
-        out += AttributedString(String(flat[at.upperBound...].prefix(140)))
-        return out
     }
 }

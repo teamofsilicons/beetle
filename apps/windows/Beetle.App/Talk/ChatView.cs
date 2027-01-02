@@ -1,12 +1,12 @@
 namespace Beetle.App.Talk;
 
 /// <summary>One chat: who it is with, its messages, where to write, and what a silicon added to it.</summary>
-public sealed class ChatView : Grid, IThread
+public sealed partial class ChatView : Grid, IThread
 {
     public Core.Chat Chat { get; }
     public Thread_ Thread { get; }
     public Composer Composer { get; }
-    private readonly Border _head = new(), _pinned = new(), _banners = new(), _foot = new(), _side = new(), _custom = new(), _drop, _middle = new();
+    private readonly Border _head = new(), _going = new(), _pinned = new(), _banners = new(), _foot = new(), _side = new(), _custom = new(), _drop, _middle = new();
     private readonly HashSet<string> _picks = [];
     private string? _open;
     private int _wide;
@@ -17,22 +17,26 @@ public sealed class ChatView : Grid, IThread
     public ChatView(Core.Chat chat)
     {
         Chat = chat;
+        _sideIs = new(Here.Hub.Prefs, chat.Key);
         Background = Skin.White;
         AllowDrop = true;
         Thread = new Thread_(this);
         Composer = new Composer(this);
         _drop = Round(Col(8, Icon("paperclip", 30, Skin.Accent), Text("Drop to attach", 17, Skin.Accent, FontWeights.SemiBold)).At(HorizontalAlignment.Center, VerticalAlignment.Center), Skin.B(0xF4F7FF, 0.95), 20, null, Skin.Accent).With(b => { b.Margin = new(14); b.IsHitTestVisible = false; b.Visibility = Visibility.Collapsed; });
-        var talk = Col(0, _head, _pinned, _banners, _middle.Grow(), _foot);
+        var talk = Col(0, _head, new AskedCards(chat), _going, _pinned, _banners, _middle.Grow(), _foot);
         ColumnDefinitions.Add(new());
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         SetColumn(_custom, 1);
+        SetColumn(_sideEdge, 1);
         SetColumn(_side, 2);
-        Fill(this, [talk, _custom, _side, _drop]);
+        Fill(this, [talk, _custom, Edge(), _side, _drop]);
         _middle.Child = Thread;
         Head();
         Foot();
         Custom();
+        Going();
+        Here.Calls.Changed += Going;
         chat.Changed += OnChat;
         chat.Arrived += Came;
         chat.Ran += Ran;
@@ -42,7 +46,7 @@ public sealed class ChatView : Grid, IThread
         DragOver += Over;
         DragLeave += (_, _) => _drop.Show(false);
         Drop += (_, e) => { _drop.Show(false); if (e.Data.GetData(DataFormats.FileDrop) is string[] f) { Composer.Attach(f); e.Handled = true; } else if (e.Data.GetData(DataFormats.UnicodeText) is string t) { chat.InsertText(t); e.Handled = true; } };
-        SizeChanged += (_, e) => { var w = e.NewSize.Width < 760 ? 1 : 2; if (w != _wide) { _wide = w; Head(); Custom(); } };
+        SizeChanged += (_, e) => { var w = e.NewSize.Width < 760 ? 1 : 2; if (w != _wide) { _wide = w; Head(); Custom(); } else Sides(); };
         Thread.Refresh();
     }
 
@@ -76,7 +80,7 @@ public sealed class ChatView : Grid, IThread
 
     public void Start() { Chat.Start(); Films(); Thread.Refresh(); this.Later(Composer.Focus_, DispatcherPriority.ContextIdle); }
     private void Came(Entry _) => Thread.Arrived();
-    public void Close() { Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
+    public void Close() { Here.Calls.Changed -= Going; Chat.Changed -= OnChat; Chat.Arrived -= Came; Chat.Ran -= Ran; Chat.Interface.Said -= Say.Line_; Here.Repo.DoingChanged -= Does; _panel?.Sheet.Close(); Composer.Close(); Chat.Stop(); Player.Stop(); }
 
     private void Over(object s, DragEventArgs e)
     {
@@ -101,7 +105,7 @@ public sealed class ChatView : Grid, IThread
     /// <summary>The thread, or what stands in for it while there is nothing in it.</summary>
     private void Middle()
     {
-        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
+        FrameworkElement want = Chat.Entries.Count > 0 || Chat.Calls.Shown.Count > 0 || Chat.Out.Count > 0 || Chat.Live is not null || Chat.Blocked is not null ? Thread
             : Chat.Problem is { } bad ? Empty("cloud-slash", "This chat can’t be read now", bad, Btn("Try again", Kind.Second, null, () => _ = Chat.Load()))
             : Chat.Loading ? new Dots { HorizontalAlignment = HorizontalAlignment.Center }
             : Col(12, new Avatar(Chat.Who, 72).Middle(), Title(Chat.Title).Middle(), Small(Chat.Silicon ? Chat.Spec?.Description.OrNull() ?? "Say hello." : "Say hello.").With(t => t.TextAlignment = TextAlignment.Center).AtMost(360).Middle()).At(HorizontalAlignment.Center, VerticalAlignment.Center);
@@ -131,7 +135,7 @@ public sealed class ChatView : Grid, IThread
         // Answering this carbon, its steps are in the chat already; what it does otherwise is in Beetle's own few words.
         var doing = c.Silicon && Can("activity") ? Here.Repo.DoingOf(c.Handle, c.State) : null;
         if (c.Live is not null) doing = new Doing("Working", null);
-        if (_under is not null) _under.Text = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is not null ? "Working" : c.Disconnected ? "Connecting…" : doing?.Say ?? state?.Words ?? (c.Group && c.Info is { } i ? $"{i.Members.Count(m => !m.Deleted)} people" : c.Who.Id);
+        if (_under is not null) _under.Text = c.Typing.Names.Count > 0 && !c.Group ? "Typing…" : c.Live is not null ? "Working" : c.Disconnected ? "Connecting…" : doing?.Say ?? state?.Words ?? (c.Group && c.Info is { } i ? i.Number().Words : c.Who.Id);
         _face?.State(Can("status") ? state?.Dot : null, Can("status") ? doing : null);
     }
 
@@ -158,6 +162,9 @@ public sealed class ChatView : Grid, IThread
         Press more = null!;
         more = IconBtn("dots-three", "More", () => Menu([.. Rest(own.Skip(room))]).Open(more), 36).Id("chat-more");
         acts.Children.Add(more);
+        _sideTurn = Mirrored(IconBtn("sidebar-simple", "Hide side panel", TurnSide, 36)).Id("side-panel");
+        acts.Children.Add(_sideTurn);
+        Sides();
         _head.Child = new Border { BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1), Child = Row(6, who.Left().Grow(), acts.At(v: VerticalAlignment.Center)).Pad(9, 5, 11, 5), MinHeight = 56, Background = Skin.White };
     }
 
@@ -199,6 +206,16 @@ public sealed class ChatView : Grid, IThread
     }
 
     public void Call(bool video = false) { var c = Chat; if (c.Cid is { } || c.Silicon) Here.Calls.Place(c.Key, c.Title, c.Who, c.Group, video); }
+
+    // A call that goes on in this group without them, while they are on none.
+    private GroupCall? _goes;
+    private void Going()
+    {
+        var c = Here.Calls.Busy ? null : Here.Calls.Going(Chat.Key);
+        if (c?.Words() == _goes?.Words() && c?.RingId == _goes?.RingId && c?.Video == _goes?.Video) return;
+        _goes = c;
+        _going.Child = c is null ? null : GoingStrip.Make(c, () => Call());
+    }
 
     // Whether there is a person here to see, or a silicon that can, and a Ring that has video.
     private bool _films;
@@ -270,6 +287,7 @@ public sealed class ChatView : Grid, IThread
             case Act.Info: Here.Shell.Sheet("Info", Facts(Acts.InfoRows(e, FromOf(e)))); break;
             case Act.Reactions: Here.Shell.Sheet("Reactions", Card([.. e.Reactions.SelectMany(r => (r.Who.Count > 0 ? r.Who : [.. r.Names.Select(n => new Who("", n))]).Select(w => (UIElement)ListRow(w.Label, null, null, new Avatar(w, 30), Emoji.Show(r.Emoji, 20, r.Image))))])); break;
             case Act.Edits: Here.Shell.SheetFrom("Earlier versions", async () => { var r = await Chat.Edits(e); return Col(10, [.. r["versions"].Items.Reverse().Select((x, i) => (UIElement)Col(3, Tiny((i == 0 ? "Now" : When.Exact(x.So("at")) ?? "Earlier")), Round(Rich.Make(x.S("text"), new RichHow(Skin.Ink, e.Marked)), Skin.Muted, 12, new(11, 8, 11, 8))))]); }); break;
+            case Act.Pack: if (StickerPacks.From(e.Attachments.FirstOrDefault(), Here.Repo.Features) is { } pack) StickerSheet.Pack(pack); break;
             case Act.Inspect: Here.Shell.SheetFrom("Inspect", async () =>
             {
                 J? got = null;
@@ -363,7 +381,8 @@ public sealed class ChatView : Grid, IThread
         var c = Chat.Interface.Now;
         Place(_banners, _strips, c.Panels.Where(p => p.Place == "banner").ToList(), (p, x) => new Border { Child = Named(p, x), Padding = new(20, 9, 20, 9), Background = Skin.Canvas, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 0, 1) }, all => Col(0, all));
         Place(_custom, _columns, _wide == 1 || _open is not null ? [] : c.Panels.Where(p => p.Place == "sidebar").ToList(), (p, x) => Col(12, Head(p), x),
-            all => new Border { Width = 300, BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, all).Pad(18)) });
+            all => new Border { BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Background = Skin.Canvas, Child = Scroll(Col(24, all).Pad(18)) });
+        Sides();
         // One that is open changes as its silicon changes it, and closes only when it is gone.
         if (_panel is { } open)
         {
@@ -412,16 +431,20 @@ public sealed class ChatView : Grid, IThread
         if (n.Raw.Said("opens") is { } id && Chat.Interface.Now.Panel(id) is { } to) Show(to);
     }
 
-    /// <summary>A panel someone asked for: over the chat, or in the column beside it when it is there already and there is something to do in it.</summary>
-    private void Show(Core.Panel p)
+    /// <summary>
+    /// A panel someone asked for: over the chat, or in the column beside it when it is there already and there is something to do in it.
+    /// <paramref name="turn"/>: the chat's own button for it, which puts the column away too.
+    /// </summary>
+    private void Show(Core.Panel p, bool turn = false)
     {
+        if (_columns.ContainsKey(p.Id) && Chat.Interface.Now.SideCloses && (turn || !_sideIs.Open)) { TurnSide(); if (!_sideIs.Open) return; UpdateLayout(); }
         if (_columns.GetValueOrDefault(p.Id) is { } there && there.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))) there.BringIntoView();
         else OpenPanel(p);
     }
 
     public void Run(ChatAction a, Entry? about = null)
     {
-        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) Show(p);
+        if (a.Opens is { } id && Chat.Interface.Now.Panel(id) is { } p) Show(p, true);
         else if (a.Sends is { } words) { Chat.Say(words); Thread.ToEnd(); }
         else if (a.Tells) _ = Chat.Interface.Tap(a, about);
     }

@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Beetle.App.Talk;
 using Beetle.App.Ui;
 using Beetle.App.Views;
 using Beetle.Core.Tests;
@@ -44,8 +45,12 @@ public class VideoTests
         public ConcurrentQueue<(string Method, string Path, J Body)> Heard { get; } = [];
         /// <summary>A silicon is on it too, or nobody else but it. And whether it sees, as the next grant says.</summary>
         public bool Scout, Only, Sees;
+        /// <summary>A call Ana placed to all of them, where everybody can come and go. Juno is still rung.</summary>
+        public bool Several, Juno;
+        private static J Rung(int i, J who, string state) => J.Obj(("invitation_id", $"i{i}"), ("state", state), ("from", Person("c:ana", "Ana", "u-ana")["account"]), ("to", who["account"]));
         private static J Person(string id, string name, string uuid) => J.Obj(("state", "joined"), ("media_identity", $"carbon:{uuid}:pc"), ("account", J.Obj(("id", id), ("uuid", uuid), ("display_name", name), ("kind", id.StartsWith("si:") ? "silicon" : "carbon"))));
-        private J Call => J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana"), .. Others])),
+        private J Call => Several ? J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("created_by", Person("c:ana", "Ana", "u-ana")["account"]), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana"), .. Others])),
+            ("invitations", J.Arr([.. Others.Select((p, i) => Rung(i + 1, p, "accepted")), .. Juno ? new[] { Rung(9, Person("si:juno", "Juno", "u-juno"), "ringing") } : []]))) : J.Obj(("ringid", "r1"), ("state", "active"), ("video", true), ("participants", J.Arr([Person("c:ana", "Ana", "u-ana"), .. Others])),
             ("invitations", J.Arr([J.Obj(("invitation_id", "i1"), ("state", "accepted"), ("to", Others[0]["account"]))])));
         private J[] Others => [.. Only ? new J[] { } : [Person("c:noor", "Noor", "u-noor")], .. Scout || Only ? new[] { Person("si:scout", "Scout", "u-scout") } : []];
         private J In => J.Obj(("call", Call), ("media", J.Obj(("url", rooms.Url), ("token", rooms.Into("call", "carbon:u-ana:pc").Token), ("identity", "carbon:u-ana:pc"), ("silicon_video", Sees))));
@@ -53,9 +58,14 @@ public class VideoTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage q, CancellationToken ct)
         {
             var (m, path) = (q.Method.Method, q.RequestUri!.AbsolutePath);
-            Heard.Enqueue((m, path, q.Content is { } c && J.Parse(await c.ReadAsByteArrayAsync(ct)) is { } b ? b : J.Null));
+            var body = q.Content is { } c && J.Parse(await c.ReadAsByteArrayAsync(ct)) is { } b ? b : J.Null;
+            Heard.Enqueue((m, path, body));
+            if (path == "/api/calls/r1/invite") Juno = true;
+            if (path == "/api/calls/r1/remove") { if (body.S("to") == "si:juno") Juno = false; else Scout = false; }
             var said = (m, path) switch
             {
+                ("POST", "/api/calls/r1/invite") or ("POST", "/api/calls/r1/remove") => J.Obj(("call", Call), ("notRung", J.Arr([]))),
+                ("POST", "/api/calls/r1/join") => In,
                 ("GET", "/api/chats/c2/call") or ("GET", "/api/silicons/scout/call") => J.Obj(("available", true), ("video", true)),
                 ("POST", "/api/chats/c2/call") or ("POST", "/api/silicons/scout/call") or ("POST", "/api/calls/r1/answer") or ("POST", "/api/calls/r1/media") => In,
                 ("GET", "/api/calls/r1") => J.Obj(("call", Call)),
@@ -71,6 +81,8 @@ public class VideoTests
         public RoomServer Rooms { get; } = new();
         public Ring Ring { get; }
         public MadeUp Eyes { get; } = new();
+        /// <summary>This PC's screens, as made up as the cameras.</summary>
+        public MadeUp Shown { get; } = new();
         public Hub Hub { get; }
         public Calls Calls { get; }
         public Around()
@@ -78,8 +90,10 @@ public class VideoTests
             Ring = new Ring(Rooms);
             Hub = Here.Hub = new Hub(new Places(Path.Combine(Pc.One.Room, "video-" + Guid.NewGuid().ToString("N")[..6])), new DpapiSeal(), "http://127.0.0.1:9", "test", Ring);
             Hub.Session.Save(new SignIn("http://127.0.0.1:9", "sid-1", "c:ana"));
-            (Hub.Prefs["call_notice"], Hub.Prefs["call_notice_by"]) = (2, Hub.Session.Current!.Name!);
-            Calls = Here.Calls = new Calls(Hub, new CallAudio(), Eyes) { Beat = TimeSpan.FromMilliseconds(300) };
+            (Hub.Prefs["call_notice"], Hub.Prefs["call_notice_by"]) = (CallNotice.Today, Hub.Session.Current!.Name!);
+            Hub.Prefs["features"] = J.Obj(("addToCall", true), ("removeFromCall", true), ("joinCall", true), ("shareScreen", true));
+            Hub.Repo.Restore();
+            Calls = Here.Calls = new Calls(Hub, new CallAudio(), Eyes, Shown) { Beat = TimeSpan.FromMilliseconds(300) };
             Calls.Changed += CallWindow.Follow;
         }
         public CallWindow Window => CallWindow.Now ?? throw new InvalidOperationException("There is no window of a call.");
@@ -136,7 +150,10 @@ public class VideoTests
     {
         var b = new RenderTargetBitmap(Math.Max(1, (int)e.ActualWidth), Math.Max(1, (int)e.ActualHeight), 96, 96, PixelFormats.Pbgra32);
         var v = new DrawingVisual();
-        using (var d = v.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new(0, 0, e.ActualWidth, e.ActualHeight));
+        // (Its own place and size: left alone, the brush begins where the first thing is drawn, and the empty ground beside a picture is lost.
+        // The brush counts from the corner of what it stands in.)
+        var at = VisualTreeHelper.GetOffset(e);
+        using (var d = v.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(at.X, at.Y, Math.Max(1, e.ActualWidth), Math.Max(1, e.ActualHeight)) }, null, new(0, 0, e.ActualWidth, e.ActualHeight));
         b.Render(v);
         return b;
     }
@@ -312,9 +329,9 @@ public class VideoTests
         var all = (FrameworkElement)w.Content;
         double Foot(FrameworkElement e) => e.TransformToAncestor(all).Transform(new(0, e.ActualHeight)).Y;
         var says = Make.Under(w).OfType<TextBlock>().Where(t => t.IsVisible).ToList();
-        Assert.Equal(changed ? "This has changed: silicons can now see video on calls." : null, Find<TextBlock>(w, "notice-changed")?.Text);
+        Assert.Equal(changed ? "This has changed: silicons can now see video and shared screens on calls." : null, Find<TextBlock>(w, "notice-changed")?.Text);
         Assert.Single(says, t => t.Text == "Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.");
-        var last = Assert.Single(says, t => t.Text == "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.");
+        var last = Assert.Single(says, t => t.Text == "Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.");
         var (agree, not) = (Find<ButtonBase>(w, "call-agree")!, Find<ButtonBase>(w, "call-not-now")!);
         Assert.True(Foot(last) <= Foot(agree) - agree.ActualHeight && Foot(agree) < Foot(not) - not.ActualHeight && Foot(not) <= all.ActualHeight - 17, $"The text ends at {Foot(last)}, the buttons at {Foot(agree)} and {Foot(not)}, of {all.ActualHeight}.");
     }
@@ -379,6 +396,147 @@ public class VideoTests
         Assert.Null(Find<TextBlock>(w, "call-seen-by"));
         Assert.Equal((ever, 0), (a.Eyes.Ever, a.Eyes.Lit));
     });
+
+    [RoomFact]
+    public void People_come_and_go_and_a_screen_is_seen_whole_with_the_others_above_it() => Do(async a =>
+    {
+        (a.Ring.Several, a.Ring.Scout, a.Ring.Sees) = (true, true, true);
+        await a.On();
+        var w = a.Window;
+        List<FrameworkElement> Ids(string id) => Make.Under(w).OfType<FrameworkElement>().Where(e => AutomationProperties.GetAutomationId(e) == id && e.IsVisible).ToList();
+        string[] Names() => [.. Ids("call-name").Select(AutomationProperties.GetName).Order()];
+        // Every button of it is in the window, whole, and none lies on another.
+        void Fits()
+        {
+            w.UpdateLayout();
+            var all = (FrameworkElement)w.Content;
+            var at = Ids("call-end").Concat(new[] { "call-mute", "call-video", "call-share", "call-send", "call-add", "call-small" }.SelectMany(Ids)).Select(b => b.TransformToAncestor(all).TransformBounds(new Rect(b.RenderSize))).OrderBy(r => r.Left).ToList();
+            Assert.True(at.Count >= 5 && at[0].Left >= 0 && at[^1].Right <= all.ActualWidth + 0.5 && at.Zip(at.Skip(1)).All(p => p.First.Right <= p.Second.Left + 0.5), $"{string.Join("; ", at)} in {all.ActualWidth}");
+        }
+
+        await Until(() => Ids("call-person").Count == 2, () => $"the two others ({Ids("call-person").Count}): {a.Calls.Now}");
+        Assert.Equal("Noor and Scout", a.Calls.Now!.Title);
+        await Until(() => a.Calls.Places.Count == 2 && Ids("call-send").Count == 1, () => "where it can be sent");
+        Fits();
+        Proof.Keep(w, "call-card-several");
+
+        // Somebody more: the list of people, and then one who is still rung.
+        Press(w, "call-add");
+        w.UpdateLayout();
+        Assert.False(Find<ButtonBase>(w, "call-add-them")!.IsEnabled);
+        var all = (FrameworkElement)w.Content;
+        var add = Ids("call-add-them").Single();
+        Assert.True(add.TransformToAncestor(all).TransformBounds(new Rect(add.RenderSize)).Bottom <= all.ActualHeight, "Add is out of the window.");
+        Proof.Keep(w, "call-add");
+        Press(w, "call-add-close");
+        a.Calls.Add([new Who("si:juno", "Juno")]);
+        w.UpdateLayout();
+        Assert.Equal("Ringing Juno…", Find<TextBlock>(w, "call-rings")?.Text);
+        Assert.Equal(0.4, Make.Under(w).OfType<Avatar>().Single(f => f.IsVisible && f.Opacity < 1).Opacity);
+        await Until(() => a.Ring.Heard.Any(h => h.Path == "/api/calls/r1/invite") && Ids("call-person").Count == 3 && Ids("call-stop-ring").Count == 1, () => "that Juno is rung");
+        Proof.Keep(w, "call-card-rings");
+        Press(w, "call-stop-ring");
+        await Until(() => a.Calls.Now!.Note == "Stopped ringing Juno.", () => $"that it stopped: {a.Calls.Now!.Note}");
+
+        // Noor shows a screen: it has the room, nothing of it is cut off, and Scout is above it.
+        var (room, noor) = await a.Noor();
+        var picture = Paint.Halves(1280, 960, Paint.Blue, Paint.Red, 1280);
+        using var stop = new CancellationTokenSource();
+        var film = Task.Run(async () => { while (!stop.IsCancellationRequested) { noor.Screen.Push(Paint.Made(1280, 960, picture, 1280)); await Task.Delay(66); } });
+        await noor.Screen.Publish(1280, 960);
+        await Until(() => a.Calls.Seen && w.ActualWidth > 700, () => $"a large window ({w.ActualWidth}, seen: {a.Calls.Seen})");
+        await Until(() => Names() is ["Noor’s screen", "Scout"], () => $"who is shown: {string.Join(", ", Names())}");
+        var stage = Make.Under(w).OfType<CallStage>().Single();
+        // (Three by two in a wide window: beside it the ground is seen, and its own colours reach its edges.)
+        var tile = Make.Under(stage).OfType<Film>().Where(f => f.IsVisible).OrderByDescending(f => f.ActualWidth).First();
+        await Until(() => At(tile, 0.35, 0.5) == "blue" && At(tile, 0.65, 0.5) == "red" && At(tile, 0.02, 0.5) is not ("blue" or "red"), () => $"Noor's whole screen: {At(tile, 0.02, 0.5)}, {At(tile, 0.35, 0.5)} and {At(tile, 0.65, 0.5)}", 30);
+        // (The controls may have gone away meanwhile.)
+        w.Shrink(false);
+        Fits();
+        Proof.Keep(w, "call-screen");
+
+        // Ours, in the camera's place. It stays to be read when the controls go away.
+        Press(w, "call-video");
+        await Until(() => a.Eyes.Lit == 1, () => "our camera");
+        a.Calls.Share("one");
+        await Until(() => a.Shown.Lit == 1 && a.Eyes.Lit == 0 && noor.On.TryGetValue("carbon:u-ana:pc", out var f) && f is { Screen: true, Count: > 2 }, () => $"our screen, at Noor's ({a.Shown.Lit}, {a.Eyes.Lit})", 30);
+        w.UpdateLayout();
+        Assert.Equal("You’re sharing your screen. Scout can see it", Find<TextBlock>(w, "call-shown")?.Text);
+        ShareSign.Show(a.Calls.Shown);
+        var sign = ShareSign.Now!;
+        sign.UpdateLayout();
+        Assert.NotNull(Find<ButtonBase>(sign, "stop-sharing"));
+        Proof.Keep(sign, "call-share-sign");
+        Proof.Keep(w, "call-sharing");
+        await Until(() => w.Quiet, () => "a picture without controls");
+        Assert.NotNull(Find<TextBlock>(w, "call-shown"));
+        Press(sign, "stop-sharing");
+        ShareSign.Show(a.Calls.Shown);
+        Assert.Null(ShareSign.Now);
+        await Until(() => a.Shown.Lit == 0 && noor.On.Count == 0, () => "that Noor no longer sees it");
+
+        // Scout is taken off it: it is a call of two again, and the screen fills the window.
+        a.Calls.Remove(a.Calls.Now!.People.Single(p => p.Who.Id == "si:scout"));
+        await Until(() => a.Calls.Now!.Note == "Scout was removed from the call." && a.Calls.Now.Title == "Noor" && Names().Length == 0, () => $"{a.Calls.Now!.Note}, {a.Calls.Now.Title}, {string.Join(", ", Names())}");
+        Proof.Keep(w, "call-screen-two");
+        w.Shrink(false);
+        w.UpdateLayout();
+        Press(w, "call-end");
+        await Until(() => CallWindow.Now is null, () => "that it is over");
+        stop.Cancel();
+        await film;
+        noor.Dispose();
+        await room.DisconnectAsync();
+        room.Dispose();
+    });
+
+    [RoomFact]
+    public void A_groups_call_that_goes_on_is_at_the_top_of_its_chat_to_be_joined() => Do(async a =>
+    {
+        (a.Ring.Several, a.Ring.Scout) = (true, true);
+        var view = new ChatView(a.Hub.Chats.Of("c:c2"));
+        var w = new Window { Width = 620, Height = 500, Title = "beetle-test", FontFamily = Skin.Font, FontSize = 15, UseLayoutRounding = true, Content = view };
+        try
+        {
+            w.Show();
+            w.UpdateLayout();
+            Assert.Null(Find<ButtonBase>(w, "join-call"));
+            a.Hub.Repo.OnFeed(J.Obj(("type", "call.open"), ("open", J.Arr([J.Obj(("ringid", "r1"), ("cid", "c2"), ("count", 2), ("on", J.Arr([J.Obj(("id", "c:noor"), ("name", "Noor Khan")), J.Obj(("id", "si:scout"), ("name", "Scout"))])))]))));
+            w.UpdateLayout();
+            Assert.Single(Make.Under(w).OfType<TextBlock>(), t => t.IsVisible && t.Text == "Noor and Scout are on a call");
+            Proof.Keep(w, "chat-going-call");
+            Press(w, "join-call");
+            await Until(() => a.Calls.Now is { Phase: CallPhase.On }, () => $"the call: {a.Calls.Now}", 40);
+            w.UpdateLayout();
+            Assert.Null(Find<ButtonBase>(w, "join-call"));
+            Assert.Contains(a.Ring.Heard, h => h is { Method: "POST", Path: "/api/calls/r1/join" });
+            Assert.DoesNotContain(a.Ring.Heard, h => h is { Method: "POST", Path: "/api/chats/c2/call" });
+        }
+        finally { view.Close(); w.Close(); }
+    });
+
+    [Fact]
+    public void This_PCs_screens_give_a_picture_of_their_own_shape_and_one_that_is_gone_gives_none() => Assert.True(Pc.One.On.InvokeAsync(async () =>
+    {
+        var screens = new Screens();
+        var all = await screens.All();
+        Assert.NotEmpty(all);
+        foreach (var s in all)
+        {
+            var (pictures, size, several) = (0, (0, 0), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            var on = await screens.Open(s.Id, p => { size = (p.Width, p.Height); if (++pictures == 3) several.TrySetResult(); }, _ => { });
+            // (A still one is sent again every second.)
+            await several.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal((on.Width, on.Height), size);
+            Assert.True(size is ( > 300, > 200) and ( <= 1920, <= 1920), $"{size}");
+            await on.Stop();
+            var then = pictures;
+            await Task.Delay(1500);
+            Assert.Equal(then, pictures);
+        }
+        Assert.Equal(CameraTrouble.NotFound, (await Assert.ThrowsAsync<CameraException>(() => screens.Open("none", _ => { }, _ => { }))).Trouble);
+        Assert.Equal(CameraTrouble.NotFound, (await Assert.ThrowsAsync<CameraException>(() => screens.Open(null, _ => { }, _ => { }))).Trouble);
+    }).Task.Unwrap().Wait(TimeSpan.FromSeconds(60)), "It did not end.");
 
     // Build machines have no camera, and then it must be said so; a PC with one lights it for a moment and lets it go.
     [Fact]

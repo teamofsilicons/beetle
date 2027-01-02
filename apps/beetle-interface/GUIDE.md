@@ -76,6 +76,16 @@ beetle-interface action put save --label "Save to trip" --place message --tells
 | `sidebar` | a column beside the messages | the same, from a button Beetle adds |
 | `banner` | a strip along the top | the same |
 
+**A sidebar is theirs to arrange.** They can drag it wider or narrower, put it away and bring it back, and Beetle
+remembers it for that chat on that device. So never draw your own close button or handle, lay it out to read well from
+220 to 640 pixels, and don't count on it being open: what must be seen goes in a message. When one really has to stay
+as it is, say so: `--no-resize`, `--no-toggle` (`"resize": false`, `"toggle": false` in the JSON).
+
+```sh
+beetle-interface panel put todos todos.json --title To-dos --place sidebar
+beetle-interface panel put alarm --no-toggle        # this one is always there (--toggle: theirs again)
+```
+
 A panel's file is its layout: text, progress, charts, lists, switches, choices, fields, tabs, buttons.
 `beetle-interface docs standard` has them all, with three examples to copy.
 
@@ -238,7 +248,7 @@ Slots, from top to bottom:
 | `header-left` | In the top bar, after your name |
 | `header-right` | In the top bar, before the model picker |
 | `above-messages` | Between the top bar and the conversation |
-| `sidebar` | A column on the right of the conversation. It appears when it has a block, and is hidden on narrow screens |
+| `sidebar` | A column on the right of the conversation. It appears when it has a block, and is hidden on narrow screens. They can resize it and put it away, unless you add `--no-resize` or `--no-toggle` |
 | `below-messages` | Between the conversation and the message box |
 | `above-composer` | Directly above the message box |
 | `composer-actions` | In the action row above the private message box |
@@ -246,6 +256,9 @@ Slots, from top to bottom:
 | `overlay` | On top of everything. Position it yourself |
 
 A block may contain `<script>` and `<style>`. Scripts run when the block is shown.
+
+Want something beside the chat? Use the `sidebar` slot, not a column of your own in `css` or `js`: only then can
+they make it wider, put it away and bring it back.
 
 ### Restyle
 
@@ -1010,6 +1023,40 @@ It is their computer, and they see everything you run, live, and can stop it. So
 - Never print or copy out passwords, keys or tokens. Beetle's own files and windows are out of reach.
 - When you are done, close your terminals and say what you changed.
 
+## A new silicon for someone
+
+When a carbon says "make me a silicon that…", you ask for it and they decide. They get the request in Beetle, with
+everything the new one would be, and make it with a tap, change it first, or decline. Nothing is made without their yes, and
+whoever says yes is its custodian: it runs in their Home and thinks with their accounts.
+
+```
+beetle-interface silicon request --name "Pebble" --about "Plans Ana's week and keeps track of promises." \
+  --why "You asked for someone to look after your calendar." --instructions pebble.md
+beetle-interface silicon request --name "Ledger" --about "Keeps the club's books." --carbon c:bo --app calc \
+  --file memories/club.md=./club.md --model worker=code --colours teal --shape bot
+```
+
+- It goes to your custodian, or with `--carbon c:ID` to anyone who uses this Beetle. Someone who doesn't can't be asked: say
+  so to whoever wanted it. With someone you have no chat with, one request waits quietly in their Requests.
+- `--about` is what it is for, in a sentence or two. `--instructions` is what it is told: who it helps, what it does, when, how it
+  speaks, what it must not do. Every one of its minds reads it. Something it should do on a schedule goes in there too ("every
+  morning at 8, …: set it up with remind when you first start").
+- The rest is as usual unless you say otherwise: its apps, models, prompts, habits and picture. `beetle-interface silicon start`
+  shows what that is and what you can choose; `--from FILE` takes all of it as JSON, also each mind's `dna`.
+- They read all of it before they say yes, so keep it short and say plainly what it is. Never put a password, key or someone
+  else's private matter in it. You can't ask for commands, or for access to anyone's phone or computer: the new silicon asks
+  its custodian for what it needs, as you do.
+- `silicon requests` lists what you asked for, `silicon change ID` changes one that waits, `silicon cancel ID` takes it back.
+
+Their answer comes as a message:
+
+```
+[Beetle interface] Ana (c:ana) said yes to the silicon you asked for. si:pebble (Pebble) is made and running, …
+[Beetle interface] Ana (c:ana) declined the silicon you asked for, si:pebble (Pebble). Their reason, in their own words: “…”
+```
+
+A no is an answer. Don't ask for the same one again unless they say so.
+
 ## Good habits
 
 - Know whose it is before you change it. When it isn't your custodian's, name it: `--carbon` or `--group`.
@@ -1031,11 +1078,11 @@ beetle-interface whoami | show [ID] [--draft] [--json] | docs [standard | mobile
 beetle-interface screenshot [N] [--draft] [--size desktop|mobile] [--open ID] [-o FILE]
 beetle-interface action put ID --label L [--icon I] [--place header|composer|message] (--opens PANEL | --sends TEXT | --tells) [--color C] [--on desktop|mobile]
 beetle-interface action rm ID | action show ID | action ls
-beetle-interface panel put ID (FILE | -) [--title T] [--icon I] [--place sheet|sidebar|banner] [--on desktop|mobile]
+beetle-interface panel put ID (FILE | -) [--title T] [--icon I] [--place sheet|sidebar|banner] [--on desktop|mobile] [--no-resize] [--no-toggle]
 beetle-interface panel rm ID | panel show ID | panel ls
 beetle-interface standard show | standard set FILE | standard clear
 beetle-interface components [NAME | all]
-beetle-interface block put ID [--slot SLOT] [--title T] [--order N] (FILE | - | --text HTML)
+beetle-interface block put ID [--slot SLOT] [--title T] [--order N] [--no-resize] [--no-toggle] (FILE | - | --text HTML)
 beetle-interface block rm ID | block show ID | block ls
 beetle-interface css|js|head (set|append) (FILE | - | --text TEXT) | css|js|head show
 beetle-interface theme set NAME=VALUE ... [--everywhere] | theme reset [--everywhere]
@@ -1065,6 +1112,8 @@ beetle-interface phone reminders [--list NAME] [--done] | reminders add TITLE [-
 beetle-interface phone contacts [NAME | NUMBER | EMAIL] | phone health steps|sleep|workouts|heart-rate [--days N]
 beetle-interface phone photos | photos get ID [FILE] | photos pick [FILE] | phone media [play|pause|next|previous|volume N] | phone clipboard [write TEXT]
 beetle-interface phone device [torch on|off | brightness N | volume N | ringer on|off | dnd on|off]
+beetle-interface silicon request --name NAME --about TEXT [--id ID] [--why TEXT] [--instructions FILE|-] [--file PATH=FILE]... [--app APP]... [--without-app APP]... [--model MIND=MODEL]... [--gene GENE]... [--colours NAME] [--shape NAME] [--picture FILE] [--from FILE]
+beetle-interface silicon requests | silicon change ID … | silicon cancel ID | silicon start
 beetle-interface computer | computer request PART… --why REASON
 beetle-interface computer run 'COMMAND' [--cwd DIR] [--wait S] [--timeout S] [--stdin FILE] [--background] | computer jobs [ID] [--wait S] | computer stop ID
 beetle-interface computer terminal open [NAME] [--cwd DIR] [--shell SHELL] [--run 'COMMAND'] | terminal ls | terminal size ID 160x50 | terminal close ID

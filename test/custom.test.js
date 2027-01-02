@@ -36,3 +36,13 @@ test('a tab that hid "fresh" goes on hiding and showing; anything else unknown i
   assert.throws(() => custom.setHidden('catso', 'c:dev', { add: ['sidebar'] }), (e) => e.status === 400 && /Can't hide "sidebar"\. Parts of the tab: header, /.test(e.message) && !/fresh/.test(e.message));
   assert.deepEqual(custom.read('catso', 'c:dev').hidden, ['call']);
 });
+
+test('a block beside the chat says no to being made wider or put away; anywhere else there is nothing to say', () => {
+  const block = (slot, more) => custom.edit.block(custom.read('catso', 'c:dev'), 'b', { slot, html: 'x', ...more }, 'si:catso').blocks.find((b) => b.id === 'b');
+  const plain = { id: 'b', slot: 'sidebar', html: 'x', title: '', order: 0, by: 'si:catso' };
+  assert.deepEqual(block('sidebar', {}), plain);
+  assert.deepEqual(block('sidebar', { resize: true, toggle: true }), plain);
+  assert.deepEqual(block('sidebar', { resize: false, toggle: false }), { ...plain, resize: false, toggle: false });
+  assert.deepEqual(block('footer', { resize: false, toggle: false }), { ...plain, slot: 'footer' });
+  assert.throws(() => block('sidebar', { toggle: 'never' }), (e) => e.status === 400 && /toggle is true or false \(block b\)/.test(e.message));
+});

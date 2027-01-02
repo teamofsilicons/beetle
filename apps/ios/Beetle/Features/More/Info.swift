@@ -4,7 +4,7 @@ import PhotosUI
 import ImageIO
 
 // About a chat, or a silicon: who it is, calling it, and for the carbon's own silicons how it runs,
-// who it is shared with and what it may use of this phone.
+// who it is shared with and what it may use of this phone. (A group has a page of its own: GroupInfo.swift.)
 
 /// The parts of the phone, in the order they are shown, and what each is called.
 enum InfoPhoneWords {
@@ -39,7 +39,7 @@ struct InfoScreen: View {
     /// The one switch for a silicon, as it was just set here (until Beetle's own answer is read).
     @State private var allowedHere: Bool?
     @State private var arrived = false
-    /// A group's picture, changed here by one who runs it.
+    /// A silicon's photo, changed here by its owner.
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
     @State private var picturing = false
@@ -66,19 +66,18 @@ struct InfoScreen: View {
     }
     private var group: Bool { item?.isGroup == true || info?.kind == "group" }
     private var cid: String? { item?.cid ?? (silicon ? nil : key.hasPrefix("c:") ? String(key.dropFirst(2)) : nil) }
-    /// Who is drawn at the top: a group with the picture its own page says it has now.
-    private var face: Who {
-        var w = spec?.who ?? who
-        if group, let info { w.pfp = info.pfp }
-        return w
-    }
-    /// Whether pressing the picture changes it: a group, for one who runs it.
-    private var canPicture: Bool { (group && info?.canManage == true && cid != nil) || (silicon && owner) }
+    private var face: Who { spec?.who ?? who }
+    /// Whether pressing the picture changes it.
+    private var canPicture: Bool { silicon && owner }
     private var owner: Bool { spec != nil && spec?.role != "guest" }
-    private var name: String { group ? (info?.title.nilIfBlank ?? who.label) : who.label }
+    private var name: String { who.label }
     private var state: String? { spec?.status?.state ?? (silicon ? item?.state : nil) }
 
     var body: some View {
+        if group { GroupInfo(key: key, info: info) } else { page }
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(spacing: 0) {
                 header
@@ -89,11 +88,10 @@ struct InfoScreen: View {
                 if silicon && owner, let spec { SiliconApplyBar(spec: spec).padding(.top, 16) }
                 finds
                 if item != nil, item?.request != true { quiet }
-                if !group, !owner, repo.features.contacts, who.id.contains(":") { ContactCard(who: who) }
+                if !owner, repo.features.contacts, who.id.contains(":") { ContactCard(who: who) }
                 if silicon && owner && spec?.stage == "deployed" { running }
                 if silicon && owner { about }
                 if silicon && owner { phoneTools }
-                if group { people }
                 if !added.now.isEmpty { interface }
                 if silicon && owner { removal }
             }
@@ -102,13 +100,13 @@ struct InfoScreen: View {
             .animation(.snappy(duration: 0.25), value: info)
         }
         .background(Ui.canvas)
-        .navigationTitle(silicon ? "Silicon" : group ? "Group" : "Chat")
+        .navigationTitle(silicon ? "Silicon" : "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: key) { await load() }
         .task(id: key) { await Beetle.calls.askVideo(key) }
         .task(id: key) { await added.load() }
         .beetleSheet(isPresented: $clearing) {
-            AskSheet(icon: Ph.eraser, title: "Back to Beetle's own look?", text: group ? "The buttons, panels and colours added to this group go, for everyone in it." : "The buttons, panels and colours \(name) added to this chat go. It can make them again.", yes: "Clear", onYes: {
+            AskSheet(icon: Ph.eraser, title: "Back to Beetle's own look?", text: "The buttons, panels and colours \(name) added to this chat go. It can make them again.", yes: "Clear", onYes: {
                 clearing = false
                 Task { await added.reset() }
             }, onNo: { clearing = false })
@@ -168,12 +166,10 @@ struct InfoScreen: View {
                 .scaleEffect(arrived ? 1 : 0.86).opacity(arrived ? 1 : 0)
                 .padding(.top, 20)
             Text(name).type(Txt.heading).multilineTextAlignment(.center).padding(.top, 12)
-            if !group {
-                Text(who.id).type(Txt.small).padding(.top, 1)
-                    .contextMenu {
-                        Button { UIPasteboard.general.string = who.id; Toast.show("Id copied") } label: { Label("Copy id", systemImage: "doc.on.doc") }
-                    }
-            }
+            Text(who.id).type(Txt.small).padding(.top, 1)
+                .contextMenu {
+                    Button { UIPasteboard.general.string = who.id; Toast.show("Id copied") } label: { Label("Copy id", systemImage: "doc.on.doc") }
+                }
             if let s = state {
                 Badge(owner ? SiliconWords.state(s) : s.prefix(1).uppercased() + s.dropFirst(), tone: s == "running" ? Ui.green : s == "crashed" ? Ui.coral : Ui.amber)
                     .padding(.top, 8)
@@ -189,25 +185,21 @@ struct InfoScreen: View {
         .accessibilityElement(children: canPicture ? .contain : .combine)
     }
 
-    /// The picture at the top. A group's, for one who runs it, is pressed to change it or take it away.
+    /// The picture at the top. A silicon's, for its owner, is pressed to change it.
     @ViewBuilder private var picture: some View {
         if canPicture {
             Menu {
                 Button { picking = true } label: { Label { Text(face.photo == nil ? "Choose a picture" : "Change picture") } icon: { ChatGlyph.image(Ph.image) } }
-                if silicon {
-                    Button {
-                        avatarSeed = Creature.newSeed()
-                        choosingAvatar = true
-                    } label: { Label { Text("Customize avatar") } icon: { ChatGlyph.image(Ph.shuffle) } }
-                    // Taking a chosen photo away brings its pixel creature back.
-                    if spec?.pfp?.isEmpty == false {
-                        Button { removePicture() } label: { Label { Text("Use its pixel face") } icon: { ChatGlyph.image(Ph.ghost) } }
-                    }
-                } else if face.photo != nil {
-                    Button(role: .destructive) { removePicture() } label: { Label { Text("Remove picture") } icon: { ChatGlyph.image(Ph.trash) } }
+                Button {
+                    avatarSeed = Creature.newSeed()
+                    choosingAvatar = true
+                } label: { Label { Text("Customize avatar") } icon: { ChatGlyph.image(Ph.shuffle) } }
+                // Taking a chosen photo away brings its pixel creature back.
+                if spec?.pfp?.isEmpty == false {
+                    Button { removePicture() } label: { Label { Text("Use its pixel face") } icon: { ChatGlyph.image(Ph.ghost) } }
                 }
             } label: {
-                Avatar(face, size: 96, group: group)
+                Avatar(face, size: 96)
                     .overlay { if picturing { ZStack { Shapes.avatar.fill(Color.white.opacity(0.6)); Dots(color: Ui.ink.opacity(0.6), dot: 5) } } }
                     .overlay(alignment: .bottomTrailing) {
                         PhIcon(Ph.camera, size: 16, tint: Ui.ink)
@@ -219,10 +211,10 @@ struct InfoScreen: View {
                     .contentShape(Shapes.avatar)
             }
             .disabled(picturing)
-            .accessibilityLabel(group ? "Group picture" : "Its photo")
+            .accessibilityLabel("Its photo")
             .accessibilityHint("Changes it")
         } else {
-            Avatar(face, size: 96, group: group)
+            Avatar(face, size: 96)
         }
     }
 
@@ -230,12 +222,12 @@ struct InfoScreen: View {
         HStack(spacing: 10) {
             Btn("Call", look: .secondary, icon: Ph.phone) {
                 Feel.tap()
-                Beetle.calls.place(key: key, title: name, who: who, group: group)
+                Beetle.calls.place(key: key, title: name, who: who, group: false)
             }
             if Beetle.calls.videoChats.contains(key) {
                 Btn("Video", look: .secondary, icon: Ph.videoCamera) {
                     Feel.tap()
-                    Beetle.calls.place(key: key, title: name, who: who, group: group, video: true)
+                    Beetle.calls.place(key: key, title: name, who: who, group: false, video: true)
                 }
             }
             if silicon && owner {
@@ -323,7 +315,7 @@ struct InfoScreen: View {
     @ViewBuilder private var interface: some View {
         SectionLabel("Interface")
         Card {
-            ListRow("Clear what was added", detail: group ? "Buttons, panels and colours, for everyone here" : "Buttons, panels and colours \(name) made", icon: Ph.eraser, divider: false, action: { clearing = true })
+            ListRow("Clear what was added", detail: "Buttons, panels and colours \(name) made", icon: Ph.eraser, divider: false, action: { clearing = true })
         }
     }
 
@@ -336,7 +328,7 @@ struct InfoScreen: View {
 
     @ViewBuilder private var phoneTools: some View {
         let mine = phone.state.silicons.first { $0.handle == handle }
-        SectionLabel("Phone tools")
+        SectionLabel("This \(Device.noun)")
         Card {
             // Part by part; from a Beetle before that, one switch for everything.
             if let mine, !phone.state.caps.isEmpty {
@@ -349,39 +341,14 @@ struct InfoScreen: View {
         }
     }
 
-    @ViewBuilder private var people: some View {
-        let members = info?.members ?? []
-        if !members.isEmpty {
-            let n = members.filter { !$0.pending }.count
-            SectionLabel(n == 1 ? "1 person" : "\(n) people")
-            Card {
-                ForEach(Array(members.enumerated()), id: \.offset) { i, m in
-                    ListRow(m.me ? "\(m.label) (you)" : m.label, detail: m.pending ? "Invited" : m.id, divider: i < members.count - 1,
-                            leading: { Avatar(m, size: 36) }, trailing: { if m.owner { Badge("Owner") } })
-                }
-            }
-        }
-    }
-
     private func load() async {
-        #if DEBUG
-        // `-beetle_open beetle://info/c:demo-group`: a group of one's own that no Beetle holds, to look at its
-        // page (`-beetle_demo_pfp <address>` gives it a picture).
-        if key == "c:demo-group" {
-            info = ChatInfo(JSON.of(["id": "demo-group", "kind": "group", "title": "Weekend plans", "named": true, "canManage": true,
-                                     "pfp": UserDefaults.standard.string(forKey: "beetle_demo_pfp"),
-                                     "members": JSON.array([JSON.of(["id": "c:dev", "name": "Dev Carbon", "kind": "carbon", "me": true, "owner": true]),
-                                                            JSON.of(["id": "si:scout", "name": "Scout", "kind": "silicon"])])]))
-            return
-        }
-        #endif
         if let handle, let j = try? await Beetle.api.get("/api/silicons/\(handle.enc)"), j.isObject { repo.took(SiliconSpec(j)) }
         if let cid, let j = try? await Beetle.api.get("/api/chats/\(cid.enc)") { info = ChatInfo(j) }
     }
 
-    /// The photo picked becomes the group's picture: made small enough first, then sent as it is.
+    /// The photo picked becomes the silicon's: made small enough first, then sent as it is.
     private func setPicture(_ item: PhotosPickerItem) async {
-        guard cid != nil || handle != nil, !picturing else { return }
+        guard let handle, !picturing else { return }
         picturing = true
         defer { picturing = false }
         guard let data = try? await item.loadTransferable(type: Data.self), let fit = GroupPicture.fit(data) else {
@@ -389,28 +356,25 @@ struct InfoScreen: View {
             return
         }
         do {
-            // A silicon's photo, or a group's picture: the same bytes either way.
-            let path = handle.map { "/api/silicons/\($0.enc)/photo" } ?? "/api/chats/\((cid ?? "").enc)/picture"
-            let j = try await Beetle.api.upload(path, mime: fit.mime, name: "picture", data: fit.data, method: "PUT")
+            let j = try await Beetle.api.upload("/api/silicons/\(handle.enc)/photo", mime: fit.mime, name: "picture", data: fit.data, method: "PUT")
             pictured(j)
             // Kept here, but Silicon Accounts didn't take it yet: Beetle gives it again when this silicon is next opened.
-            if handle != nil, j["pfpSynced"].boolOrNil == false { Toast.show("Saved here. Other apps still show the old one.") }
+            if j["pfpSynced"].boolOrNil == false { Toast.show("Saved here. Other apps still show the old one.") }
         } catch { Feel.warn(); Toast.show(error.saying) }
     }
 
     private func removePicture() {
-        guard cid != nil || handle != nil, !picturing else { return }
+        guard let handle, !picturing else { return }
         picturing = true
         Task {
             defer { picturing = false }
-            let path = handle.map { "/api/silicons/\($0.enc)/photo" } ?? "/api/chats/\((cid ?? "").enc)/picture"
-            do { pictured(try await Beetle.api.delete(path)) } catch { Feel.warn(); Toast.show(error.saying) }
+            do { pictured(try await Beetle.api.delete("/api/silicons/\(handle.enc)/photo")) } catch { Feel.warn(); Toast.show(error.saying) }
         }
     }
 
-    /// Beetle's answer to either: the chat or the silicon as it is now. The list of chats is read again, so it shows there too.
+    /// Beetle's answer to either: the silicon as it is now. The list of chats is read again, so it shows there too.
     private func pictured(_ j: JSON) {
-        if handle != nil { if j.so("handle") != nil { repo.took(SiliconSpec(j)) } } else if j["id"].string != nil { info = ChatInfo(j) }
+        if j.so("handle") != nil { repo.took(SiliconSpec(j)) }
         Feel.success()
         Task { await Beetle.repo.loadRail() }
     }
@@ -437,7 +401,7 @@ struct InfoScreen: View {
     }
 }
 
-/// A photo made fit to be a group's picture: Beetle takes PNG, JPEG, WebP and GIF, 2 MB at most.
+/// A photo made fit to be a silicon's (a group's is made in GroupPicture.swift): Beetle takes PNG, JPEG, WebP and GIF, 2 MB at most.
 enum GroupPicture {
     static let most = 2 * 1024 * 1024
     /// The longer side of one that had to be made smaller.

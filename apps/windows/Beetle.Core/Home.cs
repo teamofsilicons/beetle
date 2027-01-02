@@ -25,6 +25,11 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     public string? Note { get; private set; }
     public bool Working { get; private set; }
     public bool Interrupted => _misses > 0;
+    /// <summary>Answers where the provider sends the browser at the end, on this PC, while that can be had. Without it the address is pasted.</summary>
+    private SignInListener? _listener;
+    public bool Listening => _listener is not null;
+    /// <summary>The address the browser came back with, to be given again if the Home didn't get it.</summary>
+    public string? Landed { get; private set; }
     public string? Connected { get; private set; }
     public bool Over => Connected is not null || Problem is not null;
     public event Action? Changed;
@@ -33,10 +38,11 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     {
         try
         {
-            var r = await api.Request("POST", "/api/home/connect", J.Obj(("plugin", Provider.Plugin), ("account", account), ("method", Way?.Method), ("slot", Way?.Slot)), _stop.Token, 90);
+            var r = await api.Request("POST", "/api/home/connect", J.Obj(("plugin", Provider.Plugin), ("account", account), ("method", Way?.Method), ("slot", Way?.Slot), ("listens", true)), _stop.Token, 90);
             Step = new SignInStep(r["step"]);
             if (_stop.IsCancellationRequested) { await Cancel(); return; }
             if (!Took(r["step"]) && Step.Kind == "device_code") _ = Watch();
+            if (Step.Kind == "oauth") _ = Listen(r["step"]["listen"]);
         }
         catch (ApiError e) { Problem = e.Saying; }
         catch (OperationCanceledException) { return; }
@@ -52,9 +58,25 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
         if (r.S("status") == "authenticated") Connected = r.So("account") ?? Step?.Account ?? "";
         else Problem = r.Said("message") ?? "That sign-in didn’t go through.";
         _stop.Cancel();
+        _listener?.Dispose();
+        _listener = null;
         Changed?.Invoke();
         return true;
     }
+
+    private async Task Listen(J listen)
+    {
+        if (SignInListener.Open(listen) is not { } l) return;
+        _listener = l;
+        var address = await l.Arrived;
+        if (_listener != l) return;
+        _listener = null;
+        Landed = address;
+        if (address is not null) await Submit(address); else Changed?.Invoke();
+    }
+
+    /// <summary>The address is pasted after all.</summary>
+    public void Paste() { var l = _listener; _listener = null; l?.Dispose(); Changed?.Invoke(); }
 
     private async Task Watch()
     {
@@ -96,6 +118,8 @@ public sealed class Connecting(Api api, Provider provider, string? account = nul
     public async Task Cancel()
     {
         _stop.Cancel();
+        _listener?.Dispose();
+        _listener = null;
         if (Step is not null && !Over) try { await Post("cancel"); } catch (ApiError) { }
     }
 }

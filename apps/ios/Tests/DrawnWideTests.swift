@@ -44,7 +44,7 @@ final class DrawnWideTests: XCTestCase {
                 try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: "\(folder)/ipad-drawn-\(Int(size.width))x\(Int(size.height))-\(name).png"))
             }
             try await draw("chats", after: 5)
-            let pages: [(String, Screen)] = [("chat", .chat("s:scout")), ("group", .chat("c:g:launch")), ("silicon", .info("s:scout")), ("settings", .settings), ("home", .homeSetup), ("usage", .usage),
+            let pages: [(String, Screen)] = [("chat", .chat("s:scout")), ("group", .chat("c:g:launch")), ("silicon", .info("s:scout")), ("settings", .settings), ("home", .settingsPart(.home)), ("models", .homeModels),
                                              ("new-chat", .newChat), ("new-silicon", .newSilicon(resume: nil)), ("phone-tools", .phoneTools), ("shared", .shared("c:g:launch"))]
             for (name, screen) in pages {
                 Beetle.nav.path = [screen]

@@ -23,6 +23,7 @@ public sealed class Bubble : Grid
     private readonly IThread _t;
     private readonly Entry _e;
     private readonly Flex _acts;
+    private readonly Border _bar;
     private readonly Border _flash;
 
     public static CornerRadius Corners(bool mine, bool first) => mine ? new(18, first ? 18 : 5, 5, 18) : new(first ? 18 : 5, 18, 18, 5);
@@ -50,8 +51,10 @@ public sealed class Bubble : Grid
         if (e.Failed && e.ErrorText is { } bad) Put(Row(5, Icon("warning", 13, Skin.Soft), Small(bad).AtMost(wide - 24)));
 
         // Beside the bubble while the pointer is on it: react, answer, and the rest.
-        _acts = Row(1).With(x => { x.Opacity = 0; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(6, 0, 6, 0); });
-        var line = mine ? Row(0, _acts, body) : Row(0, body, _acts);
+        // As much room on every side of its buttons, and corners that lie inside each other: theirs are 9. (It is taller than a line of words, and makes none taller.)
+        _acts = Row(2);
+        _bar = Round(_acts, Skin.White, 13, new(3), Skin.Line).With(x => { x.Opacity = 0; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(6, -4, 6, -4); });
+        var line = mine ? Row(0, _bar, body) : Row(0, body, _bar);
         line.HorizontalAlignment = body.HorizontalAlignment;
         var all = Col(0);
         if (group && !mine && first) all.Children.Add(Tiny(sender?.Label ?? "Someone").Pad(avatar ? 46 : 12, 0, 0, 2).Left());
@@ -80,10 +83,11 @@ public sealed class Bubble : Grid
             return;
         }
         Children.Add(all);
-        MouseEnter += (_, _) => { Fill(); _acts.Opacity = 1; };
-        MouseLeave += (_, _) => { if (!_open) _acts.Opacity = 0; };
+        MouseEnter += (_, _) => { Fill(); _bar.Opacity = 1; };
+        MouseLeave += (_, _) => { if (!_open) _bar.Opacity = 0; };
         PreviewMouseRightButtonUp += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
-        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(null, k.OriginalSource); };
+        // (Asked for with the keyboard, it has no place of its own.)
+        ContextMenuOpening += (_, k) => { k.Handled = true; Menu(k.CursorLeft < 0 ? body : null, k.OriginalSource); };
     }
 
     private bool _open;
@@ -95,9 +99,7 @@ public sealed class Bubble : Grid
         more = IconBtn("dots-three", "More", () => Menu(more), 28, Skin.Soft);
         Press face = null!;
         face = IconBtn("smiley", "React", () => { _open = true; Faces(face); }, 28, Skin.Soft);
-        var list = new List<UIElement?> { Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more };
-        if (_e.Mine) list.Reverse();
-        Make.Fill(_acts, list);
+        Make.Fill(_acts, [Acts.Reactable(_e) ? face : null, IconBtn("arrow-bend-up-left", "Reply", () => _t.Do(Act.Reply, _e), 28, Skin.Soft), more]);
     }
 
     /// <summary>The quick reactions, and a way to all of them.</summary>
@@ -105,7 +107,7 @@ public sealed class Bubble : Grid
     {
         var p = new System.Windows.Controls.Primitives.Popup { PlacementTarget = by, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, StaysOpen = false, AllowsTransparency = true, VerticalOffset = -4 };
         p.Child = Round(FaceRow(() => p.IsOpen = false), Skin.White, 20, new(5), Skin.Line);
-        p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        p.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
         p.IsOpen = true;
     }
 
@@ -125,21 +127,28 @@ public sealed class Bubble : Grid
 
     private void Menu(UIElement? by, object? under = null)
     {
-        var m = Make.Menu();
-        if (Acts.Reactable(_e)) { m.Items.Add(new MenuItem { Header = FaceRow(() => m.IsOpen = false), StaysOpenOnClick = true, Focusable = false }); m.Items.Add(new Separator()); }
+        var m = new BeetleMenu();
+        if (Acts.Reactable(_e))
+        {
+            foreach (var x in Acts.Quick)
+            {
+                var given = _e.Reactions.Any(r => r.Mine && Acts.Same(r.Emoji, x));
+                m.Face(Ui.Emoji.Show(x, 23), (given ? "Take back " : "React with ") + x, () => _t.React(_e, Acts.Tapped(x, _e)), given);
+            }
+            m.Face(Icon("plus", 17, Skin.Soft), "More reactions", () => _t.PickEmoji(_e, this));
+        }
+        MenuItem Line(Act a) { var (words, icon) = a == Act.Save ? ("Save " + (Acts.Saved(_e)?.Name.OrNull() ?? "file"), "download-simple") : Words(a); return Item(words, icon, () => _t.Do(a, _e), a == Act.Delete); }
+        var acts = Acts.Groups(Acts.For(_e, Here.Repo.Features));
         // Words selected with the pointer are copied alone.
         var chosen = Find(this)?.Chosen ?? "";
-        if (chosen.Length > 0) m.Items.Add(Item("Copy selection", "copy", () => Pasteboard.Put(chosen)));
-        foreach (var way in ChatFiles.Ways(under, _e.Attachments.Count == 1 && _e.Attachments[0].Kind is "file" or "link" ? _e.Attachments[0] : null)) m.Items.Add(way);
-        foreach (var a in Acts.For(_e, Here.Repo.Features))
-        {
-            var (words, icon) = Words(a);
-            if (a == Act.Delete) m.Items.Add(new Separator());
-            m.Items.Add(Item(words, icon, () => _t.Do(a, _e), a == Act.Delete));
-        }
-        foreach (var a in _t.Chat.Interface.Now.At("message")) m.Items.Add(Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => _t.Run(a, _e)));
+        m.Group([chosen.Length > 0 ? Item("Copy selection", "copy", () => Pasteboard.Put(chosen)) : null])
+            .Group(acts[0].Select(Line))
+            .Group([.. acts[1].Select(Line), .. ChatFiles.Ways(under, _e.Attachments.Count == 1 && _e.Attachments[0].Kind is "file" or "link" ? _e.Attachments[0] : null),
+                .. _t.Chat.Interface.Now.At("message").Select(a => Item(a.Label, Skin.HasIcon(a.Icon) ? a.Icon : "squares-four", () => _t.Run(a, _e)))])
+            .Group(acts[2].Select(Line)).Group(acts[3].Select(Line));
+        if (m.Items.Count == 0) return;
         _open = true;
-        m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _acts.Opacity = 0; };
+        m.Closed += (_, _) => { _open = false; if (!IsMouseOver) _bar.Opacity = 0; };
         if (by is null) m.IsOpen = true; else m.Open(by);
     }
 
@@ -152,8 +161,8 @@ public sealed class Bubble : Grid
     public static (string, string) Words(Act a) => a switch
     {
         Act.Reply => ("Reply", "arrow-bend-up-left"), Act.Copy => ("Copy", "copy"), Act.Forward => ("Forward", "arrow-bend-up-right"), Act.Edit => ("Edit", "pencil-simple"), Act.Pin => ("Pin", "push-pin"), Act.Unpin => ("Unpin", "push-pin-slash"),
-        Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Who reacted", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
-        Act.Inspect => ("Inspect", "code"), _ => ("Delete", "trash"),
+        Act.Select => ("Select", "check-circle"), Act.Save => ("Save file", "download-simple"), Act.Reactions => ("Reactions", "smiley"), Act.Info => ("Info", "info"), Act.Edits => ("Earlier versions", "clock-counter-clockwise"),
+        Act.Inspect => ("Inspect", "code"), Act.Pack => ("Sticker pack", "sticker"), _ => ("Delete", "trash"),
     };
 
     /// <summary>The words of a message in its bubble.</summary>
@@ -166,7 +175,7 @@ public sealed class Bubble : Grid
         return new Border
         {
             Background = ground, CornerRadius = Corners(mine, first), Padding = new(12, 7, 12, 8),
-            Child = Rich.Make(text, new RichHow(light ? Skin.White : Skin.Ink, marked, light) { Name = id => chat.Known(id)?.Label, Person = person, Emojis = emojis ?? new Dictionary<string, string>() }),
+            Child = Rich.Make(text, new RichHow(light ? Skin.White : Skin.Ink, marked, light, 15.5 * ChatSize.By(Here.Hub.Prefs["chat_size"].Text)) { Name = id => chat.Known(id)?.Label, Person = person, Emojis = emojis ?? new Dictionary<string, string>() }),
         };
     }
 
@@ -199,16 +208,40 @@ public static class Lines
     public static FrameworkElement Day(string text) => Text(text, 12, Skin.Soft, FontWeights.Medium).Middle().Pad(0, 18, 0, 5);
     public static FrameworkElement Divider(string text) => Row(10, new Border { Height = 1, Background = Skin.Line }.Grow(), Text(text, 12, Skin.Soft, FontWeights.Medium), new Border { Height = 1, Background = Skin.Line }.Grow()).Pad(12, 12);
 
-    /// <summary>What a turn did when its words came by themselves: a quiet line, opened to see its steps.</summary>
-    public static FrameworkElement Work(Entry e)
+    /// <summary>
+    /// What turns did when their words came by themselves, or when they said nothing: a quiet line. Opened, one turn shows
+    /// its steps, several show a line each. <paramref name="open"/>: the turns whose lines are open, so that a line drawn again is as it was left.
+    /// </summary>
+    public static FrameworkElement Work(WorkRun run, HashSet<string> open, bool inside = false)
     {
-        var bad = e.ErrorText;
-        var n = e.Steps.Count;
-        var took = e.Ms is { } ms ? $" {Math.Round(ms / 1000.0)} s" : "";
-        var steps = Steps(e.Steps).Show(false);
-        var caret = n == 0 ? null : Icon("caret-down", 11, Skin.Faint);
-        var head = Tap(Row(6, Icon(bad is null ? "sparkle" : "warning", 14, Skin.Soft), Small(bad ?? $"Worked{took} · {n} step{(n == 1 ? "" : "s")}"), caret), n == 0 ? null : () => { steps.Show(!steps.IsVisible); caret!.Text = Skin.Glyph(steps.Visibility == Visibility.Visible ? "caret-up" : "caret-down"); }, 8, new(6, 3, 6, 3)).Left();
-        return Col(2, head, steps).Pad(0, 5, 0, 1);
+        var turns = run.Turns;
+        var one = turns.Count == 1 ? turns[0] : null;
+        var bad = one?.ErrorText;
+        var opens = turns.Any(e => e.Steps.Count > 0);
+        string Name(Entry e, bool within) => within ? "in:" + e.Id : e.Id;
+        bool Open() => opens && turns.Any(e => open.Contains(Name(e, inside)));
+        var more = new Border();
+        var caret = opens ? Icon("caret-down", 11, Skin.Faint) : null;
+        void Draw()
+        {
+            // Made the first time it is opened.
+            if (Open() && more.Child is null) more.Child = one is not null ? Steps(one.Steps) : new Border { BorderBrush = Skin.Line, BorderThickness = new(1, 0, 0, 0), Margin = new(12, 2, 0, 0), Padding = new(3, 0, 0, 0), Child = Col(0, [.. turns.Select(e => (UIElement)Work(WorkRun.Of(e), open, true))]) };
+            more.Show(Open());
+            if (caret is not null) caret.Text = Skin.Glyph(Open() ? "caret-up" : "caret-down");
+        }
+        Press head = null!;
+        void Turn()
+        {
+            // One turn that is open to its steps is open to them too once it is among several.
+            if (Open()) foreach (var e in turns) { open.Remove(Name(e, inside)); if (one is not null) open.Remove(Name(e, true)); }
+            else { open.Add(Name(turns[0], inside)); if (one is not null) open.Add(Name(one, true)); }
+            Draw();
+            // However much came under it, the line itself stays in sight.
+            if (Open()) head.Later(() => head.BringIntoView(), DispatcherPriority.ContextIdle);
+        }
+        head = Tap(Row(6, inside && bad is null ? null : Icon(bad is null ? "sparkle" : "warning", 14, Skin.Soft), Small(bad ?? run.Words), caret), opens ? Turn : null, 8, new(6, 3, 6, 3)).Left();
+        Draw();
+        return Col(2, head, more).Pad(0, inside ? 0 : 5, 0, inside ? 0 : 1);
     }
 
     public static FrameworkElement Steps(IEnumerable<Step> list) => Col(5, [.. list.Select(s => (UIElement)Col(1,

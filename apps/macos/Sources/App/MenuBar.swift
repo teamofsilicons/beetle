@@ -41,7 +41,7 @@ enum MenuBar {
         return i
     }
     private static func inWindow(_ run: @escaping @MainActor () -> Void) -> @MainActor () -> Void { { Windows.main(); run() } }
-    private static func beside(_ b: Beside) { withAnimation(.snappy(duration: 0.25)) { nav.beside = nav.beside == b ? nil : b } }
+    private static func beside(_ b: Beside) { withAnimation(Slide.animation) { nav.beside = nav.beside == b ? nil : b } }
 
     // ---------- the menus ----------
 
@@ -54,7 +54,7 @@ enum MenuBar {
             MenuAction(title: "About Beetle") { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Beetle", .credits: NSAttributedString(string: "")]) },
             MenuAction(title: "Check for Updates…") { Beetle.updates.check(told: true) },
             line,
-            MenuAction(title: "Settings…", key: ",") { Windows.settings() },
+            MenuAction(title: "Settings…", key: ",", on: { signedIn }) { Windows.settings() },
             line, s, line,
             theirs("Hide Beetle", "hide:", "h"), theirs("Hide Others", "hideOtherApplications:", "h", [.command, .option]), theirs("Show All", "unhideAllApplications:"),
             line, theirs("Quit Beetle", "terminate:", "q"),
@@ -86,7 +86,7 @@ enum MenuBar {
             line,
             sub(menu("Spelling and Grammar", [
                 theirs("Show Spelling and Grammar", "showGuessPanel:", ":"), theirs("Check Document Now", "checkSpelling:", ";"), line,
-                theirs("Check Spelling While Typing", "toggleContinuousSpellChecking:"), theirs("Correct Spelling Automatically", "toggleAutomaticSpellingCorrection:"),
+                theirs("Check Spelling While Typing", "toggleContinuousSpellChecking:"),
             ])),
         ])
     }
@@ -94,14 +94,14 @@ enum MenuBar {
     private static func view() -> NSMenu {
         func look(_ title: String, _ v: String) -> NSMenuItem { MenuAction(title: title, checked: { Prefs.shared.appearance == v }) { Prefs.shared.appearance = v; Appearance.apply() } }
         return menu("View", [
-            MenuAction(title: "Hide Chats", key: "s", with: [.command, .control], name: { nav.sidebar ? "Hide Chats" : "Show Chats" }, on: { signedIn }) { withAnimation(.snappy(duration: 0.25)) { nav.sidebar.toggle() } },
+            MenuAction(title: "Hide Chats", key: "s", with: [.command, .control], name: { nav.sidebar ? "Hide Chats" : "Show Chats" }, on: { signedIn }) { withAnimation(Slide.animation) { nav.sidebar.toggle() } },
             line,
             MenuAction(title: "Chat Details", key: "i", on: { page != nil }) { beside(.info) },
             MenuAction(title: "Pinned Messages", key: "p", with: [.command, .option], on: { page != nil && repo.features.pins }) { beside(.pins) },
             MenuAction(title: "Files and Links", key: "l", with: [.command, .option], on: { page != nil && repo.features.shared }) { beside(.files) },
             line,
-            MenuAction(title: "Back", key: "[", on: { !nav.before.isEmpty }) { nav.back() },
-            MenuAction(title: "Forward", key: "]", on: { !nav.after.isEmpty }) { nav.forward() },
+            MenuAction(title: "Back", key: "[", on: { SettingsPlace.shared.open || !nav.before.isEmpty }) { if SettingsPlace.shared.open { SettingsPlace.shared.back() } else { nav.back() } },
+            MenuAction(title: "Forward", key: "]", on: { !SettingsPlace.shared.open && !nav.after.isEmpty }) { nav.forward() },
             line,
             sub(menu("Appearance", [look("As This Mac", "system"), look("Light", "light"), look("Dark", "dark")])),
             // Full screen: the system adds it.
@@ -138,7 +138,7 @@ enum MenuBar {
             ]
             if Beetle.mac.available {
                 out += [line,
-                        MenuAction(title: "Computer Access", on: { signedIn }, run: inWindow { nav.go(.computer) }),
+                        MenuAction(title: "Computer Use", on: { signedIn }, run: inWindow { nav.go(.computer) }),
                         MenuAction(title: "Terminals", key: "t", with: [.command, .control], on: { signedIn }, run: inWindow { nav.go(.terminals) }),
                         MenuAction(title: "Stop Everything", key: ".", with: [.command, .option], on: { Beetle.mac.runningCount > 0 }) { Beetle.mac.stopEverything() }]
             }
@@ -165,7 +165,7 @@ enum MenuBar {
     }
 
     private static func help() -> NSMenu {
-        let m = menu("Help", [MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Config.baseURL)/docs/") { NSWorkspace.shared.open(u) } }])
+        let m = menu("Help", [MenuAction(title: "Help and Shortcuts", on: { signedIn }) { Windows.settings(SettingsSpot(.help)) }, MenuAction(title: "Beetle Help") { if let u = URL(string: "\(Config.baseURL)/docs/") { NSWorkspace.shared.open(u) } }])
         NSApp.helpMenu = m
         return m
     }
@@ -223,5 +223,10 @@ final class MenuAction: NSMenuItem, NSMenuItemValidation {
         return on()
     }
 
-    @objc private func fire() { let run = run; Task { @MainActor in run() } }
+    @objc private func fire() {
+        // With nothing to select, macOS gives ⌘A to the item for ⌘⇧A.
+        if keyEquivalentModifierMask.contains(.shift), let e = NSApp.currentEvent, e.type == .keyDown, !e.modifierFlags.contains(.shift) { return }
+        let run = run
+        Task { @MainActor in run() }
+    }
 }

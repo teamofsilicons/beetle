@@ -8,8 +8,10 @@ import * as auth from './auth.js';
 import * as accounts from './accounts.js';
 import * as catalog from './catalog.js';
 import * as silicons from './silicons.js';
+import * as making from './making.js';
 import * as sup from './supervisor.js';
 import * as interfaces from './interface-routes.js';
+import * as siliconRequests from './silicon-requests.js';
 import * as whose from './interface-whose.js';
 import * as omni from './omni.js';
 import * as home from './home.js';
@@ -20,6 +22,8 @@ import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
 import registerSocial from './routes-social.js';
+import registerGroups from './routes-groups.js';
+import * as groups from './groups.js';
 import registerOpen from './routes-open.js';
 import registerAccess from './access.js';
 import registerSuite from './suite-proxy.js';
@@ -86,6 +90,7 @@ function downloadApp(carbon) {
   return { url: '/get', qr: app.qr, macos: app.macos, windows: app.windows, ...phone.appStatus(carbon, app.android && versions.androidRelease(), app.iosRelease, app) };
 }
 on('GET', '/api/get', () => versions.links(), { open: true });
+on('GET', '/api/apps', ({ session }) => versions.appsFor(session.account.id));
 
 // `back`: signing in again from somewhere in Beetle comes back there.
 on('GET', '/auth/start', ({ res, origin, query }) => {
@@ -160,7 +165,7 @@ on('POST', '/api/blueprint/check', async ({ session, body }) => { await minds.re
 // A new account for a provider and the first step of signing it in (a link, and a code to type
 // there or to bring back). `account` continues one that was started and not finished.
 on('POST', '/api/home/connect', async ({ session, body }) => {
-  try { return await home.connect(session.account.id, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot }); } finally { modelsChanged(session.account.id); }
+  try { return await home.connect(session.account.id, String(body.plugin || ''), { account: body.account, method: body.method, slot: body.slot, listens: body.listens === true }); } finally { modelsChanged(session.account.id); }
 }, { member: true });
 on('POST', '/api/home/auth', async ({ session, body }) => {
   const step = await home.next(session.account.id, body);
@@ -249,7 +254,7 @@ async function requireHome(session) {
 
 // Making a silicon: its account is created with the carbon as custodian and its key is stored in
 // Beetle's private records. A Home needs one connected account first.
-on('POST', '/api/silicons', async ({ body, session, origin }) => {
+on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origin }) => {
   const handle = String(body.handle || '').trim().toLowerCase().replace(/^si:/, '');
   if (!silicons.HANDLE.test(handle)) throw bad('An id is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
   // Its creature: the one the carbon was shown while making it (their page picked the seed), else one
@@ -258,8 +263,20 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
   const given = body.pfpSeed ? String(body.pfpSeed) : null;
   if (given && !creature.SEED.test(given)) throw bad('A picture’s seed is a lowercase uuid, like crypto.randomUUID() makes.');
   const pfpSeed = given && creature.isColourful(given) ? given : creature.pickSeed();
-  if (silicons.exists(handle)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
-  return withDeployment(handle, async () => {
+  // Asked again while it is being made, or after: their app never heard back. It is the same silicon, as it is typed now.
+  const on = making.joined('make', handle, session.account.id);
+  if (on) return on;
+  if (silicons.exists(handle)) {
+    const there = silicons.load(handle);
+    if (!making.sameOne(there, session.account.id, given)) throw new HttpError(409, 'exists', `si:${handle} already exists here.`);
+    const setup = await minds.readSetup(session.account.id, body.advanced);
+    if (setup) there.setup = setup;                       // its next deploy writes it
+    const nameBefore = there.displayName;
+    await silicons.update(there, { displayName: body.displayName, description: body.description });
+    if (there.displayName !== nameBefore && there.uuid) accounts.updateSilicon(session, there.uuid, { display_name: there.displayName }).catch(() => {});
+    return withStatus(there, session);
+  }
+  return making.make(handle, session.account.id, () => withDeployment(handle, async () => {
     await requireHome(session);
     // What the advanced form changed is checked first: a mistake there leaves no account behind.
     const setup = await minds.readSetup(session.account.id, body.advanced);
@@ -284,8 +301,8 @@ on('POST', '/api/silicons', async ({ body, session, origin }) => {
       console.error(`si:${handle}: its files were not written yet (${e.message}).`);
       return withStatus(silicons.load(handle), session);
     }
-  });
-}, { member: true });
+  }));
+}), { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
 on('POST', '/api/silicons/adopt', async ({ body, session }) => {
@@ -379,7 +396,7 @@ function paint(handle, seed, origin) {
   return { pfp: addressOf(pfpFile, origin), pfpFile };
 }
 
-on('PUT', '/api/silicons/:h/photo', async ({ params, session, req, origin }) => {
+on('PUT', '/api/silicons/:h/photo', siliconRequests.photos(async ({ params, session, req, origin }) => {
   const first = silicons.owned(session, params.h);
   const ext = PHOTO[String(req.headers['content-type'] || '').split(';')[0].trim()];
   if (!ext) throw bad('A photo is a PNG, JPEG, WebP or GIF.');
@@ -416,7 +433,7 @@ on('PUT', '/api/silicons/:h/photo', async ({ params, session, req, origin }) => 
     unlink(spec, ...[was, kept].filter((n) => n !== pfpOld));
     return withStatus(spec, session);
   });
-}, { rawBody: true });
+}), { rawBody: true });
 // Taking the photo away brings back the creature it was made with, painted again; one made before
 // Beetle drew them, or brought here, goes back to Accounts' own default (the creature of its uuid).
 // Accounts is told first and its answer is what is kept, so it never points at a file that is gone.
@@ -430,11 +447,18 @@ const dropGroupPhoto = (cid, url, origin) => {
   if (/^[\w-]+\.(png|jpg|webp|gif)$/.test(name) && name.startsWith(groupPhoto(cid))) fs.rmSync(path.join(photoDir, name), { force: true });
 };
 on('PUT', '/api/chats/:cid/picture', async ({ params, session, req, origin }) => {
-  const cid = decoded(params.cid);
   const ext = PHOTO[String(req.headers['content-type'] || '').split(';')[0].trim()];
   if (!ext) throw bad('A picture is a PNG, JPEG, WebP or GIF.');
   const data = await readRaw(req, 2e6);
   if (!data.length) throw bad('That file is empty.');
+  return keepGroupPhoto(session, decoded(params.cid), data, ext, origin, req);
+}, { rawBody: true });
+// { seed }: a creature, painted here.
+on('POST', '/api/chats/:cid/picture', ({ params, session, body, req, origin }) => {
+  if (typeof body.seed !== 'string' || !creature.SEED.test(body.seed) || !creature.isColourful(body.seed)) throw bad('Choose a colourful pixel avatar.');
+  return keepGroupPhoto(session, decoded(params.cid), creature.creaturePng(body.seed), 'png', origin, req);
+});
+async function keepGroupPhoto(session, cid, data, ext, origin, req) {
   const name = `${groupPhoto(cid)}${id(5)}.${ext}`;
   const link = addressOf(name, origin);
   if (!/^https?:\/\//.test(link)) throw bad('Group pictures need Beetle’s public address.', 'Set BEETLE_PUBLIC_URL.');
@@ -443,13 +467,13 @@ on('PUT', '/api/chats/:cid/picture', async ({ params, session, req, origin }) =>
   let done;
   try { done = await social.setPicture(session, cid, link); } catch (e) { fs.rmSync(path.join(photoDir, name), { force: true }); throw e; }
   dropGroupPhoto(cid, done.before, origin);
-  return done.info;
-}, { rawBody: true });
-on('DELETE', '/api/chats/:cid/picture', async ({ params, session, origin }) => {
+  return groups.shown(session, done.info, req.headers['user-agent']);
+}
+on('DELETE', '/api/chats/:cid/picture', async ({ params, session, req, origin }) => {
   const cid = decoded(params.cid);
   const done = await social.setPicture(session, cid, '');
   dropGroupPhoto(cid, done.before, origin);
-  return done.info;
+  return groups.shown(session, done.info, req.headers['user-agent']);
 });
 
 on('DELETE', '/api/silicons/:h/photo', (ctx) => pixelFace(ctx));
@@ -540,7 +564,7 @@ function syncFaces(session, origin) {
 }
 
 // Writes the silicon's files from its settings, checks them, installs its apps and starts it.
-on('POST', '/api/silicons/:h/deploy', async ({ params, session, body }) => {
+on('POST', '/api/silicons/:h/deploy', siliconRequests.deploying(({ params, session }) => making.deploy(silicons.owned(session, params.h), async () => {
   const spec = silicons.owned(session, params.h);
   const say = (step, detail) => sup.notify(spec.handle, { type: 'deploy', step, detail });
   return withDeployment(spec.handle, async () => {
@@ -579,7 +603,7 @@ on('POST', '/api/silicons/:h/deploy', async ({ params, session, body }) => {
     say('done', 'Running');
     return { ok: true, check: checked, apps, missingGenes: made.missingGenes, silicon: withStatus(cur, session) };
   });
-});
+})));
 
 on('POST', '/api/silicons/:h/action', async ({ params, session, body }) => {
   const spec = silicons.owned(session, params.h);
@@ -625,6 +649,7 @@ on('DELETE', '/api/silicons/:h', async ({ params, session, body }) => {
     feed.forget(spec.handle);                             // its pages listen to one made again with its id
     // It is removed by now: invite links that can't be dropped are said in the log, as chats that can't
     // be moved are, and are dropped again before a silicon is made with its id.
+    try { siliconRequests.forget(spec); } catch (e) { console.error(`si:${spec.handle}: its requests for silicons stay (${e.message}).`); }
     try { social.forget(spec.handle); } catch (e) { console.error(`si:${spec.handle}: its invite links stay where they were (${e.code || e.message}).`); }
     return { ok: true, account };
   } finally {
@@ -653,6 +678,7 @@ on('GET', '/api/silicons/:h/files/:path*', async ({ params, session }) => {
 
 registerChat(on);
 registerSocial(on);
+registerGroups(on);
 registerOpen(on);
 registerAccess(on);
 registerSuite(on);                // Write's and Calc's own front ends ask their APIs here
@@ -678,6 +704,8 @@ const iface = (method, pattern, handler, opts = {}) => on(method, `/api/interfac
   }
   // Their Macs and PCs: computer.js finds the one meant, and who its silicon is to them.
   if (pattern === '/computer' || pattern.startsWith('/computer/')) return handler({ ...ctx, spec, carbon: wanted, device: ctx.query.device ?? ctx.body.device });
+  // New silicons it asks for: whom it may ask, a chat or not, is silicon-requests.js's to say.
+  if (pattern.startsWith('/silicon-requests')) return handler({ ...ctx, spec, carbon: wanted });
   const at = await whose.target(spec, { carbon: wanted, group: ctx.query.group ?? ctx.body.group });
   return handler({ ...ctx, spec, at, carbon: at.carbon });
 }, { ...opts, open: true, silicon: true });
@@ -695,6 +723,7 @@ iface('GET', '/features', async ({ spec, origin }) => {
 });
 actions.routes(on, iface);        // and what they do with its calendar, contacts, clipboard… (actions.js)
 computer.routes(on, iface);       // and their Macs and PCs (computer.js): terminals, commands, files, the screen
+siliconRequests.routes(on, iface);  // new silicons it asks a carbon for, which only that carbon makes (silicon-requests.js)
 
 // ---------- http ----------
 

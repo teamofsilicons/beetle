@@ -387,7 +387,7 @@ enum PhoneParts {
         o.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
         if limited { return PHAsset.fetchAssets(with: o) }
         guard let id = album, let c = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else {
-            throw PartProblem(words: "They have not chosen an album for you yet. It is in Beetle’s Phone tools, under Photos.", state: "refused")
+            throw PartProblem(words: "They have not chosen an album for you yet. It is in Beetle’s Settings, What silicons may do, under Photos.", state: "refused")
         }
         return PHAsset.fetchAssets(in: c, options: o)
     }

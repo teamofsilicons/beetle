@@ -75,9 +75,13 @@ enum ChatBox {
     static let icon: CGFloat = 18
     static var shape: Squircle { Shapes.container }
     static func wide(_ side: CGFloat) -> CGFloat { side }
-    static let line = EvenLine(font: Txt.bubble.native, height: 20, ink: NSColor(Ui.ink))
+    @MainActor static private(set) var line = make()
+    private static func make() -> EvenLine { EvenLine(font: Txt.bubble.native, height: (20 * ChatSize.now.by).rounded(), ink: NSColor(Ui.ink)) }
     /// Over and under the words.
-    static let inset: CGFloat = (side - 20) / 2
+    @MainActor static var inset: CGFloat { max(4, (side - line.height) / 2) }
+    /// The words have another size now. (A box still on screen doesn't hold on to its line: the old ones stay.)
+    @MainActor static func resize() { old.append(line); line = make() }
+    @MainActor private static var old: [EvenLine] = []
 }
 
 /// An icon on that row. One with a fill (Send) darkens under the pointer; the others light up.
@@ -151,6 +155,8 @@ extension View {
 /// A row that lights up under the pointer and darkens when pressed, as a list's row does.
 struct RowPress: ButtonStyle {
     var radius: CGFloat = 0
+    /// Done at the press, as a list on the Mac opens what is in it, not when the button is let go.
+    var pressed: (() -> Void)?
     @State private var over = false
     @Environment(\.isEnabled) private var enabled
 
@@ -159,6 +165,7 @@ struct RowPress: ButtonStyle {
             .background(configuration.isPressed ? Ui.pressed : over && enabled ? Ui.hover : .clear, in: Squircle(radius))
             .contentShape(Rectangle())
             .onHover { over = $0 }
+            .onChange(of: configuration.isPressed) { _, now in if now { pressed?() } }
     }
 }
 
@@ -299,6 +306,7 @@ struct PageBody<Content: View, Tools: View>: View {
     var most: CGFloat = 720
     @ViewBuilder var tools: () -> Tools
     @ViewBuilder var content: () -> Content
+    @Environment(\.inSettings) private var inSettings
 
     init(_ title: String, detail: String? = nil, most: CGFloat = 720, back: (() -> Void)? = nil, @ViewBuilder tools: @escaping () -> Tools = { EmptyView() }, @ViewBuilder content: @escaping () -> Content) {
         self.title = title; self.detail = detail; self.most = most; self.back = back; self.tools = tools; self.content = content
@@ -306,23 +314,32 @@ struct PageBody<Content: View, Tools: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                if let back { IconBtn(Ph.arrowLeft, "Back", action: back) }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).type(Txt.title).lineLimit(1)
-                    if let detail { Text(detail).type(Txt.small).lineLimit(1) }
+            if inSettings {
+                // (Settings say on top which page it is.)
+                HStack(spacing: 8) { Text(detail ?? "").type(Txt.small).lineLimit(1); Spacer(minLength: 12); tools() }
+                    .frame(maxWidth: most).padding(.horizontal, 28).frame(maxWidth: .infinity).frame(height: 46)
+            } else {
+                HStack(spacing: 8) {
+                    if let back { IconBtn(Ph.arrowLeft, "Back", action: back) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).type(Txt.title).lineLimit(1)
+                        if let detail { Text(detail).type(Txt.small).lineLimit(1) }
+                    }
+                    Spacer(minLength: 12)
+                    tools()
                 }
-                Spacer(minLength: 12)
-                tools()
+                .padding(.horizontal, 16)
+                .frame(height: Bar.height)
+                .background(WindowDrag())
             }
-            .padding(.horizontal, 16)
-            .frame(height: Bar.height)
-            .background(WindowDrag())
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) { content() }
-                    .frame(maxWidth: most, alignment: .leading)
-                    .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 40)
-                    .frame(maxWidth: .infinity)
+            ScrollViewReader { to in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) { content() }
+                        .frame(maxWidth: most, alignment: .leading)
+                        .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 40)
+                        .frame(maxWidth: .infinity)
+                }
+                .bringsPointed(to)
             }
         }
         .background(Ui.background)
@@ -456,7 +473,7 @@ extension View {
     func pointed(_ shape: some Shape) -> some View { self }
     func numbers(_ on: Bool) -> some View { self }
     /// Exactly what is typed.
-    func asTyped() -> some View { autocorrectionDisabled() }
+    func asTyped() -> some View { self }
     /// A row of a list that is pressed.
     func listed() -> some View { buttonStyle(RowPress(radius: 10)).padding(.horizontal, 8) }
 }
@@ -519,7 +536,7 @@ struct WritingBox: View {
             .frame(height: least)
             .overlay(alignment: .topLeading) { if text.isEmpty { Text(hint).type(Txt.body.color(Ui.faint)).padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false) } }
             .background(Ui.muted, in: Shapes.control)
-            .noWritingTools(false)
+            .noWritingTools(least < 160)
     }
 }
 

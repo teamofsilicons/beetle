@@ -78,3 +78,18 @@ test('two people changing one list at once both count', () => {
   assert.equal(standard.changeRows(part, rows, { do: 'check', item: 'one', value: true }, 'c:bo', 't6').same, true);              // gone meanwhile
   assert.throws(() => standard.changeRows({ ...part, add: undefined }, rows, { do: 'add', item: 'x', text: 'x' }, 'c:bo', 't'), /Nobody can add/);
 });
+
+test('a sidebar can be made wider and put away, unless it says no', () => {
+  const layout = { type: 'text', text: 'x' };
+  const made = (more) => standard.standardOf(panel(layout, more), { by: 'si:scout' }).panels[0];
+  const kept = ({ resize, toggle }) => [resize, toggle];
+  assert.deepEqual(Object.keys(made({ place: 'sidebar' })).filter((k) => ['resize', 'toggle'].includes(k)), [], 'nothing is written for what is always so');
+  assert.deepEqual(kept(made({ place: 'sidebar', resize: false })), [false, undefined]);
+  assert.deepEqual(kept(made({ place: 'sidebar', toggle: false })), [undefined, false]);
+  assert.deepEqual(kept(made({ place: 'sidebar', resize: true, toggle: null })), [undefined, undefined]);
+  // A sheet and a banner have neither, and a panel that becomes one needs no other change.
+  assert.deepEqual(kept(made({ place: 'sheet', resize: false, toggle: false })), [undefined, undefined]);
+  says(panel(layout, { place: 'sidebar', resize: 'no' }), /resize is true or false \(panel p\)/);
+  const once = made({ place: 'sidebar', resize: false, toggle: false });
+  assert.deepEqual(made(once), once);
+});

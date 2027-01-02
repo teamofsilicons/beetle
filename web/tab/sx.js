@@ -39,6 +39,12 @@
   const STACKED = ':where(sx-button, sx-card, sx-list, sx-input, sx-textarea, sx-select, sx-segmented, sx-switch, sx-checkbox, sx-slider, sx-tabs, sx-alert, sx-progress, sx-metric, sx-empty)';
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet(`:where(.bt-block, sx-card, sx-tab, sx-dialog) > ${STACKED} + ${STACKED}:not(sx-button + sx-button) { margin-top: 12px; }`)];
 
+  // Tabs and a few choices in a row: Silicon UI frames all of them and then the chosen one in it, a box in a
+  // box, and inside a card a third. Here only the chosen one has a ground. It is mixed from the words' colour,
+  // so it shows on white, on a tint and in a dark theme.
+  const ONE_BOX = `.root, .listShell { border: 0; background: none; } .list, .track { padding: 0; } .trigger, .button { border-radius: var(--radius-control); }
+    .selection { border: 0; background: color-mix(in oklab, var(--foreground) 8%, transparent); box-shadow: none; }`;
+
   // ---------- icons ----------
   // Phosphor's, from the font Beetle hands the chat (tab.js): the letter for a name is read off its class.
   const letters = new Map();
@@ -291,7 +297,7 @@
     'sx-segmented': class extends Field {
       static css = ['segmented-control'];
       static observedAttributes = [...ON, 'aria-label'];
-      static own = ':host { display: flex; } :host([wide]) .root, :host([wide]) .track { width: 100%; } :host([wide]) .button { flex: 1 1 0; }';
+      static own = `:host { display: flex; } ${ONE_BOX} :host([wide]) .root, :host([wide]) .track { width: 100%; } :host([wide]) .button { flex: 1 1 0; }`;
       make(root) { this.refs.track = el('div', { class: 'track', role: 'group' }); root.append(el('div', { class: 'root' }, this.refs.track)); onOptions(this); }
       draw() {
         const { track } = this.refs;
@@ -374,7 +380,7 @@
     'sx-tabs': class extends Field {
       static css = ['tabs'];
       static observedAttributes = ['value'];
-      static own = '.trigger { min-width: 0; padding-inline: 14px; } .viewport { overflow-x: auto; } .listShell { max-width: 100%; }';
+      static own = `${ONE_BOX} .trigger { min-width: 0; padding-inline: 12px; } .viewport { overflow-x: auto; } .listShell { max-width: 100%; }`;
       make(root) {
         this.refs.list = el('div', { class: 'list', role: 'tablist' });
         root.append(el('div', { class: 'root' }, el('div', { class: 'listShell' }, el('div', { class: 'viewport' }, this.refs.list)), el('div', { class: 'content' }, el('slot'))));

@@ -68,7 +68,7 @@ class VoiceService : LifecycleService() {
         val stop = PendingIntent.getService(this, note.id.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_beetle)
-            .setContentTitle(if (note.recording) "Recording voice note" else "Playing voice note")
+            .setContentTitle(note.saying ?: if (note.recording) "Recording voice note" else "Playing voice note")
             .setContentIntent(open)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
@@ -84,7 +84,7 @@ class VoiceService : LifecycleService() {
         super.onDestroy()
     }
 
-    private class Session(val recording: Boolean, val stop: () -> Unit) {
+    private class Session(val recording: Boolean, val stop: () -> Unit, val saying: String?) {
         val id = SystemClock.elapsedRealtimeNanos()
         val owner = Beetle.store.current
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -101,9 +101,9 @@ class VoiceService : LifecycleService() {
         private val audio get() = Beetle.app.getSystemService(AudioManager::class.java)
 
         /** Called from the visible chat only. Promote in onStartCommand as soon as Android creates it. */
-        fun begin(recording: Boolean, stop: () -> Unit): Boolean {
+        fun begin(recording: Boolean, stop: () -> Unit, saying: String? = null): Boolean {
             if (active != null || !Beetle.foreground || Beetle.calls.busy || Beetle.store.current == null) return false
-            val note = Session(recording, stop)
+            val note = Session(recording, stop, saying)
             active = note
             try {
                 if (audio.requestAudioFocus(note.focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED &&

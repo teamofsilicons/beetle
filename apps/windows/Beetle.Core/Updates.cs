@@ -6,12 +6,13 @@ namespace Beetle.Core;
 public sealed record Update(string Name, int Code, string Url, string? Sha256, string? MinOs)
 {
     /// <param name="server">Beetle's own address: a file it keeps itself is said without one.</param>
-    public static Update? From(J get, int have, string server, Version? os = null)
+    /// <param name="version">This Beetle's, as people read it. Without it only the build can say which is newer.</param>
+    public static Update? From(J get, int have, string server, Version? os = null, string? version = null)
     {
         var w = get["windows"];
         var url = w.S("url");
         if (url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal)) url = server.TrimEnd('/') + url;
-        if ((w.Io("versionCode") ?? 0) <= have || !Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != "https" && !(at.Scheme == "http" && at.IsLoopback)) return null;
+        if (!new AppVersion(version, have).OlderThan(new(w.So("versionName"), w.Io("versionCode"))) || !Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme != "https" && !(at.Scheme == "http" && at.IsLoopback)) return null;
         if (os is not null && Version.TryParse(w.S("minOS"), out var min) && os < min) return null;
         var sha = w.S("sha256").ToLowerInvariant();
         return new(w.So("versionName") ?? "", w.I("versionCode"), url, sha.Length == 64 && sha.All(Uri.IsHexDigit) ? sha : null, w.Said("minOS"));
@@ -19,9 +20,14 @@ public sealed record Update(string Name, int Code, string Url, string? Sha256, s
 }
 
 /// <summary>One quiet offer to update: looked for at start and twice a day. Nothing is fetched before a press.</summary>
-public sealed class Updates(Hub hub, int have, Version? os = null)
+public sealed class Updates(Hub hub, int have, Version? os = null, string? version = null)
 {
+    /// <summary>The newer one that is offered above everything: not one that was put away.</summary>
     public Update? Ready { get; private set; }
+    /// <summary>The newer one, also when it was put away: Settings has it all the same.</summary>
+    public Update? Newest { get; private set; }
+    /// <summary>Beetle has said which is the newest.</summary>
+    public bool Answered { get; private set; }
     public double? Part { get; private set; }
     public string? Problem { get; private set; }
     public event Action? Changed;
@@ -32,9 +38,10 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
         if (asked) hub.Prefs["update_later"] = J.Null;
         try
         {
-            var u = Update.From(await hub.Api.Get("/api/get"), have, hub.Api.Base, os);
-            // The same one put away once stays away; a newer one is said again.
-            Ready = u is not null && (hub.Prefs["update_later"].Number ?? 0) >= u.Code ? null : u;
+            var u = Update.From(await hub.Api.Get("/api/get"), have, hub.Api.Base, os, version);
+            (Newest, Answered) = (u, true);
+            // The one put away stays away; the next version is said again.
+            Ready = u is not null && hub.Prefs["update_later"].Number == u.Code ? null : u;
             Changed?.Invoke();
         }
         catch (ApiError) when (!asked) { }
@@ -49,12 +56,13 @@ public sealed class Updates(Hub hub, int have, Version? os = null)
         }
     }
 
+    /// <summary>Put away, for this version.</summary>
     public void Later() { if (Ready is { } u) hub.Prefs["update_later"] = u.Code; Ready = null; Changed?.Invoke(); }
 
     /// <summary>The setup, checked against what Beetle said it is. Null when it is not that, or did not come.</summary>
     public async Task<string?> Fetch(CancellationToken ct = default)
     {
-        if (Ready is not { Sha256: { } sha } u || Part is not null) return null;
+        if (Newest is not { Sha256: { } sha } u || Part is not null) return null;
         (Part, Problem) = (0, null);
         Changed?.Invoke();
         var file = Path.Combine(hub.Places.Files, $"Beetle-Setup-{u.Code}.exe");

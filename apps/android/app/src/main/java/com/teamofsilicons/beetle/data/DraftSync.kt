@@ -7,6 +7,7 @@ import com.teamofsilicons.beetle.notify.ReplyReceiver
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -74,13 +75,13 @@ object DraftSync {
     fun sync(key: String, soon: Boolean = false, refresh: Boolean = false) {
         val owner = Beetle.store.current ?: return
         jobs[key]?.takeIf { it.job.isActive }?.let { active ->
-            if (!soon) active.schedule.expedite(refresh)
+            if (soon) active.schedule.typed() else active.schedule.expedite(refresh)
             return
         }
         val schedule = DraftSchedule()
         val job = Beetle.scope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (soon) schedule.throttle()
+                if (soon) schedule.rest()
                 do {
                     if (owner != Beetle.store.current) return@launch
                     schedule.begin()
@@ -121,7 +122,7 @@ object DraftSync {
                     if (next.other != null) break
                     if (schedule.refresh) continue
                     if (next.change == null) break
-                    schedule.throttle()
+                    schedule.rest()
                 } while (isActive)
             } catch (e: CancellationException) {
                 throw e
@@ -137,10 +138,11 @@ object DraftSync {
 }
 
 
-/** One bounded wait per batch. More typing never restarts the clock. A feed event during a
- * request schedules another read, while leaving the chat only wakes a waiting write. */
-internal class DraftSchedule {
+/** What is being typed goes once they stop for a moment: every key starts the wait again. Leaving the chat or
+ * sending ends it at once. A feed event during a request schedules another read. */
+internal class DraftSchedule(private val pause: Long = 1000) {
     private val urgent = Channel<Unit>(Channel.CONFLATED)
+    private val keys = Channel<Unit>(Channel.CONFLATED)
     var refresh = false
         private set
 
@@ -154,7 +156,10 @@ internal class DraftSchedule {
         urgent.tryReceive()
     }
 
-    suspend fun throttle() {
-        withTimeoutOrNull(250) { urgent.receive() }
+    fun typed() { keys.trySend(Unit) }
+
+    suspend fun rest() {
+        keys.tryReceive()
+        while (withTimeoutOrNull(pause) { select { urgent.onReceive { false }; keys.onReceive { true } } } == true) { /* still typing */ }
     }
 }

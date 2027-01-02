@@ -25,7 +25,7 @@ struct SiliconNameSheet: View {
                 .onChange(of: name) { _, new in if new.count > 60 { name = String(new.prefix(60)) } }
             Text("About").type(Txt.small).padding(.top, 14).padding(.bottom, 6)
             TextField("", text: $about, prompt: Text("What is it for?").foregroundStyle(Ui.faint), axis: .vertical)
-                .type(Txt.body).tint(Ui.accent).lineLimit(3...6)
+                .type(Txt.body).tint(Ui.accent).autocorrectionDisabled().lineLimit(3...6)
                 .padding(.horizontal, 12).padding(.vertical, 9)
                 .background(Ui.muted, in: Shapes.control)
                 .onChange(of: about) { _, new in if new.count > 400 { about = String(new.prefix(400)) } }

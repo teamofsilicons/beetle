@@ -112,9 +112,11 @@ final class BoxTests: XCTestCase {
         XCTAssertEqual(ChatEmojiWord.typing("😋 :+1")?.start, 3, "counted as the box counts")
         XCTAssertEqual(ChatEmojiWord.typing("a\n:smi")?.start, 2)
         XCTAssertEqual(ChatEmojiWord.typing(String(repeating: "a ", count: 400) + ":smi")?.start, 800)
-        for t in ["10:30", "http://", "https://a.b", "si:ana", "word:smi", ":s", ":", ":smi le", "::smi", ":" + String(repeating: "a", count: 33)] {
+        for t in ["10:30", "http://", "https://a.b", "si:ana", "word:smi", ":s", ":", ":smi  le", ":ship it ", ":a cat", ":one two three four five", "::smi", ":" + String(repeating: "a", count: 33)] {
             XCTAssertNil(ChatEmojiWord.typing(t), t)
         }
+        XCTAssertEqual(ChatEmojiWord.typing("now :Ship it")?.name, "ship it", "a few words may be one")
+        XCTAssertEqual(ChatEmojiWord.typing("now :Ship it")?.start, 4)
         XCTAssertEqual(ChatEmojiWord.full("hi :smile:")?.name, "smile")
         XCTAssertEqual(ChatEmojiWord.full(":+1:")?.start, 0)
         for t in ["10:30:", "a:smile:", ":smile", "::", ": :"] { XCTAssertNil(ChatEmojiWord.full(t), t) }
@@ -123,22 +125,29 @@ final class BoxTests: XCTestCase {
         XCTAssertFalse(ChatEmojiWord.begins("si:"))
     }
 
-    private func everyEmoji() throws -> EmojiSet {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../web/vendor/emoji/emoji.json").standardizedFileURL
-        return try XCTUnwrap(JSON.parse(Data(contentsOf: file)).flatMap(EmojiSet.init))
-    }
+    /// As the app has them, from its own files.
+    private func everyEmoji() throws -> EmojiSet { try XCTUnwrap(EmojiSet.bundled()) }
 
     func testTheBestFitComesFirst() throws {
         let all = try everyEmoji()
         XCTAssertEqual(all.exact["smile"], "😄")
-        let smile = all.named("smile")
-        XCTAssertEqual(smile.first?.emoji, "😄", "the whole name")
-        XCTAssertEqual(all.named("cat").count, 8)
-        XCTAssertEqual(all.named("smi").prefix(3).map(\.name), ["smile", "smirk", "smiley"], "names that start with it, the shortest first")
+        XCTAssertEqual(all.named("smile").first?.emoji, "😄", "the whole name")
+        XCTAssertEqual(all.named("smi").first?.name, "smile", "the name that was begun")
         XCTAssertEqual(all.named("+1").first?.emoji, "👍")
+        XCTAssertEqual(all.named("party").prefix(4).map(\.emoji), ["🎉", "🥳", "🎊", "🎈"])
+        XCTAssertEqual(all.named("ship it").prefix(3).map(\.emoji), ["🚀", "📦", "🚢"], "a phrase")
+        XCTAssertFalse(all.named("ship i").isEmpty)
+        XCTAssertTrue(all.named("done see you").isEmpty, "a sentence that goes on")
+        XCTAssertFalse(all.search("see you later").isEmpty, "the picker looks for any words")
         XCTAssertTrue(all.named("zzzzqq").isEmpty)
-        let few = try XCTUnwrap(EmojiSet(JSON.parse(#"{"categories":["x"],"items":[["1","the hap",["one"],0,["other"]],["2","",["two"],0,["happy"]],["3","",["three"],0,["hap"]],["4","",["happen"],0,[]],["5","",["hap"],0,[]]]}"#)!))
-        XCTAssertEqual(few.named("hap").map(\.emoji), ["5", "4", "3", "2", "1"], "whole name, name, tag, tag begun, the rest")
+        XCTAssertEqual(all.named("cat").count, 40)
+    }
+
+    /// What the web finds (test/emoji.test.js): the same, in the same order.
+    func testItFindsWhatTheWebFinds() throws {
+        let all = try everyEmoji()
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/standins/emoji-finds.json").standardizedFileURL
+        for (q, want) in try XCTUnwrap(JSON.parse(Data(contentsOf: file))?.object) { XCTAssertEqual(all.search(q, most: 20).map(\.emoji), want.array.compactMap(\.string), q) }
     }
 
     private func chat(_ key: String) throws -> ChatModel {
@@ -153,15 +162,17 @@ final class BoxTests: XCTestCase {
     func testAnEmojiIsPickedFromTheListWithTheKeyboard() throws {
         let m = try chat("c:box-1")
         type("so :smi", m)
-        XCTAssertEqual(m.suggestions.count, 8)
+        XCTAssertEqual(m.suggestions.count, 40)
         XCTAssertEqual(m.suggestions.first?.id, ":smile_party:", "the carbon's own first")
         XCTAssertEqual(m.suggestions[1].title, ":smile:")
         XCTAssertEqual(m.suggestionAt, m.suggestions.first)
         XCTAssertTrue(m.keyed)
         XCTAssertTrue(m.listKey(.up))
         XCTAssertEqual(m.suggestionAt, m.suggestions.last, "round the end")
-        XCTAssertTrue(m.listKey(.down))
-        XCTAssertTrue(m.listKey(.down))
+        XCTAssertTrue(m.listKey(.right))
+        XCTAssertTrue(m.listKey(.right))
+        XCTAssertTrue(m.listKey(.left))
+        XCTAssertTrue(m.listKey(.right), "they stand in a row")
         XCTAssertTrue(m.listKey(.take))
         XCTAssertEqual(m.input, "so 😄 ")
         XCTAssertEqual(m.cursor, 6)
@@ -170,6 +181,22 @@ final class BoxTests: XCTestCase {
         type("so :smi", m)
         XCTAssertTrue(m.listKey(.tab))
         XCTAssertEqual(m.input, "so :smile_party: ", "one of their own goes in by its name")
+    }
+
+    func testAPhraseIsPickedWhole() throws {
+        let m = try chat("c:box-9")
+        type("now :ship i", m)
+        XCTAssertFalse(m.suggestions.isEmpty)
+        type("now :ship it", m)
+        XCTAssertEqual(m.suggestions.first?.id, "🚀")
+        XCTAssertTrue(m.listKey(.take))
+        XCTAssertEqual(m.input, "now 🚀 ")
+        type("now :done see you", m)
+        XCTAssertTrue(m.suggestions.isEmpty, "a sentence")
+        XCTAssertFalse(m.listKey(.take), "so Return sends")
+        type("/em", m)
+        XCTAssertFalse(m.suggestions.isEmpty)
+        XCTAssertFalse(m.listKey(.left), "in a list the arrows to the sides are the words'")
     }
 
     func testAnEmojiPickedBeforeASpaceDoesNotDoubleIt() throws {

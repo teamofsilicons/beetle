@@ -225,6 +225,8 @@ class Phone(private val app: Application, private val api: Api, private val pref
             "push" to prefs.pushToken?.takeIf { Push.enabled },
             // It shows a push marked `quiet` without a sound: what comes while they use another device.
             "hushes" to true,
+            // What Beetle locks the words in a push with, for this phone alone to read (notify/Sealed.kt).
+            "words_key" to (if (Push.enabled) Beetle.store.wordsKey() else null),
             "can" to JsonObject(
                 json("notify" to Notifier.allowed(app), "location" to locationLevel(), "exact_alarms" to exactAlarms(), "places" to _placesWork.value, "bluetooth" to bluetooth(), "wifi" to can().wifi) +
                     parts.states().mapValues { (_, s) -> JsonPrimitive(s == "on") } +

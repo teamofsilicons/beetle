@@ -12,6 +12,9 @@ enum BeetleApp {
         // Not the app, but what waits beside it and ends what it started if it is cut off (Leash.swift).
         if CommandLine.arguments.dropFirst().first == Leash.word { Leash.hold(0); return }
         Fonts.register()
+        // Words stay as they were typed, in every box here and in the pages it shows: one that looks wrong is
+        // underlined, never changed. (Said before the first box: that is when AppKit and WebKit ask.)
+        for box in ["NSAutomaticSpellingCorrectionEnabled", "WebAutomaticSpellingCorrectionEnabled"] { UserDefaults.standard.set(false, forKey: box) }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         app.delegate = delegate
@@ -31,14 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let unslowed = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Messages and calls can come at any time")
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        AppHooks.launched()
-        Windows.main()
+        // Opened from its disk or Downloads, it asks first whether it shall move in (MovingIn.swift).
+        MovingIn.shared.first {
+            AppHooks.launched()
+            Windows.main()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { Windows.main() }
+        if !hasVisibleWindows && AppHooks.started { Windows.main() }
         return true
     }
 
@@ -94,11 +100,10 @@ enum Windows {
         show(w)
     }
 
-    static func settings(_ tab: SettingsTab? = nil) {
-        if let tab { SettingsPlace.shared.tab = tab }
-        let w = window("settings", size: NSSize(width: 640, height: 560), least: NSSize(width: 600, height: 420)) { SettingsWindow() }
-        w.title = "Settings"
-        show(w)
+    /// Settings, over the chats.
+    static func settings(_ spot: SettingsSpot? = nil) {
+        main()
+        SettingsPlace.shared.show(spot)
     }
 
     private static func show(_ w: NSWindow) {
@@ -132,6 +137,7 @@ enum Windows {
         host.sizingOptions = []
         host.safeAreaRegions = []   // The bar is Beetle's own: nothing may spread up into it.
         w.contentView = host
+        FullScreenBar.watch(w)
         w.center()
         return w
     }
@@ -139,6 +145,7 @@ enum Windows {
 
 /// Looking at pictures and files is the Mac's own Quick Look, over whichever window is in front.
 final class BeetleWindow: NSWindow {
+    override func update() { super.update(); FullScreenBar.bare(self) }
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { Glance.shared.take(panel) }
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { Glance.shared.leave(panel) }
@@ -148,7 +155,7 @@ final class BeetleWindow: NSWindow {
 /// signing out and quitting.
 @MainActor
 enum AppHooks {
-    private static var started = false
+    private(set) static var started = false
 
     static func launched() {
         guard !started else { return }
@@ -171,9 +178,11 @@ enum AppHooks {
         // A development Beetle (BEETLE_DEV=1) has no sign-in: `-beetle_sid dev` skips the sign-in page.
         if let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
             Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+            Beetle.repo.recall()
         }
         // `-beetle_open beetle://home` opens a page at launch, without the system asking first.
         if let link = UserDefaults.standard.string(forKey: "beetle_open"), let url = URL(string: link) { Links.open(url) }
+        Measure.start()
         #endif
         Beetle.updates.start()
         Handed.start()
@@ -183,7 +192,7 @@ enum AppHooks {
     /// Beetle is the app in front, with its window to be seen, or it is not.
     static func front(_ active: Bool) {
         let now = active && Windows.visible
-        guard now != Beetle.foreground else { return }
+        guard started, now != Beetle.foreground else { return }
         Beetle.foreground = now
         Beetle.here.look()
         Beetle.repo.looking()
@@ -235,6 +244,7 @@ enum AppHooks {
     }
 
     static func mayQuit() -> NSApplication.TerminateReply {
+        guard started else { return .terminateNow }
         let busy = Beetle.mac.runningCount
         guard busy > 0 || Beetle.calls.busy else { return leave() }
         let a = NSAlert()
@@ -258,6 +268,7 @@ enum AppHooks {
     }
 
     static func quitting() {
+        guard started else { return }
         ChatModel.backgroundDrafts()
         if let word = Beetle.here.goodbye { Beetle.api.goodbye("/api/feed/\(Beetle.repo.tab)/here", word.json) }
         Beetle.mac.quit()
@@ -266,8 +277,8 @@ enum AppHooks {
 }
 
 /// Links into the app: the end of signing in, a chat from a notification or a widget, a page.
-/// `beetle://chat/<key>`, `beetle://home`, `beetle://usage`, `beetle://settings`, `beetle://computer`,
-/// `beetle://terminals`, `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`,
+/// `beetle://chat/<key>`, `beetle://settings[/<section>[/<page>]]` (`SettingsSpot`; `home`, `usage`, `computer` and
+/// `terminals` alone lead there too), `beetle://new`, `beetle://silicon/<handle>[/<part>]`, `beetle://ask[?text=…]`,
 /// `beetle://web?u=<https address>`.
 @MainActor
 enum Links {
@@ -306,7 +317,9 @@ enum Links {
             let f = url.fragment ?? ""
             if OpenLinks.sameOrigin(url, base: Beetle.api.base), f.hasPrefix("/s/") || f.hasPrefix("/c/"), let id = String(f.dropFirst(3)).removingPercentEncoding, !id.isEmpty {
                 Open.chat((f.hasPrefix("/s/") ? "s:" : "c:") + id)
-            } else { Open.link(url) }
+            } else if OpenLinks.sameOrigin(url, base: Beetle.api.base), f == "/settings" || f.hasPrefix("/settings/") {
+                Windows.settings(SettingsSpot(path: f.split(separator: "/").dropFirst().map(String.init)))
+            } else if let ask = SiliconAsk.linked(url, base: Beetle.api.base) { Windows.main(); nav.look(at: ask) } else { Open.link(url) }
             return
         }
         let parts = url.pathComponents.filter { $0 != "/" }
@@ -325,7 +338,8 @@ enum Links {
             if let show = q("show") { nav.beside = show == "pins" ? .pins : show == "files" ? .files : show == "search" ? .search : .info }
         case "home": nav.go(.home)
         case "usage": nav.go(.usage)
-        case "settings": Windows.settings(q("tab").flatMap(SettingsTab.init(rawValue:)))
+        // (`?tab=` is how its four pages were asked for before.)
+        case "settings": Windows.settings(SettingsSpot(path: parts.isEmpty ? [q("tab")].compactMap { $0 } : parts))
         case "computer": nav.go(.computer)
         case "terminals": nav.go(.terminals)
         case "new": nav.over = parts.first == "group" ? .newGroup : .newChat

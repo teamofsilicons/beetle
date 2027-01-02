@@ -18,9 +18,11 @@ settings:
     DEVELOPMENT_TEAM: LTBSK59BJ2
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Apple Development"
-    MARKETING_VERSION: "1.3.0"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "10"
     DEAD_CODE_STRIPPING: YES
+    # Apple's present names for the sums in ../apple/Shared/Local/Meaning.swift; the old ones only warn.
+    OTHER_SWIFT_FLAGS: $(inherited) -Xcc -DACCELERATE_NEW_LAPACK
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_HARDENED_RUNTIME: YES
     ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS: NO
@@ -56,6 +58,15 @@ targets:
         group: iPhone
       - path: ../apple/Shared
         group: Apple
+      - path: ../apple/Meaning
+        group: Apple
+      # What finds emoji, here and on the web.
+      - path: ../../web/vendor/emoji/emoji.json
+        group: Apple
+        buildPhase: resources
+      - path: ../../web/vendor/emoji/emoji.find
+        group: Apple
+        buildPhase: resources
     dependencies:
       - package: LiveKit
         product: LiveKit
@@ -222,7 +233,9 @@ targets:
       - path: Tests
       - path: Sources/Core
       - path: Sources/Look
+      - path: Sources/Menu
       - path: Sources/Computer/Kit
+      - path: Sources/Settings/Kit
       - path: ../apple/Shared/Core
         group: Apple
       - path: ../apple/Shared/Look
@@ -232,7 +245,12 @@ targets:
         includes: [WidgetDesign.swift, SiliconLayout.swift]
       - path: ../apple/Shared/Chat
         group: Apple
-        includes: [ChatActs.swift, ChatEmojiWords.swift, ChatRich.swift, ChatWords.swift]
+        includes: [ChatActs.swift, ChatEmoji.swift, ChatEmojiWords.swift, EmojiFinder.swift, ChatRich.swift, ChatText.swift, ChatWords.swift]
+      - path: Sources/Chat
+        includes: [BubbleWords.swift]
+      - path: ../apple/Shared/Local
+        group: Apple
+        includes: [Archive.swift, ChatArchive.swift, Embedder.swift, Meaning.swift, "Search*.swift"]
     dependencies:
       - target: BeetleCommands
         embed: false

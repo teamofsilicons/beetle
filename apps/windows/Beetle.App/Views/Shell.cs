@@ -15,7 +15,7 @@ public interface ISheet
 /// <summary>Beetle's window: the chats on the left, and what is chosen beside them.</summary>
 public sealed class Shell : Window
 {
-    private readonly Grid _root = new(), _main = new(), _over = new();
+    private readonly Grid _root = new(), _main = new(), _over = new(), _hub = new();
     private readonly Border _side = new() { Width = 312, BorderBrush = Skin.Line, BorderThickness = new(0, 0, 1, 0), Background = Skin.Canvas };
     private readonly Border _page = new() { Background = Skin.White };
     // Under a chat's name and above what is said: at the foot they would lie over the message box, and its buttons could not be pressed.
@@ -25,11 +25,12 @@ public sealed class Shell : Window
     private SideBar? _bar;
     private SignInPage? _signIn;
 
-    /// <summary>What is on the right: "" (nothing chosen), "chat", "home", "pc", "settings", "new", "silicon/…".</summary>
+    /// <summary>What is on the right: "" (nothing chosen), "chat", "new". Settings lie over it, whatever it is.</summary>
     public string At { get; private set; } = "";
     public ChatView? Chat => _page.Child as ChatView;
 
-    public Shell()
+    /// <param name="quiet">Started with Windows: in the taskbar only, until it is clicked.</param>
+    public Shell(bool quiet = false)
     {
         Title = "Beetle";
         Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/Assets/beetle.ico"));
@@ -42,13 +43,13 @@ public sealed class Shell : Window
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         TextOptions.SetTextHintingMode(this, TextHintingMode.Fixed);
-        Place();
+        Place(quiet);
         _main.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         _main.ColumnDefinitions.Add(new());
         Grid.SetColumn(_page, 1);
         _main.Children.Add(_side);
         _main.Children.Add(_page);
-        _root.Children.Add(Col(0, _top, _main.Grow()));
+        _root.Children.Add(Col(0, _top, Fill(new Grid(), [_main, _hub]).Grow()));
         _root.Children.Add(_over);
         _root.Children.Add(_lines);
         Content = _root;
@@ -58,6 +59,8 @@ public sealed class Shell : Window
         Here.Repo.SignedOut += Counted;
         Here.Repo.RailChanged += Counted;
         Here.Repo.InvitationsChanged += Counted;
+        Here.Hub.Asks.Changed += Counted;
+        Asked.Begin();
         Here.Updates.Changed += Strips_;
         Here.Pc.Changed += Strips_;
         Here.Repo.LetIn += Talk.PersonCard.Offer;
@@ -69,13 +72,15 @@ public sealed class Shell : Window
         SizeChanged += (_, _) => Sides();
         _side.IsVisibleChanged += (_, _) => Sides();
         Closing += Closes;
+        StateChanged += (_, _) => Sized();
         PreviewKeyDown += Shortcuts;
         Shown();
     }
 
     // ---------- where the window is ----------
 
-    private void Place()
+    private bool _max, _toMax;
+    private void Place(bool quiet)
     {
         var p = Here.Hub.Prefs["window"];
         Width = Math.Clamp(p.D("w") ?? 1160, 640, Math.Max(700, SystemParameters.VirtualScreenWidth));
@@ -83,15 +88,28 @@ public sealed class Shell : Window
         // Where it was, unless that screen is gone.
         if (p.D("x") is { } x && p.D("y") is { } y && x > SystemParameters.VirtualScreenLeft - Width + 120 && x < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 120 && y >= SystemParameters.VirtualScreenTop && y < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80)
             { Left = x; Top = y; }
+        // Minimised, a window has no screen to be in the middle of: it is said where that is.
+        else if (quiet) { var a = SystemParameters.WorkArea; (Left, Top) = (a.Left + Math.Max(0, (a.Width - Width) / 2), a.Top + Math.Max(0, (a.Height - Height) / 2)); }
         else WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        if (p.B("max")) WindowState = WindowState.Maximized;
+        _max = p.B("max");
+        if (quiet) (WindowState, ShowActivated, _toMax) = (WindowState.Minimized, false, _max);
+        else if (_max) WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>Whether it fills the screen is kept while it is minimised. Started in the taskbar, Windows doesn't know that it did: the first click says it.</summary>
+    private void Sized()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        if (_toMax && WindowState == WindowState.Normal) Dispatcher.BeginInvoke(() => WindowState = WindowState.Maximized);
+        else _max = WindowState == WindowState.Maximized;
+        _toMax = false;
     }
 
     private bool _closing, _asking;
     private async void Closes(object? s, System.ComponentModel.CancelEventArgs e)
     {
         var b = RestoreBounds;
-        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", WindowState == WindowState.Maximized));
+        if (!b.IsEmpty) Here.Hub.Prefs["window"] = J.Obj(("x", b.X), ("y", b.Y), ("w", b.Width), ("h", b.Height), ("max", _max));
         if (_closing || !Talk.OpenWindow.Any && Here.Pc.Runner.Running.Count == 0) return;
         e.Cancel = true;
         if (_asking) return;
@@ -114,6 +132,7 @@ public sealed class Shell : Window
     private void Shown()
     {
         CloseSheets();
+        CloseSettings();
         if (Here.Repo.SignedIn)
         {
             _signIn = null;
@@ -156,16 +175,14 @@ public sealed class Shell : Window
     {
         if (!Here.Repo.SignedIn) return;
         CloseSheets();
+        if (SettingsAt.Of(where) is { } at) { OpenSettings(at); return; }
+        CloseSettings();
         LeavePage();
         At = where;
         var parts = where.Split('/', 3);
         _page.Child = parts[0] switch
         {
-            "home" => new HomePage(),
-            "pc" => new PcPage(parts.ElementAtOrDefault(1)),
-            "settings" => new SettingsPage(),
             "new" => new CreatePage(parts.ElementAtOrDefault(1)),
-            "silicon" => new SiliconPage(parts[1], parts.ElementAtOrDefault(2)),
             _ => Here.Repo.Items.Count == 0 && Here.Repo.Loaded ? new Welcome() : Empty("chats-circle", "Choose a chat", null, Btn("New chat", Kind.Second, "note-pencil", NewChat.Open)),
         };
         _bar?.Mark();
@@ -177,6 +194,7 @@ public sealed class Shell : Window
         if (ChatWindow.Raise(key)) return;
         if (Here.Repo.Item(key) is { Unfinished: true, Handle: { } h }) { Go("new/" + h); return; }
         CloseSheets();
+        CloseSettings();
         if (Chat?.Chat.Key == key) { Chat.Composer.Focus_(); return; }
         LeavePage();
         At = "chat";
@@ -188,13 +206,35 @@ public sealed class Shell : Window
         v.Start();
     }
 
+    // ---------- Settings, over all of it ----------
+
+    public SettingsHub? Settings => _hub.Children.OfType<SettingsHub>().FirstOrDefault();
+
+    /// <summary>The chat under them stays as it is. Empty: where they were last.</summary>
+    private void OpenSettings(string at)
+    {
+        if (Settings is { } open) open.Show(at);
+        else _hub.Children.Add(new SettingsHub(at, CloseSettings));
+    }
+    public void CloseSettings() { if (Settings is not { } s) return; _hub.Children.Remove(s); s.Dispose(); }
+
+    /// <summary>The chat that is open, drawn anew: its words have another size now. What is being written is kept.</summary>
+    public void Again()
+    {
+        if (Chat?.Chat.Key is not { } key) return;
+        LeavePage();
+        var v = new ChatView(Here.Hub.Chats.Of(key));
+        _page.Child = v;
+        v.Start();
+    }
+
     /// <summary>A chat that is gone, or is shown in a window of its own.</summary>
     public void LeaveChat(string key) { if (Chat?.Chat.Key == key) Go(""); }
 
     public void Raise()
     {
         if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Native.Back(this);
         Activate();
         Native.Front(this);
     }
@@ -323,15 +363,25 @@ public sealed class Shell : Window
         _top.Child = run.Count > 0 && Here.Repo.SignedIn ? RunSign.Strip(run) : want.StartsWith("on:", StringComparison.Ordinal) ? CallStrip.Make(Here.Calls.Elsewhere!) : want.StartsWith("up:", StringComparison.Ordinal) ? UpdateStrip.Make() : null;
     }
 
-    private void CallNow() { CallWindow.Follow(); Strips_(); }
+    private void CallNow() { CallWindow.Follow(); ShareSign.Show(Here.Calls.Shown); Strips_(); }
 
     // ---------- keys ----------
+
+    private bool Closes_() { CloseSettings(); return true; }
 
     private void Shortcuts(object s, KeyEventArgs e)
     {
         var (key, mods) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         if (key == Key.Escape && CloseTop(_over)) { e.Handled = true; return; }
         if (!Here.Repo.SignedIn || _over.Children.Count > 0) return;
+        if (Settings is { } open)
+        {
+            // Also where they may be typing: Ctrl+F finds a setting, and the keys for a chat lead back to the chats.
+            if (key == Key.Escape && open.Escape() || (key, mods) is (Key.W, ModifierKeys.Control) && Closes_()) { e.Handled = true; return; }
+            if ((key, mods) is (Key.F, ModifierKeys.Control) || key is Key.OemQuestion or Key.Divide && mods == ModifierKeys.None && !SettingsHub.Typing) { open.Find(); e.Handled = true; return; }
+            if ((key, mods) is (Key.K, ModifierKeys.Control) or (Key.N, ModifierKeys.Control)) CloseSettings();
+            else if (key == Key.Tab) return;
+        }
         var hit = true;
         switch (key, mods)
         {

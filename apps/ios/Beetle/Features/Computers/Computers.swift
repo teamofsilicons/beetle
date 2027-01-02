@@ -195,7 +195,7 @@ struct ComputerAskWords: View {
 
 /// A command that waits, on the computers' page: allowed here when the carbon turned that on at the
 /// computer, and refused from anywhere.
-private struct ComputerAskCard: View {
+struct ComputerAskCard: View {
     var work: ComputerWork
     private var them: Computers { Computers.shared }
     @State private var busy = false

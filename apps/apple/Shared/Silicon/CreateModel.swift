@@ -127,8 +127,25 @@ final class CreateModel {
         kept = m
         return m
     }
-    /// Starting over: what was written goes.
-    static func forget() { kept = nil }
+    /// Starting over: what was written goes, and what was being written before a silicon's request came back.
+    static func forget() { kept = aside; aside = nil }
+
+    /// What a silicon asked for (SiliconAsks.swift) is on this form, to be changed before it is made.
+    private(set) var request: (id: String, by: String)?
+    @ObservationIgnored private static var aside: CreateModel?
+    static func fill(_ form: JSON, photo: Data?, request: String, by: String) {
+        if let k = kept, k.request == nil, k.spec == nil, k.changed { aside = k }
+        let m = CreateModel(resume: nil)
+        m.request = (request, by)
+        m.touched = true
+        m.name = form.s("name"); m.handle = form.s("handle"); m.about = form.s("about")
+        if let s = form.so("seed")?.nilIfBlank { m.seed = s }
+        if let photo { m.pick(photo) }
+        m.adv = Advanced(form["advanced"])
+        m.advancedOpen = m.adv != Advanced()
+        m.onId()
+        kept = m
+    }
     var changed: Bool { !name.isBlank || !about.isBlank || photo != nil || adv != Advanced() }
 
     /// One the carbon has already, brought into this Home: only deployed.
@@ -205,10 +222,14 @@ final class CreateModel {
 
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var checking: Task<Void, Never>?
-    /// The request that makes its account was cut off: it may have been made all the same.
-    @ObservationIgnored private var maybeMade = false
-    @ObservationIgnored private var ran = false
     @ObservationIgnored private var refusedAt: String?
+    /// Nothing was refused, Beetle only didn't answer: the steps stay, and trying again goes on from there.
+    private(set) var unfinished = false
+    /// Waits for its two long requests, whatever the line does (Shared/Core/Making.swift).
+    @ObservationIgnored private lazy var making = Making(ask: { [weak self] method, path, body, slow in
+        guard let self else { throw CancellationError() }
+        return try await self.approved { try await self.api.request(method, path, body, slow: slow) }
+    }, said: { [weak self] in self?.noted($0) })
 
     init(resume: String?) {
         self.resume = resume
@@ -308,6 +329,13 @@ final class CreateModel {
         page = 1
     }
 
+    /// Back to the form, from steps that stopped before its account was there.
+    func edit() {
+        guard !deploying, spec == nil, resume == nil else { return }
+        problem = nil
+        refused(nil)
+    }
+
     // ---------- deploying, with each step shown ----------
 
     static let allSteps = [("account", "Creating its account"), ("files", "Writing its files"), ("check", "Checking everything"), ("apps", "Installing its apps"), ("start", "Starting it")]
@@ -320,6 +348,7 @@ final class CreateModel {
         issues = []
         needsHome = false
         idTaken = false
+        unfinished = false
         steps = Self.allSteps.filter { $0.0 != "account" || spec == nil }.map { CreateStep($0.0, $0.1) }
         Task {
             let made = await run()
@@ -327,7 +356,7 @@ final class CreateModel {
             if let made { done = made } else {
                 failed = true
                 Feel.warn()
-                if spec == nil, resume == nil { refused(refusedAt) }
+                if spec == nil, resume == nil, !unfinished { refused(refusedAt) }
             }
         }
     }
@@ -342,6 +371,12 @@ final class CreateModel {
         }
     }
 
+    /// A word beside the step that runs; "" takes it away again.
+    private func noted(_ text: String) {
+        guard let step = steps.first(where: { $0.state == .run }), !text.isEmpty || step.detail == Making.trying else { return }
+        withAnimation(.snappy(duration: 0.25)) { step.detail = text }
+    }
+
     private func fail(_ key: String, _ text: String, _ lines: [String] = []) -> SiliconSpec? {
         mark(key, .bad)
         withAnimation(.snappy(duration: 0.25)) { problem = text; issues = lines }
@@ -353,20 +388,18 @@ final class CreateModel {
         if s == nil {
             mark("account", .run)
             do {
-                if let there = await alreadyMade() { s = there } else {
-                    let body = JSON.of(["handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json])
-                    s = SiliconSpec(try await approved { try await self.api.post("/api/silicons", body) })
-                }
+                let body = JSON.of(["request": request?.id, "handle": handle, "displayName": name, "description": about, "timezone": TimeZone.current.identifier, "pfpSeed": seed, "advanced": adv.json ?? (request == nil ? nil : .null)])
+                s = SiliconSpec(try await making.account(handle, body))
             } catch {
                 let e = error as? ApiError
-                if e?.offline == true { maybeMade = true }
+                unfinished = Making.unfinished(error)
                 needsHome = e?.code == "home_not_ready"
                 idTaken = e?.code == "exists"
                 refusedAt = e?.at
                 return fail("account", error.saying)
             }
             spec = s
-            Self.kept = nil                                      // it exists now, with all of this
+            Self.forget()                                        // it exists now, with all of this
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             if let kept = s?.seed, !kept.isBlank { seed = kept }
             Task { await Beetle.repo.loadRail(); await Beetle.repo.loadSilicons() }
@@ -383,12 +416,11 @@ final class CreateModel {
         guard let made = s else { return fail("account", "Beetle didn’t make it. Try again.") }
         let base = "/api/silicons/\(made.handle.enc)"
         mark("files", .run)
-        ran = false
         let follow = Task { [weak self] in
             for await ev in Beetle.api.stream("\(base)/events") {
                 guard let self, !Task.isCancelled else { return }
                 guard ev.type == "deploy", let step = ev.so("step") else { continue }
-                if step == "done" { self.ran = true; continue }
+                if step == "done" { continue }
                 let detail = ev.s("detail")
                 let app = step == "apps" && detail.hasPrefix("Installing ")
                     ? String(detail.dropFirst("Installing ".count)).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "…", with: "") : nil
@@ -397,12 +429,9 @@ final class CreateModel {
         }
         let r: JSON
         do {
-            r = try await approved { try await self.api.request("POST", "\(base)/deploy", .object([:]), slow: true) }
+            r = try await making.deploy(made.handle, was: made.stage == "deployed" ? made.raw.so("deployedAt") : nil)
         } catch {
-            // The line dropped while it was deploying: it may have got there all the same.
-            let there = (error as? ApiError)?.offline == true ? await settled(base) : nil
             follow.cancel()
-            if let there { finished(); return there }
             return fail(steps.first { $0.state == .run }?.key ?? "files", error.saying)
         }
         follow.cancel()
@@ -420,28 +449,10 @@ final class CreateModel {
         withAnimation(.snappy(duration: 0.25)) { for s in steps { s.state = .done; s.detail = "" } }
     }
 
-    /// One this device asked for and never heard back about: it is there to deploy, not to make again.
-    private func alreadyMade() async -> SiliconSpec? {
-        guard maybeMade, let j = try? await api.get("/api/silicons/\(handle.enc)") else { return nil }
-        let s = SiliconSpec(j)
-        return s.stage == "setup" && s.role == "custodian" ? s : nil
-    }
-
-    /// After a dropped line: whether the deploy finished anyway (asked a few times, a little apart).
-    private func settled(_ base: String) async -> SiliconSpec? {
-        for _ in 0..<6 {
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard let j = try? await api.get(base) else { continue }
-            let now = SiliconSpec(j)
-            if now.stage == "deployed" && (ran || now.status?.state == "running") { return now }
-        }
-        return nil
-    }
-
     // ---------- the one approval Silicon Accounts may ask for ----------
 
     /// Runs `block`; when Accounts needs the carbon's approval first, asks for it and runs it once more.
-    private func approved(_ block: @escaping () async throws -> JSON) async throws -> JSON {
+    func approved(_ block: @escaping () async throws -> JSON) async throws -> JSON {
         do { return try await block() } catch let e as ApiError where e.code == "needs_account_approval" {
             guard await askApproval() else { throw e }
             return try await block()

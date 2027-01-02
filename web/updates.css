@@ -1,0 +1,26 @@
+/* Updates and apps (updates.js): the line above the foot of the list, and the part in Settings. Its rows are the ones of
+   devices.css. */
+.foot-news { position: relative; }
+.foot-news .foot-row { padding-right: 40px; }
+.foot-x { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 32px; height: 32px; translate: 0 -50%; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-muted); font-size: 14px; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .foot-x:hover { background: var(--canvas-pressed); color: var(--foreground); } }
+.foot-x:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: -2px; }
+
+.updates { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.updates .grow { flex: 1; min-width: 0; }
+.updates a.dev-row { text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .updates a.dev-row:hover, .news > summary:hover { background: var(--surface-muted); } }
+.updates a.dev-row:focus-visible, .news > summary:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: -2px; }
+.news > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 14px; list-style: none; cursor: pointer; }
+.news > summary::-webkit-details-marker { display: none; }
+.news > summary b { font-weight: 500; }
+.news > summary .tail { color: var(--text-muted); font-size: 14px; transition: rotate var(--duration-fast) var(--ease-standard); }
+.news[open] > summary .tail { rotate: 180deg; }
+.news ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 2px 18px 16px 32px; color: var(--text-secondary); line-height: 1.45; }
+.news li::marker { color: var(--text-faint); }
+.updates-scan { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.updates-scan .download-qr { width: 120px; height: 120px; flex: none; }
+.updates-scan p { display: flex; flex-direction: column; gap: 2px; }
+.updates-scan b { font-weight: 500; }
+.updates-scan small { color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+@media (pointer: coarse) { .foot-x { width: 44px; height: 44px; right: 0; } .foot-news .foot-row { padding-right: 48px; } }

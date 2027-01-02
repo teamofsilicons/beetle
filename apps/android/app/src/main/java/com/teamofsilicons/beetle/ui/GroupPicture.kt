@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import androidx.core.graphics.createBitmap
 import java.io.ByteArrayOutputStream
 
@@ -32,10 +34,7 @@ fun sampleFor(w: Int, h: Int, most: Int = 512): Int {
  * JPEG, 512 px at most (Beetle takes 2 MB). Null when it is not a picture that can be read.
  */
 fun groupPicture(context: Context, uri: Uri): ByteArray? = runCatching {
-    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
-    val read = BitmapFactory.Options().apply { inSampleSize = sampleFor(size.outWidth, size.outHeight) }
-    val src = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, read) } ?: return null
+    val src = readPicture(context, uri) ?: return null
     val cut = squareCut(src.width, src.height) ?: return null
     val out = createBitmap(cut.out, cut.out)
     Canvas(out).apply {
@@ -44,3 +43,15 @@ fun groupPicture(context: Context, uri: Uri): ByteArray? = runCatching {
     }
     ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
 }.getOrNull()
+
+/** The photo, no larger than it needs to be, and turned as the camera held it (Android 9 and later). */
+private fun readPicture(context: Context, uri: Uri): Bitmap? {
+    if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        d.setTargetSampleSize(sampleFor(info.size.width, info.size.height))
+    }
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+    val read = BitmapFactory.Options().apply { inSampleSize = sampleFor(size.outWidth, size.outHeight) }
+    return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, read) }
+}

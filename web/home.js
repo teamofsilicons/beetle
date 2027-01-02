@@ -351,13 +351,6 @@ export async function homePage(ctx, main) {
     document.removeEventListener('visibilitychange', check);
     window.removeEventListener('online', check);
   });
-  // A phone is for a Home that is set up: accounts are added, signed in again and removed here. Only
-  // the very first setup (a Home with no account in it yet) is a computer's.
-  const small = matchMedia('(max-width: 760px)');
-  const onPhone = () => !!ctx.bare || small.matches;
-  const resized = () => { if (alive && view && !busy() && !advanced) draw(); };
-  small.addEventListener?.('change', resized);
-  ctx.onLeave(() => small.removeEventListener?.('change', resized));
 
   function status() {
     const last = view?.checkedAt ? new Date(view.checkedAt) : null;
@@ -386,7 +379,7 @@ export async function homePage(ctx, main) {
       if (!current() || v.carbon !== ctx.me.account?.id) return;
       view = v;
       ctx.homeChanged?.(v);
-      if (!advanced && !(reason === 'idle' && busy()) && !renaming()) draw();
+      if ((!advanced || !sheet.querySelector('.home-tabs')) && !(reason === 'idle' && busy()) && !renaming()) draw();
       status();
     };
     progress(reason === 'connected' ? 'Connected. Reading your limits…' : view ? 'Checking accounts and limits…' : 'Opening your Home…');
@@ -530,6 +523,21 @@ export async function homePage(ctx, main) {
     return sel;
   }
 
+  // Which model does what: the board, fetched the first time it is opened.
+  async function openBoard() {
+    if (view) draw();
+    if (editor) { editor.refresh(); return; }
+    try {
+      const { homeBoard } = await import('./home-board.js');
+      if (!alive) return;
+      editor ||= homeBoard(providerIcon);
+    } catch (e) {
+      advanced = false;
+      oops(e);
+    }
+    if (alive && view) draw();
+  }
+
   function tabs(rest) {
     const tab = (label, active, run) => h('button', { class: 'home-tab', type: 'button', 'aria-pressed': String(active), 'data-key': label, onclick: run }, label);
     return h('div', { class: 'home-tabs' },
@@ -539,21 +547,10 @@ export async function homePage(ctx, main) {
           advanced = false;
           draw();
         }),
-        tab('Advanced', advanced, async () => {
+        tab('Advanced', advanced, () => {
           if (advanced) return;
           advanced = true;
-          draw();
-          if (!editor) {
-            try {
-              const { homeBoard } = await import('./home-board.js');
-              if (!alive) return;
-              editor ||= homeBoard(providerIcon);
-            } catch (e) {
-              advanced = false;
-              oops(e);
-            }
-            if (alive && (advanced || !editor)) draw();
-          } else editor.refresh();
+          openBoard();
         }),
       ],
       !advanced && rest.length ? moreMenu(rest) : null);
@@ -575,21 +572,13 @@ export async function homePage(ctx, main) {
     const first = !ctx.silicons.some((s) => s.role !== 'guest');
     const count = view.connected.length;
     const any = cols.some((p) => p.accounts.length);
-    if (!any && onPhone() && !advanced) {
-      sheet.replaceChildren(header, message, h('div', { class: 'home-first' },
-        h('span', { class: 'home-first-ic' }, icon('desktop')),
-        h('h2', {}, 'Set up your Home on a computer'),
-        h('p', {}, 'Connect your first AI account there. After that you can add accounts and sign them in again from your phone.'),
-        ctx.bare ? h('div', {}, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go('#/') }, 'Close')) : null));
-      return;
-    }
     sheet.replaceChildren(header, message,
       view.standIn ? h('p', { class: 'home-sample' }, 'Accounts, replies and activity are simulated in stand-in mode.') : null,
       any || advanced ? null : h('p', { class: 'home-intro' }, 'Connect the AI accounts you already pay for. Your silicons think with them.'),
       tabs(rest),
       advanced ? [editor?.node || spinner('Opening your Home’s lists…'), activity(view)] : [
       h('div', { class: 'board' }, cols.map(column)),
-      ctx.bare ? activity(view) : null,
+      ctx.bare || ctx.inSettings ? activity(view) : null,
       h('div', { class: 'home-foot' },
         h('div', { class: 'grow' }, count
           ? h('span', { class: 'home-ok' }, icon('check-circle', 'fill'), `${count} account${count === 1 ? '' : 's'} connected`)
@@ -598,7 +587,7 @@ export async function homePage(ctx, main) {
           : h('span', {}, any ? 'Sign an account in again so your silicons can think.' : first ? 'Connect an account to continue.' : null)),
         first
           ? h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'go', disabled: !view.ready, onclick: () => ctx.go('#/') }, 'Continue', icon('arrow-right'))
-          : h('button', { class: 'btn', type: 'button', 'data-key': 'go', onclick: () => ctx.go('#/') }, 'Done'))]);
+          : ctx.inSettings ? null : h('button', { class: 'btn', type: 'button', 'data-key': 'go', onclick: () => ctx.go('#/') }, 'Done'))]);
     had.map((k) => sheet.querySelector(`[data-key="${CSS.escape(k)}"]`)).find(Boolean)?.focus({ preventScroll: true });
     if (fresh) {
       sheet.querySelector(`[data-account="${CSS.escape(fresh)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -607,5 +596,7 @@ export async function homePage(ctx, main) {
   }
 
   if (view) draw(); else sheet.replaceChildren(header, message);
+  // Settings → Home → “Which model does what” opens on that.
+  if (ctx.at === 'models') { advanced = true; openBoard(); }
   load();
 }

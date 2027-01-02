@@ -19,6 +19,15 @@ extension Open {
 
     static func outside(_ url: URL) { UIApplication.shared.open(url) }
 
+    /// A group's link, over whatever is in front.
+    static func join(_ token: String) {
+        guard let top = top() else { return }
+        weak var up: UIViewController?
+        let host = SheetHost { GroupJoinSheet(token: token) { up?.dismiss(animated: true) } }
+        up = host
+        top.present(host, animated: true)
+    }
+
     /// A file that came down: the share sheet has it (Save to Files, AirDrop, another app).
     static func give(_ file: URL) throws {
         guard let top = top() else { return }

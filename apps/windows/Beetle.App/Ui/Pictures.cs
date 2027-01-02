@@ -48,12 +48,15 @@ public static class Pictures
                 var file = Path.Combine(hub.Places.Cache, "p-" + Places.Hash(key)[..32]);
                 if (Places.Read(file) is { Length: > 0 } kept) { try { File.SetLastWriteTimeUtc(file, DateTime.UtcNow); } catch (IOException) { } return kept; }
                 await Few.WaitAsync();
-                try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && whose == hub.Session.Current) Places.Write(file, b); return b; } finally { Few.Release(); }
+                try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && whose == hub.Session.Current) Places.Write(file, b); FileShut.Heard(url, null); return b; } finally { Few.Release(); }
             }
-            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; return null; }
+            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; if (e is ApiError a) FileShut.Heard(url, a); return null; }
             finally { Reading.TryRemove(key, out _); }
         }));
     }
+
+    /// <summary>Asked for again at once, whatever came of it before.</summary>
+    public static void Again(string url) => Failed.TryRemove(Mine(url), out _);
 
     public static BitmapSource? Decode(byte[] data, int pixels = 0)
     {
@@ -112,6 +115,7 @@ public sealed class Picture : FrameworkElement
     }
 
     public ImageSource? Source => _image;
+    public void Again() { Pictures.Again(_url); _asked = Missing = false; Ask(); }
 
     private async void Ask()
     {

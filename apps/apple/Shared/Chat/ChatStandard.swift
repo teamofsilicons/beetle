@@ -64,16 +64,22 @@ final class ChatStandard {
     private(set) var known = false
     /// What an account is called in this chat.
     @ObservationIgnored var named: (String) -> String? = { _ in nil }
+    /// How the column beside the messages was left here.
+    let side: ChatSide
     private let base: String
     @ObservationIgnored private var reading = false
     @ObservationIgnored private var again = false
 
-    init(base: String) { self.base = base }
+    init(base: String) { self.base = base; side = ChatSide(base) }
 
     func hides(_ part: String) -> Bool { now.hidden.contains(part) }
 
     /// The columns beside the messages, where there is room for them.
     var columns: [StandardPanel] { beside ? now.sidebars : [] }
+    /// They are there now, not put away.
+    var sideOut: Bool { !columns.isEmpty && (side.open || !now.sideCloses) }
+    /// How wide the column is: as it was made by hand, if it may be, and `most` is what the messages leave it.
+    func sideWidth(_ comes: CGFloat, most: CGFloat) -> CGFloat { now.sideResizes ? StandardSide.width(side.width ?? comes, most: most) : comes }
     func buttons(_ place: String) -> [StandardAction] { now.buttons(place, beside: beside) }
 
     func room(_ wide: Bool) {
@@ -626,7 +632,7 @@ private struct StandardInput: View {
                     let lines = Int(p.num("lines", 1, 8) ?? 1)
                     TextField(p.j.so("placeholder") ?? "", text: $text, axis: lines > 1 ? .vertical : .horizontal)
                         .font(Txt.body.font).foregroundStyle(Ui.ink).lineLimit(lines...max(lines, 8))
-                        .textFieldStyle(.plain).numbers(kind == "number")
+                        .textFieldStyle(.plain).numbers(kind == "number").autocorrectionDisabled()
                         .submitLabel(p.j.so("button") == nil ? .done : .send)
                         .focused($focused).onSubmit { p.j.so("button") == nil ? keep() : hand() }
                         .padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: Fit.control).background(Ui.muted, in: Shapes.control)
@@ -693,7 +699,7 @@ private struct StandardList: View {
             if let add = p.j.so("add") {
                 HStack(spacing: 10) {
                     PhIcon(Ph.plus, size: Fit.plus, tint: color)
-                    TextField(add, text: $text).textFieldStyle(.plain).font(Txt.body.font).foregroundStyle(Ui.ink).submitLabel(.done).focused($writing).onSubmit(enter)
+                    TextField(add, text: $text).textFieldStyle(.plain).autocorrectionDisabled().font(Txt.body.font).foregroundStyle(Ui.ink).submitLabel(.done).focused($writing).onSubmit(enter)
                     if !text.isBlank { Button("Add", action: enter).buttonStyle(PlainPress()).font(Txt.label.font).foregroundStyle(color) }
                 }
                 .frame(minHeight: Fit.row)

@@ -4,12 +4,20 @@
 // showed while the silicon was being made. Beetle's own pages and app draw it from the seed.
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { siliconCells, isColourful, newSeed } from '../web/avatar.js';
+import { COLOURS, SHAPES, coloursOf, siliconCells, isColourful, newSeed } from '../web/avatar.js';
 
 export const SEED = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // A seed nobody picked: random, and in colour.
 export const pickSeed = () => newSeed(() => crypto.randomUUID());
-export { isColourful };
+export { isColourful, COLOURS, SHAPES, coloursOf };
+// One with these colours, this shape, or both.
+export const seedLike = ({ colours, shape } = {}) => {
+  for (;;) {
+    const seed = pickSeed();
+    const is = coloursOf(seed);
+    if ((!colours || is.colours === colours) && (!shape || is.shape === shape)) return seed;
+  }
+};
 
 const CRC = (() => {
   const t = new Uint32Array(256);

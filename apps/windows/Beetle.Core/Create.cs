@@ -83,6 +83,30 @@ public sealed class Setup(Api api) : IMinds
     public IReadOnlyList<string> CoreApps => [.. _blueprint["apps"].Strings("core")];
     public void SetApp(string id, bool on) { _apps = [.. Apps.Where(a => a != id)]; if (on) _apps.Add(id); Changed?.Invoke(); }
 
+    /// <summary>What a silicon asked for, as Beetle fills the form in with it.</summary>
+    public void Fill(J asked)
+    {
+        foreach (var (name, m) in asked["minds"].Fields)
+        {
+            _models = _models.With(name, m.Said("model"));
+            if (m["modelOptions"].IsObject) _options = _options.With(name, m["modelOptions"]);
+            if (m["dna"].IsArray) _dna = _dna.With(name, J.Arr(m["dna"].Items.Select(PartOf)));
+        }
+        _files = asked["files"].IsObject ? asked["files"] : _files;
+        _genes = asked["genes"].IsArray ? asked.Strings("genes") : _genes;
+        _apps = asked["apps"].IsArray ? asked.Strings("apps") : _apps;
+        Changed?.Invoke();
+    }
+
+    // One part of what a mind is told, from how it is sent: words, a command or a file, or an entry of a silicon's own file.
+    private static J PartOf(J sent)
+    {
+        if (sent.IsObject) return sent.So("words") is { } w ? J.Obj(("kind", "words"), ("text", w)) : sent.So("command") is { } c ? J.Obj(("kind", "command"), ("text", c)) : J.Obj(("kind", "file"), ("path", sent.S("file")));
+        var e = sent.Text ?? "";
+        return e.StartsWith('"') || e.StartsWith('\'') ? J.Obj(("entry", e), ("kind", "words"), ("text", e.Length > 1 ? e[1..^1] : "")) : e.StartsWith('!') ? J.Obj(("entry", e), ("kind", "command"), ("text", e[1..].Trim()))
+            : e.StartsWith("g:", StringComparison.Ordinal) ? J.Obj(("entry", e), ("kind", "gene"), ("text", e[2..])) : J.Obj(("entry", e), ("kind", "file"), ("path", e));
+    }
+
     public bool Locked => false;
     public bool CanUndo => _was.Count > 0;
     public J? View
@@ -136,7 +160,8 @@ public sealed class Setup(Api api) : IMinds
 public sealed class Creating(Hub hub, string? resume = null)
 {
     private Api Api => hub.Api;
-    private bool _touched, _maybeMade, _ran;
+    private bool _touched;
+    private Making? _making;
     private int _seq;
     private TaskCompletionSource<bool>? _approving;
     private CancellationTokenSource? _approval;
@@ -224,6 +249,18 @@ public sealed class Creating(Hub hub, string? resume = null)
         }
     }
 
+    /// <summary>What a silicon asked for is on this form, to be changed before it is made.</summary>
+    public AskedFor? Asked { get; private set; }
+    public void Fill(AskedFor a)
+    {
+        Asked = a;
+        _touched = true;
+        (Name, Handle, About, Seed) = (a.Form.S("name"), a.Form.S("handle"), a.Form.S("about"), a.Form.Said("seed") ?? Seed);
+        if (a.Mime is { } mime) Photo = (a.Photo!, mime);
+        if (a.Form["advanced"].IsObject) Setup.Fill(a.Form["advanced"]);
+        Check();
+    }
+
     /// <summary>Another creature; a chosen photo makes way for the creature it had.</summary>
     public void Shuffle() { if (Photo is not null) Photo = null; else Seed = Creature.NewSeed(); Tell(); }
     public void Pick(byte[] data, string mime) { Photo = (data, mime); Tell(); }
@@ -269,6 +306,17 @@ public sealed class Creating(Hub hub, string? resume = null)
         Tell();
     }
 
+    /// <summary>Waits for its two long requests, whatever the line does.</summary>
+    private Making Making => _making ??= new Making((method, path, body, seconds) => Approved(() => Api.Request(method, path, body, default, seconds)), Noted);
+
+    /// <summary>A word beside the step that runs; "" takes it away again.</summary>
+    private void Noted(string text)
+    {
+        if (Steps.FirstOrDefault(x => x.State == StepState.Run) is not { } step || text.Length == 0 && step.Detail != Making.Trying) return;
+        Steps = Steps.Select(x => x == step ? x with { Detail = text } : x).ToList();
+        Tell();
+    }
+
     private SiliconSpec? Fail(string key, string text, List<string>? lines = null) { Mark(key, StepState.Bad); Problem = text; Issues = lines ?? []; Tell(); return null; }
 
     private async Task<SiliconSpec?> Run()
@@ -279,11 +327,10 @@ public sealed class Creating(Hub hub, string? resume = null)
             Mark("account", StepState.Run);
             try
             {
-                s = await AlreadyMade() ?? new SiliconSpec(await Approved(() => Api.Post("/api/silicons", J.Obj(("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent)))));
+                s = new SiliconSpec(await Making.Account(Handle, J.Obj(("request", Asked?.Id), ("rev", Asked?.Rev), ("handle", Handle), ("displayName", Name.Trim()), ("description", About.Trim()), ("timezone", TimeZone), ("pfpSeed", Seed), ("advanced", Setup.Sent ?? (Asked is not null && Setup.Here == true ? J.Null : null)))));
             }
             catch (ApiError e)
             {
-                _maybeMade |= e.Offline;
                 NeedsHome = e.Code == "home_not_ready";
                 IdTaken = e.Code == "exists";
                 return Fail("account", e.Saying);
@@ -299,20 +346,11 @@ public sealed class Creating(Hub hub, string? resume = null)
         }
         var at = $"/api/silicons/{s.Handle.Enc()}";
         Mark("files", StepState.Run);
-        _ran = false;
         using var follow = new CancellationTokenSource();
         _ = Follow(at, follow.Token);
         J r;
-        try { r = await Approved(() => Api.Request("POST", $"{at}/deploy", J.Obj(), default, 900)); }
-        catch (ApiError e)
-        {
-            // The line dropped while it was deploying: it may have got there all the same.
-            var there = e.Offline ? await Settled(at) : null;
-            follow.Cancel();
-            if (there is null) return Fail(Steps.FirstOrDefault(x => x.State == StepState.Run)?.Key ?? "files", e.Saying);
-            Finished();
-            return there;
-        }
+        try { r = await Making.Deploy(s.Handle, s.Stage == "deployed" ? s.Raw.So("deployedAt") : null); }
+        catch (ApiError e) { follow.Cancel(); return Fail(Steps.FirstOrDefault(x => x.State == StepState.Run)?.Key ?? "files", e.Saying); }
         follow.Cancel();
         if (!r.B("ok")) return Fail("check", "Its files didn’t pass the check, so it wasn’t started.", r["check"]["issues"].Items.Select(x => x.S("message")).Where(x => x.Length > 0).Take(4).ToList());
         Finished();
@@ -329,7 +367,7 @@ public sealed class Creating(Hub hub, string? resume = null)
             {
                 if (ct.IsCancellationRequested) return;
                 if (ev.Type != "deploy" || ev.So("step") is not { } step) continue;
-                if (step == "done") { _ran = true; continue; }
+                if (step == "done") continue;
                 var d = ev.S("detail");
                 Mark(step, StepState.Run, step == "apps" && d.StartsWith("Installing ", StringComparison.Ordinal) ? AppName(d[11..].Trim().TrimEnd('…')) : null);
             }
@@ -339,26 +377,9 @@ public sealed class Creating(Hub hub, string? resume = null)
 
     private void Finished() { Steps = Steps.Select(s => s with { State = StepState.Done, Detail = "" }).ToList(); Tell(); }
 
-    /// <summary>One this PC asked for and never heard back about: it is there to deploy, not to make again.</summary>
-    private async Task<SiliconSpec?> AlreadyMade()
-    {
-        if (!_maybeMade) return null;
-        try { var s = new SiliconSpec(await Api.Get($"/api/silicons/{Handle.Enc()}")); return s is { Stage: "setup", Role: "custodian" } ? s : null; } catch (ApiError) { return null; }
-    }
-
-    private async Task<SiliconSpec?> Settled(string at)
-    {
-        for (var i = 0; i < 6; i++)
-        {
-            await Task.Delay(2500);
-            try { var s = new SiliconSpec(await Api.Get(at)); if (s.Stage == "deployed" && (_ran || s.State == "running")) return s; } catch (ApiError) { }
-        }
-        return null;
-    }
-
     // ---------- the one approval Silicon Accounts may ask for ----------
 
-    private async Task<J> Approved(Func<Task<J>> ask)
+    public async Task<J> Approved(Func<Task<J>> ask)
     {
         try { return await ask(); }
         catch (ApiError e) when (e.Code == "needs_account_approval")

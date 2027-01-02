@@ -27,6 +27,7 @@ struct NewSiliconPage: View {
         }
         .task { if m.resume != nil && m.spec == nil { await m.load() }; if m.resume == nil { naming = m.name.isBlank } }
         .onChange(of: m.notice) { if let n = m.notice { Toast.show(n); m.notice = nil } }
+        .onChange(of: SiliconAsks.shared.filled) { if m.resume == nil { m = CreateModel.current(resume: nil) } }
         .onChange(of: m.done) { if let s = m.done { live(s) } }
         .onAppear { if let s = m.done { live(s) } }
         .sheet(isPresented: $bringing) { BringSheet { s in bringing = false; if let s { m.bring(s) } } }
@@ -53,6 +54,7 @@ struct NewSiliconPage: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let by = m.request?.by { Text(verbatim: "\(by) asked for this one. Change what you like, then create it.").type(Txt.small) }
             HStack(alignment: .top, spacing: 24) {
                 FaceTile(seed: m.seed, photo: m.photo.map(Image.init(native:)), pick: { m.pick($0) }, shuffle: { m.shuffle() })
                 VStack(alignment: .leading, spacing: 14) {
@@ -134,6 +136,7 @@ struct NewSiliconPage: View {
                 if m.failed {
                     if m.needsHome { Btn("Open Home", look: .accent, big: true) { Beetle.nav.home() } }
                     Btn("Try again", look: m.needsHome ? .secondary : .accent, icon: Ph.arrowClockwise, big: true) { m.deploy() }
+                    if m.unfinished && m.spec == nil { Btn("Change who it is", look: .ghost, big: true) { m.edit() } }
                 } else if m.deploying { Text("This takes a minute or two. You can leave this page; it goes on.").type(Txt.small) }
             }
             .frame(maxWidth: m.steps.isEmpty ? .infinity : nil).padding(.top, 20)

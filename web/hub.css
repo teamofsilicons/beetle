@@ -1,0 +1,118 @@
+/* Settings (hub.js): a page over the whole window, or nearly. Sections on the left under a search, the open one
+   on the right, its settings as rows on cards. It lies inside #app, so a dialog opened from it makes it wait
+   like everything else; what is under it stays drawn, dimmed. */
+.hub { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: clamp(12px, 3.2vmin, 40px); background: var(--scrim); animation: fade var(--duration-standard) var(--ease-standard); }
+.hub-box { display: grid; grid-template-columns: 248px minmax(0, 1fr); width: 100%; max-width: 1240px; height: 100%; max-height: 980px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-overlay); background: var(--surface); box-shadow: var(--shadow-floating); animation: modal-in var(--duration-considered) var(--ease-enter); outline: none; }
+
+/* ---------- the sections ---------- */
+.hub-nav { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 8px; border-right: 1px solid var(--border); background: var(--canvas); }
+.hub-nav-top { display: none; }
+.hub-search { position: relative; display: flex; align-items: center; flex: none; margin: 0 0 10px; }
+.hub-search > .ic { position: absolute; left: 10px; color: var(--text-muted); font-size: 16px; pointer-events: none; }
+.hub-search input { width: 100%; height: var(--control-md); padding: 0 34px 0 32px; border: 1px solid var(--border-strong); border-radius: var(--radius-control); background: var(--surface); font-size: 14px; }
+.hub-search input:focus { border-color: var(--foreground); }
+.hub-search input::placeholder { color: var(--text-muted); }
+.hub-search input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .5; }
+.hub kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-muted); color: var(--text-muted); font: 500 11.5px/1 var(--font); white-space: nowrap; }
+.hub-search kbd { position: absolute; right: 8px; pointer-events: none; }
+.hub-search input:focus ~ kbd, .hub-search input:not(:placeholder-shown) ~ kbd { display: none; }
+.hub-list { position: relative; display: flex; flex: 1; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; }
+.hub-group { flex: none; padding: 14px 10px 5px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+.hub-nav .nav-item { min-width: 0; }
+.hub-nav .nav-item .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .hub-nav .nav-item:hover { background: var(--canvas-hover); } }
+.hub-nav .nav-item[aria-current="page"] { background: var(--canvas-pressed); }
+.hub-nav.glide .nav-item:hover, .hub-list.glide .nav-item:hover { background: none; }
+.hub-list.glide { --glide-bg: var(--canvas-hover); --glide-active-bg: var(--canvas-pressed); }
+.hub-list[data-glide-active] .nav-item[aria-current="page"] { background: none; }
+.hub-count { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); font-size: 11.5px; font-weight: 500; }
+.hub-who { flex: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.hub-who .nav-item { height: 40px; color: var(--foreground); }
+/* What the search found: the setting, and the section it stands in. */
+.hub-found { height: auto !important; min-height: 44px; padding-block: 5px !important; }
+.hub-found span { min-width: 0; }
+.hub-found b { display: block; overflow: hidden; color: var(--foreground); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.hub-found small { display: block; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.hub-found.at { background: var(--canvas-pressed); }
+.hub-none { padding: 14px 10px; color: var(--text-muted); font-size: 13.5px; }
+
+/* ---------- the open section ---------- */
+.hub-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hub-head { display: flex; align-items: center; gap: 8px; flex: none; height: 52px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--border); }
+.hub-crumbs { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; overflow: hidden; font-size: 14px; white-space: nowrap; }
+.hub-crumbs h1 { overflow: hidden; font-size: 14px; font-weight: 500; letter-spacing: var(--tracking-body); text-overflow: ellipsis; }
+.hub-crumbs .dim, .hub-crumbs button { color: var(--text-muted); }
+.hub-crumbs .ic { font-size: 12px; }
+.hub-crumbs button { padding: 0; border: 0; background: none; }
+@media (hover: hover) and (pointer: fine) { .hub-crumbs button:hover { color: var(--foreground); } }
+.hub-back { display: none; }
+.hub-body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; outline: none; }
+/* A page of its own scrolls by itself. */
+.hub-body:has(> .page, > .settings) { overflow: hidden; }
+.hub-body > .settings { flex: 1; }
+.hub-body > .settings > .settings-nav { background: var(--surface); }
+.hub-body > .page > .page-in { padding-top: 24px; }
+.hub-in { width: 100%; max-width: 780px; margin: 0 auto; padding: 28px 32px 64px; }
+.hub-in.devices { padding-top: 32px; }
+.hub-stack { display: flex; flex-direction: column; gap: 12px; }
+.hub-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin: 26px 4px 8px; font-size: 14px; font-weight: 500; letter-spacing: var(--tracking-body); }
+.hub-label > :not(:first-child) { color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.hub-in > .hub-label:first-child { margin-top: 0; }
+.hub-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); }
+.hub-in > .hub-card + .hub-card { margin-top: 14px; }
+.hub-row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 58px; padding: 11px 16px; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
+.hub-row + .hub-row { border-top: 1px solid var(--border-subtle); }
+.hub-words { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-words b { overflow: hidden; font-size: 14.5px; font-weight: 500; text-overflow: ellipsis; }
+.hub-words small { color: var(--text-muted); font-size: 13px; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; }
+.hub-lead { width: 24px; color: var(--text-secondary); font-size: 20px; }
+.hub-row > .tail { color: var(--text-faint); font-size: 14px; }
+.hub-row.danger b, .hub-row.danger .hub-lead { color: var(--danger); }
+.hub-row .pic, .hub-row .avatar { flex: none; }
+@media (hover: hover) and (pointer: fine) { button.hub-row:hover, a.hub-row:hover { background: var(--surface-muted); color: inherit; text-decoration: none; } }
+button.hub-row:active, a.hub-row:active { background: var(--surface-pressed); }
+button.hub-row:focus-visible, a.hub-row:focus-visible { outline-offset: -2px; }
+/* The one a search or a link asked for. */
+.hub-row.asked { animation: hub-asked 1.8s var(--ease-standard); }
+@keyframes hub-asked { 0%, 55% { background: var(--accent-subtle); } }
+.hub-note { margin: 10px 4px 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; }
+.hub-below { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
+.hub-below .hub-note { flex: 1; margin-top: 0; }
+.hub-note + div { margin: 12px 4px 0; }
+.hub-pick { width: auto; max-width: 260px; }
+.hub-filter { margin-bottom: 10px; }
+.hub-times { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+.input.hub-time { width: auto; height: var(--control-sm); }
+.hub-acts { display: flex; gap: 4px; }
+.hub .hub-kbd { height: 24px; color: var(--text-secondary); font-size: 12.5px; }
+
+/* ---------- the panel at the foot of the list ---------- */
+.foot-me { min-height: 48px; }
+.foot-me .grow { display: flex; flex-direction: column; gap: 1px; }
+.foot-me .grow b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+.foot-me .grow small { display: flex; align-items: center; gap: 4px; overflow: hidden; color: var(--warning); font-size: 12.5px; text-overflow: ellipsis; }
+.foot-me .grow small .ic { font-size: 14px; }
+.foot-me.warn { color: var(--foreground); }
+.foot-me > .tail { color: var(--text-muted); font-size: 18px; }
+
+/* ---------- narrow: the sections, then one of them ---------- */
+html.narrow .hub { padding: 0; }
+html.narrow .hub-box { display: block; max-width: none; max-height: none; border: 0; border-radius: 0; animation: none; }
+html.narrow .hub-nav, html.narrow .hub-main { height: 100%; }
+html.narrow .hub[data-pane="list"] .hub-main, html.narrow .hub[data-pane="body"] .hub-nav { display: none; }
+html.narrow .hub-nav { padding: 0 10px max(10px, env(safe-area-inset-bottom)); border-right: 0; }
+html.narrow .hub-nav-top { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding-left: 6px; font-size: 20px; }
+html.narrow .hub-nav .nav-item { height: 44px; color: var(--foreground); font-size: 15px; }
+html.narrow .hub-nav .nav-item .tail { color: var(--text-faint); font-size: 14px; }
+html.narrow .hub-nav .nav-item[aria-current="page"] { background: none; font-weight: 400; }
+html.narrow .hub-search input { height: 40px; font-size: 16px; }
+html.narrow .hub-search kbd { display: none; }
+html.narrow .hub-back { display: inline-flex; gap: 2px; padding: 0 10px 0 2px; color: var(--accent); }
+html.narrow .hub-back .ic { font-size: 20px; }
+html.narrow .hub-head { padding: 0 8px 0 6px; }
+html.narrow .hub-crumbs .dim { display: none; }
+html.narrow .hub-in { padding: 20px 14px 48px; }
+html.narrow .hub-row { flex-wrap: wrap; }
+html.narrow .hub-row:has(> .switch), html.narrow .hub-row:is(button, a) { flex-wrap: nowrap; }
+/* A silicon's own way back leads to its chat; here the one above it is enough. */
+html.narrow .hub-body .settings-nav > .nav-item.back { display: none; }

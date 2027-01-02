@@ -93,6 +93,7 @@ class Opener(
             if (url.startsWith("mailto:", true)) runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return
         }
+        if (nav != null) com.teamofsilicons.beetle.data.GroupJoin.token(url, Beetle.api.base)?.let { com.teamofsilicons.beetle.ui.Joining.token = it; return }
         if (!OpenLinks.opensHere(url, Beetle.api.base) || Apps.leaves(url)) { Links.open(context, url); return }
         scope.launch {
             // Keep Briefcase in the viewer even if its card timed out.
@@ -159,8 +160,8 @@ class Opener(
         } else saveAs(file, mime)
     }
 
-    /** The Home, on the phone: only once it has an account (first setup stays on a computer). */
-    fun home() { ask = OpenAsk.Home }
+    /** The Home: its own page, or Beetle's web page of it where there is no page to go to (a bubble). */
+    fun home() { if (nav != null) { ask = null; nav.settings(com.teamofsilicons.beetle.settings.SettingsPart.Home) } else ask = OpenAsk.Home }
 
     /** "Attach from Briefcase": the chosen file's link goes to [onPicked]. */
     fun pick(onPicked: (link: String) -> Unit) {

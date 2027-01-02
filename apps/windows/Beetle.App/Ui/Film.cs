@@ -13,13 +13,15 @@ public sealed class Film : Border
     private VideoFeed? _feed, _heard;
     private WriteableBitmap? _bitmap;
     private int _asked, _turn;
-    private bool _mirrored;
+    private bool _mirrored, _whole;
 
     public Film() { _draw = Draw; Child = _image; ClipToBounds = true; IsVisibleChanged += (_, _) => Attach(); SizeChanged += (_, _) => { Fit(); if (CornerRadius.TopLeft > 0) Clip = new RectangleGeometry(new(0, 0, ActualWidth, ActualHeight), CornerRadius.TopLeft, CornerRadius.TopLeft); }; }
 
     public VideoFeed? Feed { get => _feed; set { if (_feed == value) return; _feed = value; Attach(); } }
     /// <summary>As in a mirror, for one's own camera.</summary>
     public bool Mirrored { get => _mirrored; set { if (_mirrored == value) return; _mirrored = value; _image.RenderTransform = value ? new ScaleTransform(-1, 1) : Transform.Identity; } }
+    /// <summary>Nothing of it is cut off: a screen.</summary>
+    public bool Whole { get => _whole; set { if (_whole == value) return; _whole = value; Fit(); } }
     /// <summary>There is a picture in it now.</summary>
     public bool Has => _bitmap is not null;
     /// <summary>Wide by high, as it stands; 0 while there is none.</summary>
@@ -60,5 +62,5 @@ public sealed class Film : Border
         Shaped?.Invoke();
     }
 
-    private void Fit() => _image.Stretch = Shape is > 0 and < 1 && ActualWidth >= ActualHeight ? Stretch.Uniform : Stretch.UniformToFill;
+    private void Fit() => _image.Stretch = _whole || Shape is > 0 and < 1 && ActualWidth >= ActualHeight ? Stretch.Uniform : Stretch.UniformToFill;
 }

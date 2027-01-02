@@ -63,27 +63,56 @@ test('without the app, a silicon is told so, and how the carbon gets it', async 
   assert.equal(phone.hasApp(ME.id), false);
 });
 
-test('offer the Android update only while a recent Android install is behind', () => {
+test('the web offers the Android update only when every Android phone of theirs is behind', () => {
   const release = { versionName: '1.10.0', versionCode: 16 };
   const status = () => phone.appStatus(OTHER.account.id, release);
   const current = { installed: true };
   const behind = { installed: true, androidUpdate: '1.10.0' };
+  const put = (id, body) => phone.register(OTHER, id, { platform: 'android', name: id, ...body });
   assert.deepEqual(status(), { installed: false });
   phone.register(OTHER, 'test-ios', { platform: 'ios', app: '1.0.0' });
   assert.deepEqual(status(), current);
-  phone.register(OTHER, 'test-old', { platform: 'android', app: '1.9.0' });
-  phone.register(OTHER, 'test-new', { platform: 'android', app: '1.11.0', app_code: 17 });
+  put('test-old', { app: '1.9.0' });
   assert.deepEqual(status(), behind);
+  // Another of theirs has it already. The page can't know which one this is, and the older phone says it itself.
+  put('test-new', { app: '1.11.0', app_code: 17 });
+  assert.deepEqual(status(), current);
+  phone.unregister(OTHER, 'test-new');
   assert.deepEqual(phone.appStatus(OTHER.account.id, null), current);
   assert.deepEqual(phone.appStatus(ME.id, release), { installed: false });
-  phone.register(OTHER, 'test-old', { platform: 'android', app: '1.10.0', app_code: 15 });
+  put('test-old', { app: '1.10.0', app_code: 15 });
   assert.deepEqual(status(), behind);
-  phone.register(OTHER, 'test-old', { platform: 'android', app: '1.10.0', app_code: 16 });
+  put('test-old', { app: '1.10.0', app_code: 16 });
   assert.deepEqual(status(), current);
-  phone.register(OTHER, 'test-old', { platform: 'android', app: 'unknown' });
+  put('test-old', { app: 'unknown' });
   assert.deepEqual(status(), current);
-  for (const id of ['test-old', 'test-new', 'test-ios']) phone.unregister(OTHER, id);
+  for (const id of ['test-old', 'test-ios']) phone.unregister(OTHER, id);
   assert.deepEqual(status(), { installed: false });
+});
+
+// The owner's own case: "Update Mac app 1.3.0", with 1.3.1 on the Mac. The Mac had signed out and in again, and the entry
+// from before, with an older app, was still here.
+test('the web never offers a Mac or PC an app that is not newer than the one it has', () => {
+  const release = { versionName: '1.3.0', versionCode: 6, minOS: '14.0' };
+  const status = (r = release) => phone.appStatus(OTHER.account.id, null, null, { macos: r, windows: r });
+  const put = (id, app, app_code, more = {}) => phone.register(OTHER, id, { platform: 'macos', name: 'MacBook Pro', model: 'Mac16,1', os: '15.2', app, app_code, ...more });
+  put('owners-mac-before', '1.2.0', 5);
+  assert.equal(status().macosUpdate, '1.3.0');
+  put('owners-mac-now', '1.3.1', 9);
+  assert.equal(status().macosUpdate, undefined);
+  assert.deepEqual(phone.appsOf(OTHER.account.id).map((d) => d.version), ['1.3.1']);                // one Mac, as it is now
+  // An older one is older, whatever its number. A newer one is offered again.
+  assert.equal(status({ ...release, versionCode: 12 }).macosUpdate, undefined);
+  assert.equal(status({ versionName: '1.4.0', versionCode: 10, minOS: '14.0' }).macosUpdate, '1.4.0');
+  assert.equal(status({ versionName: '1.4.0', versionCode: 10, minOS: '26.0' }).macosUpdate, undefined);
+  // A second Mac that is behind: nothing on the web, as this may be the first. In Settings each is as it is.
+  put('owners-mac-mini', '1.2.0', 5, { name: 'Mac mini' });
+  assert.equal(status().macosUpdate, undefined);
+  assert.deepEqual(phone.appsOf(OTHER.account.id).map((d) => [d.name, phone.waitsFor(d, release)]), [['Mac mini', true], ['MacBook Pro', false]]);
+  phone.register(OTHER, 'owners-pc-one', { platform: 'windows', name: 'PC', os: '10.0.22631', app: '1.2.0', app_code: 5 });
+  assert.equal(status({ versionName: '1.2.0', versionCode: 5, minOS: '10.0.19041' }).windowsUpdate, undefined);
+  assert.equal(status({ versionName: '1.2.1', versionCode: 6, minOS: '10.0.19041' }).windowsUpdate, '1.2.1');
+  for (const id of ['owners-mac-before', 'owners-mac-now', 'owners-mac-mini', 'owners-pc-one']) phone.unregister(OTHER, id);
 });
 
 test('iOS only advertises available builds for the configured link', () => {

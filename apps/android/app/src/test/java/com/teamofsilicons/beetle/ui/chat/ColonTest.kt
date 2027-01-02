@@ -2,6 +2,7 @@ package com.teamofsilicons.beetle.ui.chat
 
 import android.view.KeyEvent
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.ui.EmojiFinder
 import com.teamofsilicons.beetle.ui.EmojiSet
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -17,7 +18,7 @@ class ColonTest {
     private val set: EmojiSet by lazy {
         val file = File("../../../web/vendor/emoji/emoji.json")
         assumeTrue(file.isFile)
-        EmojiSet.parse(BeetleJson.parseToJsonElement(file.readText()))
+        EmojiSet.parse(BeetleJson.parseToJsonElement(file.readText()), EmojiFinder(File(file.parentFile, "emoji.find").readBytes()))
     }
 
     @Test fun `a colon that begins a word looks for an emoji`() {
@@ -27,10 +28,11 @@ class ColonTest {
         assertEquals("smi", colonWord("one\n:smi"))
         assertEquals("+1", colonWord("yes :+1"))
         assertEquals("SMI", colonWord(":SMI"))
+        assertEquals("a few words may be one", "ship it", colonWord("now :ship it"))
     }
 
     @Test fun `not in a time, an address, an id, inside a word, or after one letter`() {
-        for (s in listOf("10:30", "at 10:30", "http://ab", "https://beetle", "si:ana", "@si:ana", "well:smile", ":s", ":", ":smile ", ":sm ile", ": smile", "::smile")) assertNull(s, colonWord(s))
+        for (s in listOf("10:30", "at 10:30", "http://ab", "https://beetle", "si:ana", "@si:ana", "well:smile", ":s", ":", ":smile ", ":ship it ", ":a cat", ":one two three four five", ": smile", "::smile")) assertNull(s, colonWord(s))
         for (s in listOf("10:30:", "si:ana:", "a:b:", "::", ": :")) assertNull(s, colonFull(s))
         assertEquals("smile", colonFull("so :smile:"))
         assertEquals("v", colonFull(":v:"))
@@ -41,22 +43,27 @@ class ColonTest {
         assertEquals(3, colonAt("so :"))
         assertEquals(3, colonAt("so :smi"))
         assertEquals(3, colonAt("so :smile:"))
+        assertEquals(3, colonAt("so :ship it"))
         assertNull(colonAt("10:"))
         assertNull(colonAt("so"))
     }
 
     @Test fun `the best comes first`() {
-        assertEquals(listOf("smile", "smiley", "smiley_cat"), set.fits("smi").map { it.second }.filter { it in listOf("smile", "smiley", "smiley_cat") })
-        assertEquals("😄", set.fits("smi").first().first.emoji)
+        assertEquals("😄" to "smile", set.fits("smi").first().let { it.first.emoji to it.second })
         assertEquals("smiley", set.fits("smiley").first().second)
         assertEquals("👍" to "+1", set.fits("+1").first().let { it.first.emoji to it.second })
-        // Found by the name that fits, not by the emoji's first one.
+        // Shown by the name that fits, not by the emoji's first one.
         assertEquals("thumbsup", set.fits("thumbsu").first().second)
-        // A tag that is it, before one that only starts with it.
-        val happy = set.fits("happy", most = 40)
-        assertEquals(happy.map { (e, _) -> "happy" in e.tags }, happy.map { (e, _) -> "happy" in e.tags }.sortedDescending())
-        assertEquals(8, set.fits("fa").size)
-        assertEquals(emptyList<Any>(), set.fits("zzzz"))
+        assertEquals(listOf("🎉", "🥳", "🎊", "🎈"), set.fits("party").take(4).map { it.first.emoji })
+        assertEquals(40, set.fits("fa").size)
+        assertEquals(emptyList<Any>(), set.fits("zzzzqq"))
+    }
+
+    @Test fun `a phrase goes on past a space, a sentence does not`() {
+        assertEquals("🚀", set.fits("ship it").first().first.emoji)
+        assertTrue(set.fits("ship i").isNotEmpty())
+        assertEquals(emptyList<Any>(), set.fits("done see you"))
+        assertTrue("the picker looks for any words", set.search("see you later").isNotEmpty())
     }
 
     @Test fun `a name in full is its emoji, any other stays`() {
@@ -99,5 +106,9 @@ class ColonTest {
         assertEquals(KeyDoes.Nothing, does(KeyEvent.KEYCODE_ENTER, open = true, shift = true))
         for (k in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_A)) assertEquals(KeyDoes.Nothing, does(k, open = false))
         assertEquals(KeyDoes.Nothing, does(KeyEvent.KEYCODE_ENTER, open = false, plain = false))
+        // The emoji stand in a row; in a list the arrows to the sides are the words'.
+        assertEquals(KeyDoes.Down, keyDoes(KeyEvent.KEYCODE_DPAD_RIGHT, plain = true, shift = false, open = true, row = true, along = true))
+        assertEquals(KeyDoes.Up, keyDoes(KeyEvent.KEYCODE_DPAD_LEFT, plain = true, shift = false, open = true, row = true, along = true))
+        for (k in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT)) assertEquals(KeyDoes.Nothing, does(k, open = true))
     }
 }

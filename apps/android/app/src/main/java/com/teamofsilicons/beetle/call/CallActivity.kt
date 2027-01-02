@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -39,12 +40,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -61,12 +65,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +81,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -82,11 +90,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.data.BeetleJson
+import com.teamofsilicons.beetle.data.GroupCall
 import com.teamofsilicons.beetle.data.OnCall
 import com.teamofsilicons.beetle.data.Ringing
 import com.teamofsilicons.beetle.data.Who
@@ -96,6 +106,7 @@ import com.teamofsilicons.beetle.ui.Button
 import com.teamofsilicons.beetle.ui.Creature
 import com.teamofsilicons.beetle.ui.IconButton
 import com.teamofsilicons.beetle.ui.Look
+import com.teamofsilicons.beetle.ui.PeoplePicker
 import com.teamofsilicons.beetle.ui.Ph
 import com.teamofsilicons.beetle.ui.PhFill
 import com.teamofsilicons.beetle.ui.PhIcon
@@ -117,6 +128,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         data class Place(val key: String, val title: String, val who: Who, val group: Boolean, val video: Boolean) : Ask
         data class Answer(val r: Ringing, val video: Boolean) : Ask
         data class Move(val c: OnCall) : Ask
+        data class Join(val c: GroupCall, val title: String, val who: Who, val video: Boolean) : Ask
     }
 
     private var notice by mutableStateOf<Ask?>(null)
@@ -130,6 +142,9 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
 
     /** The camera, at the first press of its button. Refused, the call goes on with sound. */
     private val film = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> Beetle.calls.camera.answered(ok) }
+
+    /** Android asks which screen, or which app, every time; its yes is good for once. */
+    private val cast = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { got -> got.data?.takeIf { got.resultCode == RESULT_OK }?.let { Beetle.calls.camera.share(it) } }
 
     private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val ask = waiting ?: return@registerForActivityResult
@@ -221,7 +236,11 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             PLACE -> {
                 if (Beetle.calls.busy) return
                 val who = intent.getStringExtra("who")?.let { runCatching { BeetleJson.decodeFromString(Who.serializer(), it) }.getOrNull() } ?: Who()
-                proceed(Ask.Place(intent.getStringExtra("key") ?: return finish(), intent.getStringExtra("title").orEmpty(), who, intent.getBooleanExtra("group", false), intent.getBooleanExtra("video", false)))
+                val key = intent.getStringExtra("key") ?: return finish()
+                val title = intent.getStringExtra("title").orEmpty()
+                val video = intent.getBooleanExtra("video", false)
+                // One goes on in this group already: they come onto that one, and nobody is rung again.
+                proceed(Beetle.calls.going(key)?.let { Ask.Join(it, title, who, video) } ?: Ask.Place(key, title, who, intent.getBooleanExtra("group", false), video))
             }
             MOVE -> {
                 val c = intent.getStringExtra("call")?.let { runCatching { BeetleJson.decodeFromString(OnCall.serializer(), it) }.getOrNull() } ?: return finish()
@@ -256,6 +275,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         when (ask) {
             is Ask.Place -> Beetle.calls.place(ask.key, ask.title, ask.who, ask.group, ask.video)
             is Ask.Move -> Beetle.calls.move(ask.c)
+            is Ask.Join -> Beetle.calls.join(ask.c, ask.title, ask.who, ask.video)
             is Ask.Answer -> {
                 incoming = null
                 Beetle.calls.answer(ask.r, ask.video)
@@ -304,7 +324,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         }
         val nothing = now == null && ring == null && ask == null
         LaunchedEffect(nothing) { if (nothing) { delay(350); if (Beetle.calls.now.value == null && incoming == null && notice == null) finish() } }
-        LaunchedEffect(now?.phase, speaker, sight.any) { ear(now != null && now?.over == false && now?.phase != Phase.Starting && !speaker && !sight.any) }
+        LaunchedEffect(now?.phase, speaker, sight.any, sight.sharing) { ear(now != null && now?.over == false && now?.phase != Phase.Starting && !speaker && !sight.any && !sight.sharing) }
 
         val shown: CallUi? = now
         when {
@@ -345,11 +365,12 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
             is Ask.Place -> Triple(ask.who, ask.title, ask.group)
             is Ask.Answer -> Triple(ask.r.from, ask.r.from.label, ask.r.group)
             is Ask.Move -> Triple(ask.c.with, ask.c.with.label, ask.c.group)
+            is Ask.Join -> Triple(ask.who, ask.title, true)
         }
         Backdrop(who, group) {
             // On a small phone the words come before the buttons, however far down those are.
             BoxWithConstraints(Modifier.fillMaxSize()) { Column(Modifier.verticalScroll(rememberScrollState()).fillMaxWidth().heightIn(min = maxHeight), verticalArrangement = Arrangement.SpaceBetween) {
-                Heading(who, title, group, if (ask is Ask.Answer) (if (ask.r.video == true) "Video call" else "Calling…") else "")
+                Heading(who, title, group, when (ask) { is Ask.Answer -> if (ask.r.video == true) "Video call" else "Calling…"; is Ask.Join -> ask.c.words; else -> "" })
                 Column(
                     Modifier.padding(16.dp).fillMaxWidth().clip(Shapes.overlay).background(Ui.background).border(1.dp, Ui.border, Shapes.overlay).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -357,7 +378,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(Ui.danger))
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        when (ask) { is Ask.Answer -> "Answer ${who.label}"; is Ask.Move -> "Move the call here"; is Ask.Place -> "Call ${title.ifBlank { who.label }}" },
+                        when (ask) { is Ask.Answer -> "Answer ${who.label}"; is Ask.Move -> "Move the call here"; is Ask.Join -> "Join the call"; is Ask.Place -> "Call ${title.ifBlank { who.label }}" },
                         style = Type.title, textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(6.dp))
@@ -369,7 +390,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                     Spacer(Modifier.height(10.dp))
                     Text(CallNotice.HEARD, style = Type.body.copy(color = Ui.secondary), textAlign = TextAlign.Center)
                     Spacer(Modifier.height(18.dp))
-                    Button(when (ask) { is Ask.Answer -> "Agree and answer"; is Ask.Move -> "Agree and move"; is Ask.Place -> "Agree and call" }, {
+                    Button(when (ask) { is Ask.Answer -> "Agree and answer"; is Ask.Move -> "Agree and move"; is Ask.Join -> "Agree and join"; is Ask.Place -> "Agree and call" }, {
                         Beetle.calls.notice.agree()
                         notice = null
                         proceed(ask)
@@ -419,51 +440,64 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         val places by Beetle.calls.places.collectAsState()
         val sent by Beetle.calls.sent.collectAsState()
         var sending by remember { mutableStateOf(false) }
+        val features by Beetle.repo.features.collectAsState()
+        var adding by remember { mutableStateOf(false) }
+        var listing by remember { mutableStateOf(false) }
+        val adds = canAdd(ui, features)
+        val acts = CallActs(onSend = { sending = true }, onAdd = if (adds) ({ adding = true }) else null, onPeople = if (ui.people.isNotEmpty() && !ui.over) ({ listing = true }) else null)
         val words = if (ui.held && !ui.over) "On hold" else clock ?: ui.words
-        if (sight.staged && ui.joined && !ui.over) Pictured(ui, words, speaker, sight, sent, places.any) { sending = true }
-        else Sounded(ui, words, speaker, sight, sent, places.any) { sending = true }
+        if (sight.staged && ui.joined && !ui.over) Pictured(ui, words, speaker, sight, sent, places.any, acts)
+        else Sounded(ui, words, speaker, sight, sent, places.any, acts)
         if (sending && !ui.over && ui.joined) SendSheet(places) { sending = false }
+        LaunchedEffect(adds) { if (!adds) adding = false }
+        LaunchedEffect(ui.people.isEmpty(), ui.over) { if (ui.people.isEmpty() || ui.over) listing = false }
+        if (listing) PeopleSheet(ui.people, onRemove = if (features.removeFromCall && stands(ui)) Beetle.calls::remove else null, onAdd = acts.onAdd?.let { add -> { listing = false; add() } }) { listing = false }
+        if (adding && adds) AddSheet(ui.there) { adding = false }
     }
+
+    /** What the call's screen opens. Nothing where there is nothing to open. */
+    private class CallActs(val onSend: () -> Unit, val onAdd: (() -> Unit)?, val onPeople: (() -> Unit)?)
 
     /** Somebody's camera is on: they fill the screen, and what lies over them goes away after a while. */
     @Composable
-    private fun Pictured(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, onSend: () -> Unit) {
+    private fun Pictured(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, acts: CallActs) {
         val reads = remember { getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
         var bare by remember { mutableStateOf(false) }
         var touched by remember { mutableIntStateOf(0) }
         LaunchedEffect(touched, bare, reads) { if (!bare && !reads) { delay(4_000); bare = true } }
-        // What was just said shows for a while.
-        var said by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(ui.heard) { if (ui.heard != null) { said = ui.heard; delay(6_000); said = null } }
         val bars = WindowInsets.safeDrawing.asPaddingValues()
         val top by animateDpAsState(bars.calculateTopPadding() + if (bare) 0.dp else 52.dp, label = "top")
         // Their own picture stays above what is said at the foot (the call on its way elsewhere, with "Take back").
         var notes by remember { mutableIntStateOf(0) }
         val raised = (with(LocalDensity.current) { notes.toDp() } - 12.dp).coerceAtLeast(0.dp)
-        val bottom by animateDpAsState(bars.calculateBottomPadding() + (if (!bare) 172.dp else if (sight.watched != null) 52.dp else 36.dp) + raised, label = "bottom")
+        val foot by animateDpAsState(bars.calculateBottomPadding() + (if (!bare) 172.dp else if (sight.watched != null) 52.dp else 36.dp), label = "foot")
+        val bottom by animateDpAsState(raised, label = "raised")
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+            // One fills the screen, under all that lies over it; several keep clear of it.
             val several = sight.people.size > 1
             Stage(
                 sight.people,
-                Modifier.fillMaxSize().then(if (several) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier)
+                Modifier.fillMaxSize().then(if (several) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(top = top, bottom = foot) else Modifier)
                     .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = if (bare) "Show the buttons" else "Hide the buttons") { bare = !bare; touched++ },
             )
-            if (!small) sight.own?.let { OwnPicture(it, top, bottom, flips = !bare) }
+            if (!small) sight.own?.let { OwnPicture(it, top, foot + bottom, flips = !bare) }
             AnimatedVisibility(!bare, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
                 Row(
                     Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Shade, Color.Transparent))).statusBarsPadding().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(Ph.CaretDown, { leave() }, tint = Color.White, size = 44.dp, label = "Make the call small")
-                    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Column(
+                        Modifier.weight(1f).then(acts.onPeople?.let { Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = "Who is on the call") { touched++; it() } } ?: Modifier).padding(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
                         Text(ui.title.ifBlank { ui.who.label }, style = Type.label.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(words, style = Type.tiny.copy(color = Color.White.copy(alpha = 0.8f)))
                     }
-                    if (sends && sent == null) IconButton(Ph.PhoneTransfer, onSend, tint = Color.White, size = 44.dp, label = "Send to…")
+                    if (sends && sent == null) IconButton(Ph.PhoneTransfer, acts.onSend, tint = Color.White, size = 44.dp, label = "Send to…")
                 }
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Notes(ui.note ?: said, ui.note != null, sight, sent, Modifier.onSizeChanged { notes = it.height }.padding(horizontal = 16.dp).padding(bottom = if (bare) 12.dp else 4.dp), onDark = true)
+                Notes(ui.note, stillRung(ui), sight, sent, Modifier.onSizeChanged { notes = it.height }.padding(horizontal = 16.dp).padding(bottom = if (bare) 12.dp else 4.dp), onDark = true)
                 // That it is recorded, and whether silicons see, stays to be read, whatever else is put away.
                 if (bare) Column(
                     Modifier.padding(bottom = bars.calculateBottomPadding() + 6.dp).clip(if (sight.watched != null) Shapes.container else Shapes.avatar).background(Shade).padding(horizontal = 10.dp, vertical = 4.dp),
@@ -475,7 +509,7 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
                 }
                 AnimatedVisibility(!bare, enter = fadeIn(), exit = fadeOut()) {
                     Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Shade))).navigationBarsPadding().padding(top = 20.dp)) {
-                        Buttons(ui, speaker, sight, onDark = true) { touched++ }
+                        Buttons(ui, speaker, sight, acts.onAdd, onDark = true) { touched++ }
                         Recorded(sight, onDark = true)
                     }
                 }
@@ -483,16 +517,18 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         }
     }
 
-    /** What wants to be known for a moment, one under the other: the call on its way to another device, the camera's trouble, what was said. */
+    /** What wants to be known for a moment, one under the other: the call on its way to another device, the camera's trouble. */
     @Composable
-    private fun Notes(line: String?, warns: Boolean, sight: Sight, sent: Calls.Sent?, modifier: Modifier = Modifier, onDark: Boolean = false) {
+    private fun Notes(line: String?, rung: String?, sight: Sight, sent: Calls.Sent?, modifier: Modifier = Modifier, onDark: Boolean = false) {
         val ground = if (onDark) Shade else Ui.background.copy(alpha = 0.7f)
         val ink = if (onDark) Color.White else Ui.secondary
         Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (line != null) Text(
-                line, style = Type.small.copy(color = if (warns && !onDark) Ui.warning else ink), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                line, style = Type.small.copy(color = if (onDark) ink else Ui.warning), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 320.dp).clip(Shapes.container).background(ground).padding(horizontal = 12.dp, vertical = 8.dp),
             )
+            if (rung != null) Pill(rung, null, ground, ink) {}
+            sight.shown?.let { Pill(it, "Stop", ground, ink) { Beetle.calls.camera.unshare() } }
             if (sent != null) Pill("Waiting for ${sent.to}…", "Take back", ground, ink) { Beetle.calls.takeBack() }
             sight.trouble?.let { t ->
                 Pill(t.words, if (t == Trouble.Denied) "Settings" else null, ground, ink) {
@@ -536,58 +572,116 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
         else -> Ph.Devices
     }
 
-    /** Mute, the camera, hang up and the speaker. */
+    /** Mute, the camera or the screen, hang up, the speaker, and somebody more. */
     @Composable
-    private fun Buttons(ui: CallUi, speaker: Boolean, sight: Sight, onDark: Boolean = false, onAny: () -> Unit = {}) {
+    private fun Buttons(ui: CallUi, speaker: Boolean, sight: Sight, onAdd: (() -> Unit)?, onDark: Boolean = false, onAny: () -> Unit = {}) {
         val off = if (onDark) Color.White.copy(alpha = 0.22f) else Ui.background
         val offInk = if (onDark) Color.White else Ui.ink
         val on = if (onDark) Color.White else Ui.ink
         val onInk = if (onDark) Ui.ink else Color.White
         val word = if (onDark) Color.White.copy(alpha = 0.9f) else Ui.secondary
-        Row(Modifier.fillMaxWidth().padding(bottom = if (onDark) 14.dp else 48.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
-            if (ui.held) Round(Ph.Play, "Resume", off, offInk, word = word) { onAny(); Beetle.calls.resume() }
-            else Round(if (ui.muted) Ph.MicrophoneSlash else Ph.Microphone, if (ui.muted) "Unmute" else "Mute", if (ui.muted) on else off, if (ui.muted) onInk else offInk, word = word) {
-                onAny()
-                Beetle.calls.setMuted(!ui.muted)
+        // Four fit a phone's width at their full size; more are a little smaller.
+        val count = 3 + listOf(sight.can, sight.shares, onAdd != null).count { it }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = if (onDark) 14.dp else 48.dp), contentAlignment = Alignment.Center) {
+            val size = if (count <= 4) 60.dp else min(54.dp, maxWidth / count - 8.dp)
+            Row(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+                if (ui.held) Round(Ph.Play, "Resume", off, offInk, size, word = word) { onAny(); Beetle.calls.resume() }
+                else Round(if (ui.muted) Ph.MicrophoneSlash else Ph.Microphone, if (ui.muted) "Unmute" else "Mute", if (ui.muted) on else off, if (ui.muted) onInk else offInk, size, word = word) {
+                    onAny()
+                    Beetle.calls.setMuted(!ui.muted)
+                }
+                if (sight.can) Round(if (sight.wanted) Ph.VideoCamera else Ph.VideoCameraSlash, "Camera", if (sight.wanted) on else off, if (sight.wanted) onInk else offInk, size, word = word, says = if (sight.wanted) "Turn the camera off" else "Turn the camera on") {
+                    onAny()
+                    Beetle.calls.camera.want(!sight.wanted)
+                }
+                // In the camera's place: there is one picture of each person.
+                if (sight.shares) Round(if (sight.sharing) Ph.XSquare else Ph.Screencast, if (sight.sharing) "Stop" else "Share", if (sight.sharing) on else off, if (sight.sharing) onInk else offInk, size, word = word, says = if (sight.sharing) "Stop sharing" else "Share screen") {
+                    onAny()
+                    if (sight.sharing) Beetle.calls.camera.unshare() else askForScreen()
+                }
+                Round(PhFill.PhoneDisconnect, "Hang up", Ui.danger, Color.White, size = if (onDark || count > 4) size else 72.dp, word = word) { Beetle.calls.end() }
+                Round(Ph.SpeakerHigh, "Speaker", if (speaker) on else off, if (speaker) onInk else offInk, size, word = word) { onAny(); Beetle.calls.setSpeaker(!speaker) }
+                if (onAdd != null) Round(Ph.UserPlus, "Add", off, offInk, size, word = word, says = "Add people") { onAny(); onAdd() }
             }
-            if (sight.can) Round(if (sight.wanted) Ph.VideoCamera else Ph.VideoCameraSlash, if (sight.wanted) "Stop video" else "Start video", if (sight.wanted) on else off, if (sight.wanted) onInk else offInk, word = word) {
-                onAny()
-                Beetle.calls.camera.want(!sight.wanted)
+        }
+    }
+
+    private fun askForScreen() {
+        runCatching { cast.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent()) }
+            .onFailure { Toast.makeText(this, Trouble.NotShared.words, Toast.LENGTH_SHORT).show() }
+    }
+
+    /** Everybody else on a call of several, and who of them the carbon may take off it. */
+    @Composable
+    private fun PeopleSheet(people: List<Face>, onRemove: ((Face) -> Unit)?, onAdd: (() -> Unit)?, onDismiss: () -> Unit) {
+        Sheet(onDismiss, "On the call") {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                people.forEach { f ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(f.who, size = 40.dp, modifier = Modifier.alpha(if (f.on) 1f else 0.45f))
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(f.who.label, style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!f.on) Text("Ringing…", style = Type.small)
+                        }
+                        if (onRemove != null && f.may) Button(
+                            if (f.on) "Remove" else "Stop ringing", { onRemove(f) }, look = Look.Secondary,
+                            modifier = Modifier.semantics { contentDescription = if (f.on) "Remove ${f.who.label} from the call" else "Stop ringing ${f.who.label}" },
+                        )
+                    }
+                }
             }
-            Round(PhFill.PhoneDisconnect, "Hang up", Ui.danger, Color.White, size = if (onDark) 60.dp else 72.dp, word = word) { Beetle.calls.end() }
-            Round(Ph.SpeakerHigh, "Speaker", if (speaker) on else off, if (speaker) onInk else offInk, word = word) { onAny(); Beetle.calls.setSpeaker(!speaker) }
+            if (onAdd != null) SheetItem(Ph.UserPlus, "Add people", onClick = onAdd)
+        }
+    }
+
+    /** Silicons and people to ring into the call. Nobody who is on it, or rung already. */
+    @Composable
+    private fun AddSheet(there: Set<String>, onDismiss: () -> Unit) {
+        val picked = remember { mutableStateListOf<Who>() }
+        // Somebody else on the call may have added them meanwhile.
+        LaunchedEffect(there) { picked.removeAll { it.id in there } }
+        Sheet(onDismiss) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Add people", style = Type.title, modifier = Modifier.weight(1f))
+                Button("Add", { onDismiss(); Beetle.calls.add(picked.toList()) }, look = Look.Accent, enabled = picked.isNotEmpty())
+            }
+            PeoplePicker(picked, Modifier.fillMaxWidth().fillMaxHeight(0.86f), without = there, most = MOST_ADDED)
         }
     }
 
     @Composable
-    private fun Sounded(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, onSend: () -> Unit) {
+    private fun Sounded(ui: CallUi, words: String, speaker: Boolean, sight: Sight, sent: Calls.Sent?, sends: Boolean, acts: CallActs) {
         Backdrop(ui.who, ui.group) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp)) {
                     if (!ui.over) IconButton(Ph.CaretDown, { leave() }, tint = Ui.secondary, size = 44.dp, label = "Back, the call goes on")
                     Spacer(Modifier.weight(1f))
-                    if (!ui.over && ui.joined && sends && sent == null) IconButton(Ph.PhoneTransfer, onSend, tint = Ui.secondary, size = 44.dp, label = "Send to…")
+                    if (!ui.over && ui.joined && sends && sent == null) IconButton(Ph.PhoneTransfer, acts.onSend, tint = Ui.secondary, size = 44.dp, label = "Send to…")
                 }
                 Heading(ui.who, ui.title, ui.group, words) {
                     if (ui.people.isNotEmpty()) {
                         Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ui.people.take(8).forEach { f ->
-                                Box(Modifier.clip(Shapes.avatar).background(Ui.background).padding(2.dp)) {
-                                    Box(Modifier.then(if (f.on) Modifier else Modifier.background(Color.White.copy(alpha = 0.5f)))) { Avatar(f.who, size = 32.dp) }
-                                }
+                        // Bright once on it, pale while still rung. Pressed, they say who they are.
+                        val shown = if (ui.people.size > 8) 7 else 8
+                        Row(
+                            Modifier.clip(Shapes.container).then(acts.onPeople?.let { Modifier.clickable(role = Role.Button, onClickLabel = "Who is on the call", onClick = it) } ?: Modifier).padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ui.people.take(shown).forEach { f ->
+                                Box(Modifier.clip(Shapes.avatar).background(Ui.background).padding(2.dp)) { Avatar(f.who, size = 32.dp, modifier = Modifier.alpha(if (f.on) 1f else 0.45f)) }
                             }
+                            if (ui.people.size > shown) Text("+${ui.people.size - shown}", style = Type.tiny, modifier = Modifier.padding(horizontal = 4.dp))
                         }
                     }
                     Spacer(Modifier.height(20.dp))
-                    Notes(ui.note ?: ui.heard, ui.note != null, sight.takeIf { !ui.over } ?: Sight(), sent)
+                    Notes(ui.note, stillRung(ui), sight.takeIf { !ui.over } ?: Sight(), sent)
                 }
                 Spacer(Modifier.weight(1f))
                 if (ui.over) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), horizontalArrangement = Arrangement.Center) {
                         Round(Ph.X, "Close", Ui.background, Ui.ink) { Beetle.calls.end(); finish() }
                     }
-                } else Buttons(ui, speaker, sight)
+                } else Buttons(ui, speaker, sight, acts.onAdd)
                 Recorded(sight.takeIf { !ui.over })
             }
             if (!ui.over && !small) sight.own?.let { own -> BoxWithConstraints(Modifier.fillMaxSize()) { OwnPicture(own, 48.dp, 190.dp, flips = true) } }
@@ -613,16 +707,16 @@ class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
     }
 
     @Composable
-    private fun Round(icon: String, label: String, bg: Color, fg: Color, size: Dp = 60.dp, word: Color = Ui.secondary, onClick: () -> Unit) {
+    private fun Round(icon: String, label: String, bg: Color, fg: Color, size: Dp = 60.dp, word: Color = Ui.secondary, says: String? = null, onClick: () -> Unit) {
         // The word under it is part of the button.
         val press = remember { MutableInteractionSource() }
-        Column(Modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.size(size).clip(CircleShape).background(bg).border(1.dp, if (bg == Ui.background) Ui.border else Color.Transparent, CircleShape).indication(press, LocalIndication.current),
                 contentAlignment = Alignment.Center,
             ) { PhIcon(icon, size = size * 0.42f, tint = fg, fill = icon.isFill()) }
             Spacer(Modifier.height(8.dp))
-            Text(label, style = Type.tiny.copy(color = word))
+            Text(label, style = Type.tiny.copy(color = word), maxLines = 1, softWrap = false, modifier = if (says != null) Modifier.clearAndSetSemantics {} else Modifier)
         }
     }
 

@@ -6,11 +6,14 @@ import android.view.KeyEvent
 // without a phone. It goes by the text before the caret alone: a phone's keyboard is nearly always still
 // composing the word, and that must not matter.
 
-private val WORD = Regex("(^|[\\s(]):([a-z0-9_+-]{2,32})$", RegexOption.IGNORE_CASE)
+private val WORD = Regex("(^|[\\s(]):([a-z0-9_+-]{2,32}(?: [a-z0-9_+-]+){0,3})$", RegexOption.IGNORE_CASE)
 private val FULL = Regex("(^|[\\s(]):([a-z0-9_+-]{1,40}):$", RegexOption.IGNORE_CASE)
-private val BEGUN = Regex("(^|[\\s(])(:[a-z0-9_+-]{0,40}:?)$", RegexOption.IGNORE_CASE)
+private val BEGUN = Regex("(^|[\\s(])(:[a-z0-9_+-]{0,40}(?: [a-z0-9_+-]+){0,3}:?)$", RegexOption.IGNORE_CASE)
 
-/** "smi" when what stands before the caret ends in ":smi". Not in "10:30", "http://" or "si:ana". */
+/**
+ * "smi" when what stands before the caret ends in ":smi". Not in "10:30", "http://" or "si:ana". Up to four words
+ * (":ship it"): whether they are a phrase or a sentence that goes on, EmojiSet.fits knows.
+ */
 fun colonWord(before: String): String? = WORD.find(before)?.groupValues?.get(2)
 
 /** "smile" when what stands before the caret ends in ":smile:". */
@@ -37,8 +40,10 @@ fun confirmsWords(language: String?): Boolean = language?.substringBefore('-') i
 /** What a key of a real keyboard does in the box. */
 enum class KeyDoes { Nothing, Up, Down, Take, Close, Send }
 
-/** [code] is Android's key; [open]: the list is up, with a row picked when [row]. */
-fun keyDoes(code: Int, plain: Boolean, shift: Boolean, open: Boolean, row: Boolean): KeyDoes = when (code) {
+/** [code] is Android's key; [open]: the list is up, with a row picked when [row]. The emoji stand [along] the box, and the arrows to the sides go through them. */
+fun keyDoes(code: Int, plain: Boolean, shift: Boolean, open: Boolean, row: Boolean, along: Boolean = false): KeyDoes = when (code) {
+    KeyEvent.KEYCODE_DPAD_LEFT -> if (open && plain && along && !shift) KeyDoes.Up else KeyDoes.Nothing
+    KeyEvent.KEYCODE_DPAD_RIGHT -> if (open && plain && along && !shift) KeyDoes.Down else KeyDoes.Nothing
     KeyEvent.KEYCODE_DPAD_UP -> if (open && plain) KeyDoes.Up else KeyDoes.Nothing
     KeyEvent.KEYCODE_DPAD_DOWN -> if (open && plain) KeyDoes.Down else KeyDoes.Nothing
     KeyEvent.KEYCODE_ESCAPE -> if (open) KeyDoes.Close else KeyDoes.Nothing

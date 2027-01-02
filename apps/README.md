@@ -21,3 +21,4 @@ public artifacts into the web app's download paths.
 
 An app that is already installed learns about a new one from `web/<app>/version.json`, through `GET /api/get`. The download lies beside it. The Mac's and Windows' are too
 large for Git: they are only on the server and on the computer that deploys. The iPhone app comes from TestFlight.
+What is new in a version is written in `web/news/apps.json`, which Settings shows. Whether one is newer than another is decided the same way everywhere: `server/newer.js`.

@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,7 @@ import coil3.compose.AsyncImage
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Blueprint
 import com.teamofsilicons.beetle.data.HomeModels
+import com.teamofsilicons.beetle.data.Making
 import com.teamofsilicons.beetle.data.Setup
 import com.teamofsilicons.beetle.data.SiliconId
 import com.teamofsilicons.beetle.data.SiliconSpec
@@ -89,6 +91,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -117,8 +120,11 @@ class Approval {
 
 enum class HintTone { Plain, Good, Bad }
 
-/** A silicon being made (or, with [resume], one made earlier and never deployed, being finished). */
-class CreateModel(val resume: String?) : ViewModel() {
+/**
+ * A silicon being made (or, with [resume], one made earlier and never deployed, being finished; [start]: at once).
+ * Without its [form] it only asks for the approval (SiliconAsks.kt).
+ */
+class CreateModel(val resume: String?, private val start: Boolean = false, form: Boolean = true) : ViewModel() {
     private val api = Beetle.api
 
     var page by mutableIntStateOf(if (resume != null) 2 else 1)
@@ -192,19 +198,23 @@ class CreateModel(val resume: String?) : ViewModel() {
     /** Said once it is live, in place of the hello: the apps that couldn't be installed. */
     var missed: String? = null
 
+    /** What a silicon asked for (SiliconAsks.kt) is on this form, to be changed before it is made. */
+    var request by mutableStateOf<Asked?>(null)
+        private set
+    class Asked(val id: String, val by: String)
+
     private var seq = 0
     private var checking: Job? = null
-    /** The request that makes its account was cut off: it may have been made all the same. */
-    private var maybeMade = false
+    /** Nothing was refused, Beetle only didn't answer: the steps stay, and trying again goes on from there. */
+    var unfinished by mutableStateOf(false)
+        private set
+    /** Waits for its two long requests, whatever the line does. */
+    private val making = Making({ method, path, body, slow -> approved { api.request(method, path, body, slow).jsonObject } }, ::noted)
 
     init {
-        if (resume != null) viewModelScope.launch { load() }
-        else {
-            kept?.let { f ->
-                name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
-                touched = f.touched; idOpen = f.idOpen; setup = f.setup; advanced = f.advanced
-                if (handle.isNotEmpty()) onId()
-            }
+        if (resume != null) viewModelScope.launch { load(); if (start && spec != null) deploy() }
+        else if (form) {
+            kept?.let(::take)
             kept = null
             viewModelScope.launch {
                 blueprint = runCatching { api.get("/api/blueprint").decode<Blueprint>() }.getOrNull()?.takeIf { it.minds.isNotEmpty() }
@@ -214,16 +224,33 @@ class CreateModel(val resume: String?) : ViewModel() {
         }
     }
 
+    /** Something was filled in or chosen: it can be let go of ([startOver]). */
+    val changed: Boolean get() = name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup()
+
+    private fun take(f: Form) {
+        name = f.name; handle = f.handle; about = f.about; seed = f.seed; photo = f.photo; photoBytes = f.bytes; photoMime = f.mime
+        touched = f.touched; idOpen = f.idOpen; setup = f.setup; advanced = f.advanced; request = f.request
+        onId()
+    }
+
+    /** An empty form instead, or the one they were at before a silicon's request was put on it. */
+    fun startOver() {
+        take(aside ?: Form(null, "", "", "", Creature.newSeed(), null, null, null, touched = false, idOpen = false, Setup(), advanced = false))
+        aside = null
+        settled()
+        issues = emptyList(); needsHome = false
+    }
+
     /** Left before it was made: what was filled in is there the next time. */
     override fun onCleared() {
-        if (resume == null && spec == null && (name.isNotBlank() || about.isNotBlank() || photo != null || setup != Setup())) {
-            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced)
+        if (resume == null && spec == null && changed) {
+            kept = Form(Beetle.store.current?.accountId, name, handle, about, seed, photo, photoBytes, photoMime, touched, idOpen, setup, advanced, request)
         }
     }
 
     private class Form(
         val owner: String?, val name: String, val handle: String, val about: String, val seed: String, val photo: Uri?, val bytes: ByteArray?, val mime: String?,
-        val touched: Boolean, val idOpen: Boolean, val setup: Setup, val advanced: Boolean,
+        val touched: Boolean, val idOpen: Boolean, val setup: Setup, val advanced: Boolean, val request: Asked? = null,
     )
 
     suspend fun load() {
@@ -327,6 +354,15 @@ class CreateModel(val resume: String?) : ViewModel() {
         page = 1
     }
 
+    /** Back to the form, from steps that stopped before its account was there. */
+    fun edit() {
+        if (deploying || spec != null) return
+        failed = false
+        problem = null
+        steps.clear()
+        page = 1
+    }
+
     // ---------- deploying, with each step shown ----------
 
     fun deploy() {
@@ -336,6 +372,7 @@ class CreateModel(val resume: String?) : ViewModel() {
         problem = null
         issues = emptyList()
         needsHome = false
+        unfinished = false
         steps.clear()
         steps.addAll(STEPS.filter { (k, _) -> k != "account" || spec == null }.map { (k, label) -> DeployStep(k, label) })
         viewModelScope.launch {
@@ -353,6 +390,12 @@ class CreateModel(val resume: String?) : ViewModel() {
         if (detail != null) step.detail = detail
     }
 
+    /** A word beside the step that runs; "" takes it away again. */
+    private fun noted(text: String) {
+        val step = steps.firstOrNull { it.state == StepState.Run } ?: return
+        if (text.isNotEmpty() || step.detail == Making.TRYING) step.detail = text
+    }
+
     private fun fail(key: String, text: String, lines: List<String> = emptyList()): SiliconSpec? {
         mark(key, StepState.Bad)
         problem = text
@@ -365,16 +408,20 @@ class CreateModel(val resume: String?) : ViewModel() {
         if (s == null) {
             mark("account", StepState.Run)
             try {
-                s = alreadyMade() ?: approved {
-                    api.post("/api/silicons", json("handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed, "advanced" to setup.wire())).decode<SiliconSpec>()
-                }
+                val body = json(
+                    "request" to request?.id, "handle" to handle, "displayName" to name, "description" to about, "timezone" to TimeZone.getDefault().id, "pfpSeed" to seed,
+                    "advanced" to (setup.wire() ?: request?.let { JsonNull }),
+                )
+                s = making.account(handle, body).decode<SiliconSpec>()
             } catch (e: ApiError) {
-                if (e.offline) maybeMade = true
+                unfinished = Making.unfinished(e)
+                if (unfinished) return fail("account", e.saying)
                 needsHome = e.code == "home_not_ready"
                 refused(e)
                 return null
             }
             spec = s
+            if (request != null) { kept = aside; aside = null }
             // The seed Beetle kept is the one its creature is drawn from (it picks another for a grey one).
             s.seed?.takeIf { it.isNotBlank() }?.let { seed = it }
             viewModelScope.launch { Beetle.repo.loadRail(); Beetle.repo.loadSilicons() }
@@ -391,24 +438,20 @@ class CreateModel(val resume: String?) : ViewModel() {
         val made = s!!
         val base = "/api/silicons/${Api.enc(made.handle)}"
         mark("files", StepState.Run)
-        var ran = false
         val follow = viewModelScope.launch {
             api.stream("$base/events").collect { ev ->
                 if (ev.type != "deploy") return@collect
                 val step = ev.str("step") ?: return@collect
-                if (step == "done") { ran = true; return@collect }
+                if (step == "done") return@collect
                 val detail = ev.str("detail").orEmpty()
                 mark(step, StepState.Run, if (step == "apps" && detail.startsWith("Installing ")) detail.removePrefix("Installing ").trim().removeSuffix("…") else null)
             }
         }
         val r: JsonObject
         try {
-            r = approved { api.request("POST", "$base/deploy", json(), slow = true).jsonObject }
+            r = making.deploy(made.handle, if (made.stage == "deployed") made.deployedAt else null)
         } catch (e: ApiError) {
-            // The line dropped while it was deploying: it may have got there all the same.
-            val there = if (e.offline) settled(base) { ran } else null
             follow.cancel()
-            if (there != null) { finished(); return there }
             return fail(steps.firstOrNull { it.state == StepState.Run }?.key ?: "files", e.saying)
         }
         follow.cancel()
@@ -424,26 +467,10 @@ class CreateModel(val resume: String?) : ViewModel() {
 
     private fun finished() = steps.forEach { it.state = StepState.Done; it.detail = "" }
 
-    /** One the phone asked for and never heard back about: it is there to deploy, not to make again. */
-    private suspend fun alreadyMade(): SiliconSpec? {
-        if (!maybeMade) return null
-        return runCatching { api.get("/api/silicons/${Api.enc(handle)}").decode<SiliconSpec>() }.getOrNull()?.takeIf { it.stage == "setup" && it.role == "custodian" }
-    }
-
-    /** After a dropped line: whether the deploy finished anyway (asked a few times, a little apart). */
-    private suspend fun settled(base: String, ran: () -> Boolean): SiliconSpec? {
-        repeat(6) {
-            delay(2_500)
-            val now = runCatching { api.get(base).decode<SiliconSpec>() }.getOrNull()
-            if (now != null && now.stage == "deployed" && (ran() || now.status?.state == "running")) return now
-        }
-        return null
-    }
-
     // ---------- the one approval Silicon Accounts may ask for ----------
 
     /** Runs [block]; when Accounts needs the carbon's approval first, asks for it and runs it once more. */
-    private suspend fun <T> approved(block: suspend () -> T): T = try { block() } catch (e: ApiError) {
+    suspend fun <T> approved(block: suspend () -> T): T = try { block() } catch (e: ApiError) {
         if (e.code != "needs_account_approval" || !askApproval()) throw e
         block()
     }
@@ -490,6 +517,20 @@ class CreateModel(val resume: String?) : ViewModel() {
         /** What was filled in and not made yet, kept while the app runs, for the account that wrote it. */
         private var kept: Form? = null
             get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+        /** Their own form, while one a silicon asked for is on it. */
+        private var aside: Form? = null
+            get() = field?.takeIf { it.owner == Beetle.store.current?.accountId }
+
+        /** The next form opened has what a silicon asked for, as Beetle fills it in. */
+        fun fill(form: JsonObject, photo: ByteArray?, file: Uri?, request: String, by: String) {
+            kept?.takeIf { it.request == null }?.let { aside = it }
+            val mime = photo?.let { b -> BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeByteArray(b, 0, b.size, it) }.outMimeType }
+            val setup = Setup.of(form.obj("advanced"))
+            kept = Form(
+                Beetle.store.current?.accountId, form.str("name").orEmpty(), form.str("handle").orEmpty(), form.str("about").orEmpty(), form.str("seed") ?: Creature.newSeed(),
+                file.takeIf { mime != null }, photo.takeIf { mime != null }, mime, touched = true, idOpen = false, setup, advanced = setup != Setup(), Asked(request, by),
+            )
+        }
 
         val STEPS = listOf("account" to "Creating its account", "files" to "Writing its files", "check" to "Checking everything", "apps" to "Installing its apps", "start" to "Starting it")
     }
@@ -509,8 +550,9 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
 
 @Composable
 fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
-    val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume) }
+    val m: CreateModel = viewModel(key = "create:${screen.resume.orEmpty()}:${screen.visit}") { CreateModel(screen.resume, screen.start) }
     val context = LocalContext.current
+    var again by remember { mutableStateOf(false) }
 
     LaunchedEffect(m.notice) {
         val n = m.notice ?: return@LaunchedEffect
@@ -538,7 +580,9 @@ fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
 
     Column(Modifier.fillMaxSize().background(Ui.background)) {
         val still = m.deploying || m.done != null
-        TopBar(if (m.page == 1) "New silicon" else m.spec?.name ?: m.name, onBack = if (still) null else ({ nav.back() }))
+        TopBar(if (m.page == 1) "New silicon" else m.spec?.name ?: m.name, onBack = if (still) null else ({ nav.back() })) {
+            if (m.page == 1 && m.changed) Button("Start over", { again = true }, look = Look.Ghost)
+        }
         when {
             m.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Dots() }
             m.resume != null && m.spec == null -> Empty(Ph.WarningCircle, "It can’t be read right now", m.loadProblem, Modifier.padding(top = 40.dp)) {
@@ -548,6 +592,7 @@ fun NewSiliconScreen(screen: Screen.NewSilicon, nav: Nav) {
             else -> MakingPage(m, nav)
         }
     }
+    if (again) AskSheet(Ph.ArrowCounterClockwise, "Start over?", "What you wrote and chose here goes.", "Start over", onYes = { again = false; m.startOver() }, onNo = { again = false })
     m.approval?.let { ApprovalSheet(it, onAgain = { m.beginApproval() }, onClose = { m.closeApproval() }) }
 }
 
@@ -557,6 +602,7 @@ private fun FormPage(m: CreateModel, nav: Nav) {
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) m.pick(context, uri) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            m.request?.let { SiliconAskedFor(it.by) { m.startOver() } }
             Spacer(Modifier.height(20.dp))
             // Its picture: the creature it will have, another one with a tap, or a photo.
             Box(Modifier.align(Alignment.CenterHorizontally).size(132.dp, 124.dp)) {
@@ -596,6 +642,7 @@ private fun FormPage(m: CreateModel, nav: Nav) {
             if (m.wrong == null) m.problem?.let { Problem(it, m, nav) }
             val bp = m.blueprint
             if (m.advanced && bp != null) AdvancedParts(m, bp)
+            Button("Bring one you already have", { nav.go(Screen.BringSilicon) }, Modifier.align(Alignment.CenterHorizontally).padding(top = 22.dp), look = Look.Ghost, icon = Ph.ArrowSquareIn)
             Spacer(Modifier.height(24.dp))
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 8.dp, end = 18.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -619,7 +666,7 @@ private fun Problem(text: String, m: CreateModel, nav: Nav) {
         Text(text, style = Type.body.copy(color = Ui.coral.ink))
         m.issues.forEach { Text(it, style = Type.small.copy(color = Ui.coral.ink), modifier = Modifier.padding(top = 6.dp)) }
     }
-    if (m.needsHome) Button("Set up your Home", { nav.go(Screen.HomeSetup) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.Desktop)
+    if (m.needsHome) Button("Connect an AI account", { nav.settings(com.teamofsilicons.beetle.settings.SettingsPart.Home) }, Modifier.padding(top = 10.dp), look = Look.Secondary, icon = Ph.HouseSimple)
 }
 
 @Composable
@@ -687,6 +734,7 @@ private fun MakingPage(m: CreateModel, nav: Nav) {
             if (!shown) {
                 Spacer(Modifier.height(18.dp))
                 Card {
+                    if (m.resume != null && spec != null) ReviewApps(spec, nav)
                     ListRow("Thinks with", trailing = { Fact(if (accounts.isEmpty()) "The accounts in your Home" else accounts.joinToString(", ")) })
                     ListRow("Custodian", divider = false, trailing = { Fact("You") })
                 }
@@ -699,7 +747,10 @@ private fun MakingPage(m: CreateModel, nav: Nav) {
         }
         Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
             when {
-                m.failed -> Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
+                m.failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button("Try again", { Feel.tap(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, icon = Ph.ArrowClockwise)
+                    if (m.unfinished && m.spec == null) Button("Change who it is", { m.edit() }, Modifier.fillMaxWidth(), look = Look.Ghost)
+                }
                 else -> Button("Finish making it", { Feel.send(); m.deploy() }, Modifier.fillMaxWidth(), look = Look.Primary, big = true, busy = m.deploying || m.done != null)
             }
         }
@@ -732,7 +783,7 @@ private fun StepRow(step: DeployStep) {
 }
 
 @Composable
-private fun ApprovalSheet(a: Approval, onAgain: () -> Unit, onClose: () -> Unit) {
+internal fun ApprovalSheet(a: Approval, onAgain: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     Sheet(onClose, title = "One more approval") {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {

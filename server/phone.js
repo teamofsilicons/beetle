@@ -95,6 +95,7 @@ import * as attention from './attention.js';
 import * as working from './live.js';
 import * as mutes from './mutes.js';
 import * as push from './push.js';
+import * as sealed from './sealed.js';
 import * as ringing from './ringing.js';
 import * as records from './records.js';
 import * as silicons from './silicons.js';
@@ -103,6 +104,7 @@ import * as widgets from './widgets.js';
 import * as nearby from './nearby.js';
 import { keyFor, worded } from './news.js';
 import * as conditions from './conditions.js';
+import { fits, newer } from './newer.js';
 import { HttpError, bad, decoded, id, notFound, now, readJson, webLink, writeJson } from './util.js';
 
 const dir = path.join(config.dataDir, 'records', 'phones');
@@ -180,7 +182,6 @@ const laterOn = (r) => (allApple(r) ? `when iOS next lets Beetle look on their $
 // "iPhone", "iPad", "iPhone and iPad": their Apple devices, in words.
 const appleWords = (r) => listed([...new Set(applesOf(r).map(([, d]) => kindOf(d)))].sort().reverse()) || 'iPhone';
 const numericVersion = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
-const compareVersion = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 const osVersion = (v) => typeof v === 'string' && /^\d+(\.\d+){0,2}$/.test(v) ? (v + '.0.0').split('.').slice(0, 3).join('.') : null;
 
 // TestFlight builds expire. Never advertise a build under another group's invitation link.
@@ -193,22 +194,31 @@ export function availableIOS(url, release, now = Date.now()) {
   return { versionName: release.versionName, versionCode: release.versionCode, minOS: release.minOS };
 }
 
-// Only the signed-in account sees an update offer. Older builds reported just the version name.
+// The devices with Beetle's app, each once, the one heard from last first. Signing out and in again, or putting the
+// app on anew, makes a new entry here and leaves the old one until nothing was heard of it for 60 days (SEEN): of
+// those the last one counts, as it says what is on the device now.
+export function appsOf(carbon) {
+  const seen = new Set();
+  return devicesOf(read(carbon)).reverse().map(([, d]) => ({ platform: d.platform || 'android', name: d.name, model: d.model, kind: kindOf(d), version: d.app || null, code: d.app_code || null, os: d.os || null, seen_at: d.seen_at }))
+    .sort((a, b) => (b.seen_at || '').localeCompare(a.seen_at || ''))
+    .filter((d) => { const one = [d.kind, d.name, d.model].join('|'); return !seen.has(one) && seen.add(one); });
+}
+// Whether a newer one waits for it: newer than what it has, on a system that takes it.
+export const waitsFor = (d, release) => !!release && newer({ name: d.version, code: d.code }, { name: release.versionName, code: release.versionCode }) && fits(d.os, release.minOS);
+
+// What a page on the web may say of their apps: a newer one waits. A page can't tell which of their Macs it is on, and one
+// that is behind says so itself. So the page speaks only when it is sure: when all of theirs that could take the new
+// one are behind. Who has which version is in Settings (versions.js, appsFor).
 // `computers`: { macos, windows }, each the newest there is (versions.js).
 export function appStatus(carbon, release, ios, computers = {}) {
-  const devices = devicesOf(read(carbon));
-  const version = release?.versionName;
-  const behind = numericVersion(version) && Number.isSafeInteger(release.versionCode) && devices.some(([, d]) =>
-    d.platform === 'android' && (d.app_code ? d.app_code < release.versionCode
-      : numericVersion(d.app) && compareVersion(d.app, version) < 0));
-  const appleBehind = ios && devices.some(([, d]) => {
-    if (!isApple(d) || !numericVersion(d.app) || !osVersion(d.os) || compareVersion(osVersion(d.os), osVersion(ios.minOS)) < 0) return false;
-    const order = compareVersion(d.app, ios.versionName);
-    return order < 0 || (order === 0 && d.app_code && d.app_code < ios.versionCode);
-  });
-  const later = (platform) => { const v = computers?.[platform]; return v && devices.some(([, d]) => d.platform === platform && d.app_code && d.app_code < v.versionCode && (!v.minOS || !osVersion(d.os) || compareVersion(osVersion(d.os), osVersion(v.minOS)) >= 0)) ? v.versionName : null; };
-  const [mac, windows] = [later('macos'), later('windows')];
-  return { installed: devices.length > 0, ...(behind ? { androidUpdate: version } : {}), ...(appleBehind ? { iosUpdate: ios.versionName } : {}), ...(mac ? { macosUpdate: mac } : {}), ...(windows ? { windowsUpdate: windows } : {}) };
+  const all = appsOf(carbon);
+  const waits = (platform, out) => {
+    // An iPhone that doesn't say its system may have one TestFlight refuses: it is left out, as one that is too old.
+    const theirs = out ? all.filter((d) => d.platform === platform && fits(d.os, out.minOS) && (platform !== 'ios' || osVersion(d.os))) : [];
+    return theirs.length && theirs.every((d) => waitsFor(d, out)) ? out.versionName : null;
+  };
+  const [android, iphone, mac, windows] = [numericVersion(release?.versionName) ? waits('android', release) : null, waits('ios', ios), waits('macos', computers?.macos), waits('windows', computers?.windows)];
+  return { installed: all.length > 0, ...(android ? { androidUpdate: android } : {}), ...(iphone ? { iosUpdate: iphone } : {}), ...(mac ? { macosUpdate: mac } : {}), ...(windows ? { windowsUpdate: windows } : {}) };
 }
 export const hasApp = (carbon) => appStatus(carbon).installed;
 
@@ -661,6 +671,8 @@ function device(body) {
     ...(signals ? { signals } : {}),
     // Its app shows a push marked `quiet` without a sound (attention.js): an older one always sounds.
     hushes: body.hushes === true,
+    // What its app opens the words in a push with (sealed.js). Nothing Beetle answers ever says it.
+    words_key: sealed.keyFrom(body.words_key),
     push: ios ? apple(body.push) : typeof body.push === 'string' && body.push.length > 20 && body.push.length < 4096 ? body.push : null,
     // Which of Apple's two push services its tokens are for: a build run from Xcode uses the development one.
     ...(ios ? { voip: apple(body.voip), widgets_push: apple(body.widgets_push), live_start: apple(body.live_start), env: body.env === 'development' ? 'development' : 'production' } : {}),
@@ -2729,7 +2741,8 @@ async function sendOn(carbon, key, data, { quiet = false, but = [], only = null,
   if (!able) kept.sending.set(key, going);
   const missed = await pushAll(carbon, (d, deviceId) => {
     if (but.includes(deviceId) || (only && !only.includes(deviceId)) || (able && !d.hushes)) return null;
-    return d.hushes && (quiet || (tablet(d) && phone && !only)) ? { ...data, quiet: true } : data;
+    const said = d.words_key && data.type === 'message' ? sealed.seal(d.words_key, carbon, data, feed.listOf(carbon)?.find((i) => i.key === key)) : null;
+    return { ...data, ...(d.hushes && (quiet || (tablet(d) && phone && !only)) ? { quiet: true } : {}), ...(said ? { words: said } : {}) };
   }, item ? { urgent: true, show: true, ttl: 3600, collapse: data.item } : { replaces: `${key}|${data.at}` }).catch((e) => { console.error('[beetle] a push:', e); return []; });
   // Google or Apple did not take it: it waits for those phones, and is tried again (lookAt), for a day.
   if (kept.sending.get(key) === going) kept.sending.delete(key);
@@ -2865,6 +2878,7 @@ export function setAttention(session, body) {
 }
 
 function wasRead(carbon, key) {
+  sealed.forget(carbon, key);
   const kept = attention.keptFor(carbon);
   const waited = kept.waits.delete(key);                           // read where they are: the phone never hears of it
   const told = kept.told.delete(key);
@@ -2880,14 +2894,19 @@ export function onFeed(carbon, k, e) {
     const en = e.entry;
     if (en.role === 'user' && !e.cid) wasRead(carbon, e.key);      // answered, where no one says what is read
     if (!['silicon', 'other'].includes(en.role) || en.error) return;
-    const at = Date.parse(en.at) || Date.now();
+    const at = Date.parse(en.at) || undefined;                     // one that doesn't say when is not given a time it never had: the phone would look for it there
     const kept = attention.keptFor(carbon);
-    kept.last.set(e.key, Math.max(at, kept.last.get(e.key) || 0));
+    kept.last.set(e.key, Math.max(at || Date.now(), kept.last.get(e.key) || 0));
     if (feed.onScreen(carbon, e.cid)) { attention.save(carbon); return; }            // they are reading it on a page now
     if (mutes.muted(carbon, e.key)) { attention.save(carbon); return; }              // a muted chat is never pushed (mutes.js): the phone hears of it when it next looks
-    // Only that something came, and in which chat: the words, and who sent them, reach the phone
-    // from Beetle itself (the app asks for its list of chats), never through Google's servers.
+    // Only that something came, and in which chat: the words, and who sent them, reach the phone from Beetle
+    // itself (the app asks for the chat), or in the push so that only the phone can read them (sealed.js).
+    sealed.keep(carbon, e.key, en);
     arrived(carbon, e.key, { type: 'message', key: e.key, at });
+  } else if (e.type === 'message' && e.entry && e.changed) {
+    sealed.edited(carbon, e.key, e.entry);
+  } else if (e.type === 'message.gone') {
+    sealed.gone(carbon, e.key, e.id);
   } else if (e.type === 'rail' && e.item?.cid && (!e.stale || e.item.last)) {
     const kept = attention.keptFor(carbon);
     const at = Date.parse(e.item.last?.at || '');                   // not a number when it says no time: then it is believed
@@ -2901,6 +2920,7 @@ export function onFeed(carbon, k, e) {
     if (at < known) return;
     wasRead(carbon, e.item.key);
   } else if (e.type === 'rail.gone' && e.key) {
+    sealed.forget(carbon, e.key);
     const kept = attention.keptFor(carbon);
     if (kept.waits.delete(e.key)) attention.save(carbon);
   } else if (e.type === 'call.ring' && e.call?.ringid) {

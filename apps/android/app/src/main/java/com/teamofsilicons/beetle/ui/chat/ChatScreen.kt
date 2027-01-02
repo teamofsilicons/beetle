@@ -105,10 +105,14 @@ import com.teamofsilicons.beetle.open.rememberOpener
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.teamofsilicons.beetle.ui.AskSheet
 import com.teamofsilicons.beetle.data.Attachment
+import com.teamofsilicons.beetle.data.CallCard
+import com.teamofsilicons.beetle.data.CallLog
 import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Outgoing
+import com.teamofsilicons.beetle.data.WorkRuns
 import com.teamofsilicons.beetle.data.json
+import com.teamofsilicons.beetle.data.number
 import com.teamofsilicons.beetle.data.pinsNow
 import com.teamofsilicons.beetle.data.str
 import com.teamofsilicons.beetle.net.Api
@@ -127,6 +131,7 @@ import com.teamofsilicons.beetle.ui.Screen
 import com.teamofsilicons.beetle.ui.Sheet
 import com.teamofsilicons.beetle.ui.SheetItem
 import com.teamofsilicons.beetle.ui.CallBar
+import com.teamofsilicons.beetle.ui.CallGoingBar
 import com.teamofsilicons.beetle.ui.TopBar
 import com.teamofsilicons.beetle.ui.Type
 import com.teamofsilicons.beetle.ui.Ui
@@ -143,7 +148,8 @@ private sealed interface Item {
     data class Day(override val id: String, val text: String) : Item
     data class Divider(override val id: String, val text: String) : Item
     data class Msg(override val id: String, val e: Entry, val first: Boolean, val last: Boolean, val receipt: String?) : Item
-    data class Work(override val id: String, val e: Entry) : Item
+    data class Work(override val id: String, val turns: List<Entry>) : Item
+    data class Rang(override val id: String, val call: CallCard) : Item
     data class Pending(override val id: String, val o: Outgoing) : Item
     data class Busy(override val id: String) : Item
     data class Stuck(override val id: String, val b: com.teamofsilicons.beetle.data.Blocked) : Item
@@ -187,7 +193,8 @@ private fun OwnIcon(b: OwnButton, inBox: Boolean = false) {
     else com.teamofsilicons.beetle.ui.Button(b.label, b.run, if (inBox) Modifier.height(boxHeight()) else Modifier, look = Look.Ghost, shape = row ?: Shapes.control)
 }
 
-private fun build(m: ChatModel): List<Item> {
+/** [leaving]: the silicon's row is on its way out (see [LeavingLive]). */
+private fun build(m: ChatModel, leaving: Boolean = false): List<Item> {
     val out = ArrayList<Item>()
     // A silicon that can't think says so where it would be working (ui/chat/Blocked.kt); the turns that
     // failed for it since the unanswered message give their own error lines up to that one line.
@@ -196,18 +203,30 @@ private fun build(m: ChatModel): List<Item> {
     val lastMine = list.lastOrNull { it.mine && it.bubbly }?.id
     val used = HashSet<String>()
     var prevAt: String? = null
+    // The calls, where they happened: one between two messages ends the run they are in (ui/chat/CallRow.kt).
+    val calls = CallLog.among(m.calls.shown, list.map { it.at })
+    fun rang(i: Int) = calls[i]?.forEach { c ->
+        if (prevAt == null || !When.sameDay(prevAt, c.at)) out.add(Item.Day("day-${c.ringid}", When.dayLine(c.at)))
+        prevAt = c.at
+        out.add(Item.Rang("call-${c.ringid}", c))
+    }
     for ((i, e) in list.withIndex()) {
+        rang(i)
+        // Said where its run began: what comes after has a day of its own when one went by meanwhile.
+        val run = (out.lastOrNull() as? Item.Work)?.turns
+        if (run != null && WorkRuns.together(run.last(), e)) { out[out.lastIndex] = Item.Work("w-${run[0].id}", run + e); continue }
         if (prevAt == null || !When.sameDay(prevAt, e.at)) out.add(Item.Day("day-${e.id}", When.dayLine(e.at)))
         prevAt = e.at ?: prevAt
         if (e.role == "divider") { out.add(Item.Divider("dv-${e.id}", e.text.ifBlank { "New session" })); continue }      // /new-session, say
-        if (!e.bubbly) { if ("activity" !in m.custom.now.hidden || e.errorText != null) out.add(Item.Work("w-${e.id}", e)); continue }
-        val before = list.getOrNull(i - 1)?.takeIf { it.bubbly }
-        val after = list.getOrNull(i + 1)?.takeIf { it.bubbly }
+        if (!e.bubbly) { if ("activity" !in m.custom.now.hidden || e.errorText != null) out.add(Item.Work("w-${e.id}", listOf(e))); continue }
+        val before = list.getOrNull(i - 1)?.takeIf { it.bubbly && calls[i] == null }
+        val after = list.getOrNull(i + 1)?.takeIf { it.bubbly && calls[i + 1] == null }
         val receipt = if (e.id == lastMine) when (e.status) { "read" -> "Read"; "delivered" -> "Delivered"; "sent" -> "Sent"; else -> null } else null
         out.add(Item.Msg(rowKey(e, used), e, before == null || !sameRun(before, e), after == null || !sameRun(e, after), receipt))
     }
+    rang(list.size)
     m.outbox.forEach { if (it.nonce !in used) out.add(Item.Pending("o-${it.nonce}", it)) }
-    if (m.live != null) out.add(Item.Busy("live")) else if (stuck != null) m.blocked?.let { out.add(Item.Stuck("stuck", it)) }
+    if (m.live != null || (leaving && out.lastOrNull() is Item.Work)) out.add(Item.Busy("live")) else if (stuck != null) m.blocked?.let { out.add(Item.Stuck("stuck", it)) }
     // In a silicon's own chat only it can be typing, and while it works its own row has the dots (web/tab/tab.js typingRow).
     if (m.typing.isNotEmpty() && !(m.silicon && m.live != null)) out.add(Item.Typing("typing", m.typing.values))
     return out
@@ -319,6 +338,7 @@ fun ChatScreen(
     var plus by remember { mutableStateOf(false) }
     // The picker for writing, opened at one of its kinds, with the words a GIF is looked for by ("/gif cats").
     var picking by remember { mutableStateOf<Pair<WriteKind, String>?>(null) }
+    var desk by remember { mutableStateOf<String?>(null) }
     var models by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var recording by remember(key) { mutableStateOf(false) }
@@ -378,7 +398,9 @@ fun ChatScreen(
         m.notice = null
     }
 
-    val items by remember(m) { derivedStateOf { build(m) } }
+    val leaving = remember(m) { LeavingLive() }
+    val items by remember(m) { derivedStateOf { build(m, leaving.last != null) } }
+    leaving.Follow(m.live)
     // What is pinned here: read when the chat opens, and again when a pin of a message on hand changes.
     var menu by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf<String?>(null) }
@@ -401,6 +423,9 @@ fun ChatScreen(
             if (lit == id) lit = null
         }
     }
+    // Found from the group's own page (ui/GroupPage.kt): shown here.
+    val sent = com.teamofsilicons.beetle.ui.JumpTo.at
+    LaunchedEffect(sent, m.loading) { if (sent?.first == key && !m.loading) { com.teamofsilicons.beetle.ui.JumpTo.at = null; jump(sent.second) } }
     // The one other party of the chat, once the list (or the silicon itself) says who that is.
     val other = when { m.group -> null; m.silicon || m.item != null -> m.who; else -> null }
     // Sample the old layout before LazyColumn anchors the visible key in the new list.
@@ -436,7 +461,7 @@ fun ChatScreen(
         m.typing.isNotEmpty() -> "typing…"
         doing != null -> doing.say
         m.silicon -> when (m.state) { "running" -> "Active"; "starting" -> "Starting…"; "paused" -> "Paused"; "stopped" -> "Stopped"; "crashed", "error", "failed" -> "Stopped working"; null -> null; else -> m.state?.replaceFirstChar { it.uppercase() } }
-        m.group -> m.info?.members?.count { !it.pending && !it.deleted }?.let { "$it people" }
+        m.group -> m.info?.number?.words
         else -> null
     }
 
@@ -446,6 +471,10 @@ fun ChatScreen(
     val own = m.custom.now
     val look = remember(own.theme) { lookOf(own.theme) }
     fun shows(part: String) = part !in own.hidden
+    // A call of this chat, opened from its card; and calling again from there, where the chat can be called at all.
+    var past by remember { mutableStateOf<CallCard?>(null) }
+    val rings = !bubble && shows("call") && apps.of("ring") != com.teamofsilicons.beetle.open.Apps.DENIED
+    fun ringAgain(video: Boolean) = call(video = video && films[key] == true)
     var panel by rememberSaveable(key) { mutableStateOf<String?>(null) }
     fun host(p: ChatPanel) = PanelHost(
         m.custom, p.id, look.accent ?: Ui.accent, m::called, Beetle.repo.me.value?.account?.id.orEmpty(),
@@ -492,6 +521,11 @@ fun ChatScreen(
         }
         // A bubble floats over other apps, and beside the list of chats the list has it.
         if (!bubble && LocalConfiguration.current.screenWidthDp < 640) CallBar()
+        // A call goes on in this group: they can come onto it at any time.
+        val open by Beetle.calls.open.collectAsState()
+        val onCall = Beetle.calls.now.collectAsState().value?.over == false
+        if (!onCall && m.group) open.firstOrNull { it.key == key }?.let { CallGoingBar(it) { call() } }
+        if (!bubble && m.silicon) com.teamofsilicons.beetle.ui.SiliconAskCards(m.who.id, nav)
         own.banners.forEach { BannerStrip(it, host(it)) }
         if (features.pins && pinned.isNotEmpty()) PinnedBar(pinned, pinAt, { e -> pinAt = (pinAt + 1).mod(pinned.size); jump(e.id) }) { finding = "pins" }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -513,7 +547,7 @@ fun ChatScreen(
                             it.e, it.first, it.last, m.group, other, m::name, it.receipt,
                             onLong = { e, where -> if (held == null) { Feel.tick(context); held = Held(e.id, it.first, it.last, where) } },
                             // A picture or a video has its own viewer; any other file opens in the sheet (and is downloaded where the sheet can't take it).
-                            onOpen = { a -> if (a.kind in listOf("image", "gif", "video")) viewing = a else if (!opener.file(a)) opener.download(a) },
+                            onOpen = { a -> if (a.sticker != null) desk = a.sticker.pack.takeIf { features.stickerPacks && it.isNotBlank() } else if (a.kind in listOf("image", "gif", "video")) viewing = a else if (!opener.file(a)) opener.download(a) },
                             selecting = sel.isNotEmpty(), picked = it.e.id in sel,
                             onPick = { e -> sel = if (e.id in sel) sel - e.id else sel + e.id },
                             onReact = { e, ask -> if (reactable(e)) { Feel.tick(context); m.react(e.id, ask) } },
@@ -522,9 +556,10 @@ fun ChatScreen(
                             onEdited = { e -> e.code?.let { code -> editsOf = "${m.base}/chat/messages/${Api.enc(code)}/edits" } },
                             trouble = m.trouble(it.e.id), onRetry = { c -> Changes.retry(c.id) }, onUndo = { c -> Changes.undo(c.id) },
                         ) }
-                        is Item.Work -> WorkLine(it.e)
-                        is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.kind in listOf("image", "gif", "video")) viewing = a })
-                        is Item.Busy -> m.live?.let { l -> LiveRow(l, m.who) }
+                        is Item.Work -> WorkLine(it.turns)
+                        is Item.Rang -> CallRow(it.call, features.joinCall, if (rings) ({ ringAgain(it.call.video && it.call.how != "going") }) else null) { focusManager.clearFocus(); past = it.call }
+                        is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.sticker == null && a.kind in listOf("image", "gif", "video")) viewing = a })
+                        is Item.Busy -> leaving.Row(m.live, m.who)
                         is Item.Stuck -> StuckRow(it.b) { opener.home() }
                         is Item.Typing -> TypingRow(it.names)
                     }
@@ -607,6 +642,7 @@ fun ChatScreen(
         if (Build.VERSION.SDK_INT >= 30) SheetItem(Ph.PictureInPicture, "Float over other apps") { menu = false; float() }
         SheetItem(Ph.Info, "Chat info") { menu = false; nav.go(Screen.Info(key)) }
     }
+    past?.let { c -> CallPastSheet(c, m.title, if (rings) ({ video -> past = null; ringAgain(video) }) else null) { past = null } }
     when (finding) {
         "search" -> SearchSheet(ReplyReceiver.pathOf(key), m.title, { finding = null; jump(it.id) }) { finding = null }
         "pins" -> PinsSheet(pins, pinned, m.title, { finding = null; jump(it.id) }, { m.pin(it, false) }) { finding = null }
@@ -624,23 +660,39 @@ fun ChatScreen(
 
     if (plus) Sheet({ plus = false }) {
         besides.drop(2).forEach { b -> SheetItem(glyphOr(b.icon, Ph.SquaresFour), b.label) { plus = false; b.run() } }
-        if (shows("attach")) {
-            SheetItem(Ph.Camera, "Take photo") { plus = false; capture(Shot.Photo) }
-            SheetItem(Ph.VideoCamera, "Record video") { plus = false; capture(Shot.Video) }
-            SheetItem(Ph.Image, "Photos and videos") { plus = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-            SheetItem(Ph.Paperclip, "File") { plus = false; files.launch(arrayOf("*/*")) }
+        // The chosen file's link goes in where the caret is, as a word of its own.
+        fun put(link: String) {
+            val before = m.input.text.take(m.input.selection.start.coerceIn(0, m.input.text.length))
+            m.insertText((if (before.isEmpty() || before.last().isWhitespace()) "" else " ") + link + " ")
         }
-        if (shows("attach") && !m.guest && apps.of("briefcase") != com.teamofsilicons.beetle.open.Apps.DENIED) SheetItem(Ph.Briefcase, "From Briefcase") {
+        PlusGrid(Plus.entries.filter {
+            when (it) {
+                Plus.Photos, Plus.File, Plus.Camera, Plus.Video -> shows("attach")
+                Plus.Briefcase -> shows("attach") && !m.guest && apps.of("briefcase") != com.teamofsilicons.beetle.open.Apps.DENIED
+                Plus.Document -> shows("attach") && !m.guest && apps.apps["write"]?.state == "allowed"
+                Plus.Table -> shows("attach") && !m.guest && apps.apps["calc"]?.state == "allowed"
+                Plus.Gif -> features.gifs && shows("gif")
+                Plus.Sticker -> features.stickers && shows("gif")
+                Plus.Voice -> shows("voice")
+                Plus.Emoji -> shows("emoji")
+            }
+        }) {
             plus = false
-            // The chosen file's link goes in where the caret is, as a word of its own.
-            opener.pick { link ->
-                val before = m.input.text.take(m.input.selection.start.coerceIn(0, m.input.text.length))
-                m.insertText((if (before.isEmpty() || before.last().isWhitespace()) "" else " ") + link + " ")
+            when (it) {
+                Plus.Photos -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                Plus.File -> files.launch(arrayOf("*/*"))
+                Plus.Camera -> capture(Shot.Photo)
+                Plus.Video -> capture(Shot.Video)
+                Plus.Briefcase -> opener.pick(::put)
+                Plus.Document, Plus.Table -> scope.launch {
+                    try { makeDoc(it == Plus.Table).let { link -> put(link); opener.link(link) } } catch (e: ApiError) { Toast.makeText(context, e.saying, Toast.LENGTH_LONG).show() }
+                }
+                Plus.Gif -> picking = WriteKind.Gif to ""
+                Plus.Sticker -> picking = WriteKind.Sticker to ""
+                Plus.Voice -> mic()
+                Plus.Emoji -> picking = WriteKind.Emoji to ""
             }
         }
-        if (features.gifs && shows("gif")) SheetItem(Ph.Gif, "GIF") { plus = false; picking = WriteKind.Gif to "" }
-        if (features.stickers && shows("gif")) SheetItem(Ph.Sticker, "Sticker") { plus = false; picking = WriteKind.Sticker to "" }
-        if (shows("emoji")) SheetItem(Ph.Smiley, "Emoji") { plus = false; picking = WriteKind.Emoji to "" }
     }
     if (starting) com.teamofsilicons.beetle.ui.AskSheet(Ph.NotePencil, "Start fresh?", "${m.title} starts over with a clear head. The messages stay here.", "Start fresh", { starting = false; m.fresh() }, { starting = false })
     picking?.let { (start, words) ->
@@ -652,8 +704,11 @@ fun ChatScreen(
             onEmoji = { e, image -> m.insertText(if (image != null) "$e " else e) },
             onGif = { g -> picking = null; m.attachGif(g) },
             onSticker = { s -> picking = null; m.sticker(s) },
+            onStickerAsk = if (features.stickerPacks) { ask -> picking = null; desk = ask } else null,
         )
     }
+    // A new sticker, or a pack's page. One that was made waits in the picker, open at its pack.
+    desk?.let { StickerDesk(it, onMade = { desk = null; picking = WriteKind.Sticker to "" }) { desk = null } }
     reactingTo?.let { id ->
         EmojiSheet(title = "React", onDismiss = { reactingTo = null }, onPick = { e, image ->
             // A pick adds: one that is already theirs stays as it is.
@@ -694,6 +749,7 @@ fun ChatScreen(
                 e.attachments.firstOrNull { it.kind == "file" || it.kind == "image" || it.kind == "video" || (it.kind == "audio" && !it.voice) }?.let { a ->
                     add(MenuItem(Ph.DownloadSimple, "Save ${a.name.ifBlank { "file" }}") { opener.download(a) })
                 }
+                e.attachments.firstOrNull()?.sticker?.pack?.takeIf { features.stickerPacks && it.isNotBlank() }?.let { p -> add(MenuItem(Ph.Sticker, "Sticker pack") { desk = p }) }
                 menuExtra?.invoke(e)?.let(::addAll)
                 own.at("message").forEach { a -> add(MenuItem(glyphOr(a.icon, Ph.Circle), a.label) { act(a, e.id) }) }
                 if (Act.Info in acts) {

@@ -51,7 +51,7 @@ class CallNoticeTest {
         // The first one's yes is still theirs.
         me = "c:dev"
         always(n)
-        assertEquals(mapOf("c:dev" to 2, "c:ana" to 2), kept.yes)
+        assertEquals(mapOf("c:dev" to CallNotice.NOW, "c:ana" to CallNotice.NOW), kept.yes)
     }
 
     @Test fun `with nobody signed in there is no yes, and none is kept`() {
@@ -64,7 +64,11 @@ class CallNoticeTest {
     @Test fun `a yes to another notice than today's doesn't count`() {
         val kept = Kept()
         kept.yes["c:dev"] = CallNotice.NOW - 1
-        never(CallNotice(kept) { me })
+        val n = CallNotice(kept) { me }
+        never(n)
+        assertTrue(n.before)
+        me = "c:ana"
+        assertFalse(n.before)
     }
 
     @Test fun `it is looked up at each request, not when the call began`() {
@@ -88,7 +92,7 @@ class CallNoticeTest {
 
     @Test fun `the words are the same in every Beetle`() {
         assertEquals("Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.", CallNotice.RECORDED)
-        assertEquals("Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.", CallNotice.HEARD)
-        assertEquals("This has changed: silicons can now see video on calls.", CallNotice.CHANGED)
+        assertEquals("Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.", CallNotice.HEARD)
+        assertEquals("This has changed: silicons can now see video and shared screens on calls.", CallNotice.CHANGED)
     }
 }

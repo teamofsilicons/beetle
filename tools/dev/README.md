@@ -23,7 +23,8 @@ What both keep lies in `.claude/dev-data`, which git leaves out.
 
 ## A Silicon Ring to try calls against
 
-`fakering.mjs` stands in for Silicon Ring on 4796. It prints the line that starts a Beetle against it.
+`fakering.mjs` stands in for Silicon Ring on 4796. It prints the line that starts a Beetle against it. It has a few calls that are over, with recordings
+and what was said; its first lines say how to add one.
 
 ```bash
 node tools/dev/fakering.mjs

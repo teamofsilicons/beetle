@@ -37,4 +37,8 @@ jobs:
         run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
       - name: Test macOS app
         working-directory: apps/macos
-        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
+        run: xcodebuild -project Beetle.xcodeproj -scheme Beetle -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/mac.xcresult" test
+      # (One of the tests cuts the log short: what failed is read from Xcode's own record.)
+      - name: What failed
+        if: failure()
+        run: xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/mac.xcresult" | grep -E '"(failureText|testIdentifierString|passedTests|failedTests)"' || true

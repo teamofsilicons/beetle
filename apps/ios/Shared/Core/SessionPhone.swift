@@ -13,6 +13,8 @@ extension Config {
         let fm = FileManager.default
         return fm.containerURL(forSecurityApplicationGroupIdentifier: group) ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     }
+    /// Only this app's, for what it keeps open: iOS ends an app that falls asleep holding a database in the shared folder.
+    static var own: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     /// Pictures from the network, which the app's widgets and notifications show too.
     static var pictures: URL {
         (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) ?? FileManager.default.temporaryDirectory).appendingPathComponent("Library/Caches/pictures", isDirectory: true)
@@ -50,6 +52,8 @@ extension Prefs {
     /// The wording of the call notice now (CallNotice). Another number asks everybody again.
     /// Whether `who` said yes to that wording on this phone: each account for itself, also after signing out and in again.
     func agreedToCalls(_ who: Owner?) -> Bool { noticeKey(who).map { d.integer(forKey: $0) == CallNotice.version } ?? false }
+    /// They said yes to an older one: what is new is said first.
+    func agreedToOlderNotice(_ who: Owner?) -> Bool { recordingConsent || noticeKey(who).map { (1..<CallNotice.version).contains(d.integer(forKey: $0)) } ?? false }
     func agreeToCalls(_ who: Owner?, _ yes: Bool = true) {
         guard let k = noticeKey(who) else { return }
         if yes { d.set(CallNotice.version, forKey: k) } else { d.removeObject(forKey: k) }

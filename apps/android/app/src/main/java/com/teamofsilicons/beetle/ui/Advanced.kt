@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.data.Blueprint
@@ -106,14 +105,6 @@ fun AdvancedParts(m: CreateModel, bp: Blueprint) {
     val apps = m.setup.apps ?: bp.apps.default
     var adding by remember { mutableStateOf(false) }
     Part(m, "apps", "Apps", "What it can use. Messages, calls and shared files are always there.", m.setup.apps != null, { m.setup = m.setup.copy(apps = null) }) { Chips(apps, { id -> m.setup = m.setup.apps(apps - id, bp) }) { adding = true } }
-
-    // It takes the silicon's own key, which is better pasted at a desk: the web has the page for it.
-    val web = LocalUriHandler.current
-    Card(Modifier.padding(top = 26.dp)) {
-        ListRow("Bring one you already have", detail = "One you made before, here or somewhere else. Opens Beetle in the browser.", icon = Ph.ArrowSquareOut, divider = false) {
-            runCatching { web.openUri("${Beetle.api.base}/#/new") }.onFailure { Told.say("There is no browser on this phone.") }
-        }
-    }
 
     picking?.let { name ->
         val from = bp.minds.first { it.name == name }.model

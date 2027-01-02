@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-enum ChatPlus { case photos, camera, video, file, briefcase, gif, sticker, draw, voice, model }
+enum ChatPlus { case photos, camera, video, file, briefcase, document, sheet, gif, sticker, draw, voice, model }
 
 /// The composer's text box, for whoever wants the keyboard up or down.
 @MainActor
@@ -138,6 +138,10 @@ struct ChatInput: UIViewRepresentable {
         v.isScrollEnabled = false
         v.showsVerticalScrollIndicator = false
         v.autocapitalizationType = .sentences
+        // Words stay as they were typed: one that looks wrong is underlined, never changed.
+        v.autocorrectionType = .no
+        v.inlinePredictionType = .no
+        v.spellCheckingType = .yes
         // The box is for the carbon's own words: no writing assistant over it. Spelling and dictation stay.
         if #available(iOS 18.0, *) { v.writingToolsBehavior = .none }
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -298,7 +302,7 @@ struct ChatComposer: View {
                     }
                     .accessibilityLabel("\(issue). Retry draft sync")
                 }
-                if !m.suggestions.isEmpty { ChatSuggestionList(m: m).transition(.opacity) }
+                if let first = m.suggestions.first, first.kind != "emoji" { ChatSuggestionList(m: m).transition(.opacity) }
                 if let e = m.editing {
                     banner("Editing", e.snippet, cancel: "Cancel") { m.endEdit() }
                 } else if let r = m.reply {
@@ -311,6 +315,14 @@ struct ChatComposer: View {
         .animation(.snappy(duration: 0.22), value: m.reply)
         .animation(.snappy(duration: 0.22), value: m.editing)
         .animation(.snappy(duration: 0.2), value: m.suggestions.isEmpty)
+        .overlay(alignment: .top) {
+            // Over the thread, not pushing it: what ":" finds, right above the box.
+            Color.clear.frame(height: 0).overlay(alignment: .bottom) {
+                if m.suggestions.first?.kind == "emoji", !recorder.recording {
+                    ChatEmojiStrip(m: m).padding(.horizontal, 8).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
+                }
+            }
+        }
         .animation(.snappy(duration: 0.22), value: recorder.recording)
     }
 
@@ -346,7 +358,7 @@ struct ChatComposer: View {
 
     private var attach: some View {
         Group {
-            ChatAttachSheet(briefcase: !m.guest && Access.shared.offers("briefcase"), gifs: Beetle.repo.features.gifs && !m.standard.hides("gif"), stickers: Beetle.repo.features.stickers && !m.standard.hides("gif"), onPhotos: onPhotos) { next = $0 }
+            ChatAttachSheet(all: ChatAdd.offered(in: m, without: ChatAttachSheet.camera ? [] : [.camera, .video]), onPhotos: onPhotos) { next = $0 }
         }
         // Another picker comes up only once this one is gone.
         .onDisappear { if let p = next { next = nil; onPlus(p) } }
@@ -448,7 +460,7 @@ private struct ChatSuggestionList: View {
     var body: some View {
         let list = m.suggestions
         VStack(alignment: .leading, spacing: 0) {
-            Text(list.first?.kind == "command" ? "Commands" : list.first?.kind == "emoji" ? "Emoji" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2)
+            Text(list.first?.kind == "command" ? "Commands" : "People").type(Txt.tiny).padding(.leading, 16).padding(.top, 8).padding(.bottom, 2)
             ScrollViewReader { scroll in
               ScrollView {
                 VStack(spacing: 0) {
@@ -457,13 +469,7 @@ private struct ChatSuggestionList: View {
                         let lit = m.keyed && m.suggestionAt == s
                         Button { m.pick(s) } label: {
                             HStack(spacing: 12) {
-                                if let who = s.who { Avatar(who, size: 28) } else if let image = s.image {
-                                    RemoteImage(image, pixels: 84, fit: true) { Color.clear }.frame(width: 24, height: 24).frame(width: 28, height: 28)
-                                } else if s.kind == "emoji" {
-                                    Text(verbatim: s.id).font(.system(size: 22)).fixedSize().frame(width: 28, height: 28)
-                                } else {
-                                    PhIcon(s.icon ?? Ph.caretRight, size: 20, tint: Ui.secondary).frame(width: 28, height: 28)
-                                }
+                                if let who = s.who { Avatar(who, size: 28) } else { PhIcon(s.icon ?? Ph.caretRight, size: 20, tint: Ui.secondary).frame(width: 28, height: 28) }
                                 Text(verbatim: s.title).type(Txt.label).lineLimit(1)
                                 Text(verbatim: s.detail).type(Txt.small).lineLimit(1)
                                 Spacer(minLength: 0)

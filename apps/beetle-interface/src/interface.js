@@ -20,6 +20,7 @@ Buttons and panels, on the web, Mac, Windows, Android and iPhone
                     (--opens PANEL | --sends TEXT | --tells) [--color C] [--on desktop|mobile]
   beetle-interface panel put ID (FILE | -) [--title T] [--icon I] [--place sheet|sidebar|banner] [--on desktop|mobile]
                                                 FILE is JSON: beetle-interface docs standard has examples
+                                                They can make a sidebar wider and put it away. --no-resize, --no-toggle: not this one
   beetle-interface action rm ID | panel rm ID
   beetle-interface theme set accent=violet --everywhere      also: bg bubble reply
   beetle-interface hide model call --everywhere
@@ -28,6 +29,7 @@ Buttons and panels, on the web, Mac, Windows, Android and iPhone
 HTML, on the web only
   beetle-interface components [NAME]            Silicon UI parts to use in it: <sx-button>, <sx-card>, <sx-tabs>…
   beetle-interface block put ID [--slot SLOT] [--title T] [--order N] (FILE | - | --text HTML)
+                                                --slot sidebar is beside the chat: --no-resize and --no-toggle here too
   beetle-interface block rm ID                  take a block away
   beetle-interface block ls
   beetle-interface css  (set|append) (FILE | - | --text CSS)      restyle anything
@@ -158,9 +160,13 @@ async function run({ cmd, sub, args, flags, login, fail, readContent }) {
   // --title, --icon… over what the file says.
   const given = (names) => Object.fromEntries(names.filter((n) => typeof flags[n] === 'string').map((n) => [n, flags[n]]));
 
+  // A sidebar they can make wider and put away, or not: --no-resize, --no-toggle, and --resize, --toggle for later.
+  const side = () => Object.fromEntries(['resize', 'toggle'].flatMap((k) => (flags[`no-${k}`] ? [[k, false]] : flags[k] ? [[k, true]] : [])));
+  const stays = (x) => [x.resize === false && 'one width', x.toggle === false && 'always there'].filter(Boolean).map((w) => `, ${w}`).join('');
+
   const actionLine = (a) => `${a.id.padEnd(16)} “${a.label}” in the ${a.place === 'composer' ? 'message box' : a.place === 'message' ? 'menu of a message' : 'header'}, ${a.opens ? `opens ${a.opens}` : a.sends ? `sends “${a.sends}”` : 'tells you'}${a.on ? `, ${a.on} only` : ''}${a.by && flags.group ? ` (${a.by})` : ''}`;
-  const panelLine = (p) => `${p.id.padEnd(16)} “${p.title}”, ${{ sheet: 'opened by an action', sidebar: 'a column beside the messages', banner: 'along the top' }[p.place]}${p.on ? `, ${p.on} only` : ''}${p.by && flags.group ? ` (${p.by})` : ''}`;
-  const blockLine = (b) => `${b.id.padEnd(20)} ${b.slot.padEnd(18)} ${b.html.length} characters${b.title ? `  "${b.title}"` : ''}${b.by && flags.group ? ` (${b.by})` : ''}`;
+  const panelLine = (p) => `${p.id.padEnd(16)} “${p.title}”, ${{ sheet: 'opened by an action', sidebar: 'a column beside the messages', banner: 'along the top' }[p.place]}${stays(p)}${p.on ? `, ${p.on} only` : ''}${p.by && flags.group ? ` (${p.by})` : ''}`;
+  const blockLine = (b) => `${b.id.padEnd(20)} ${b.slot.padEnd(18)} ${b.html.length} characters${stays(b)}${b.title ? `  "${b.title}"` : ''}${b.by && flags.group ? ` (${b.by})` : ''}`;
   const look = async () => { const d = await call('GET', '/custom'); saw(d); return d; };
 
   switch (cmd) {
@@ -258,7 +264,7 @@ async function run({ cmd, sub, args, flags, login, fail, readContent }) {
       if (sub === 'rm') return said(await change('DELETE', `/panels/${id(name)}`), `Panel ${name} removed`);
       if (sub !== 'put') fail('Say put, rm, show or ls: beetle-interface panel put trip trip.json --title Goa');
       const source = flags.file || rest[1];
-      const settings = given(['title', 'icon', 'place', 'color', 'on']);
+      const settings = { ...given(['title', 'icon', 'place', 'color', 'on']), ...side() };
       let item;
       if (source || typeof flags.text === 'string') {
         const got = json(source, 'A panel');
@@ -267,7 +273,7 @@ async function run({ cmd, sub, args, flags, login, fail, readContent }) {
         // Only a new title, icon or place for one that is there.
         const was = (await look()).standard.panels.find((p) => p.id === name);
         if (!was) fail('What is in it? Give a JSON file.', 'beetle-interface docs standard has examples.');
-        if (!Object.keys(settings).length) fail('Nothing to change.', 'Give a JSON file, or --title, --icon, --place, --on.');
+        if (!Object.keys(settings).length) fail('Nothing to change.', 'Give a JSON file, or --title, --icon, --place, --on, --no-resize, --no-toggle.');
         item = { ...was, ...settings };
       }
       const d = await change('PUT', `/panels/${id(name)}`, { item });
@@ -301,7 +307,7 @@ async function run({ cmd, sub, args, flags, login, fail, readContent }) {
       if (sub === 'show') { const d = await look(); const b = d.blocks.find((x) => x.id === name); if (!b) fail(`There is no block “${name}” for ${who(d)}.`); return process.stdout.write(b.html); }
       if (sub === 'rm') return said(await change('DELETE', `/blocks/${id(name)}`), `Block ${name} removed`);
       if (sub !== 'put') fail('Say put, rm or ls: beetle-interface block put notes --slot sidebar FILE');
-      const body = { html: readContent(flags, flags.file || rest[1]), slot: flags.slot || 'sidebar', title: flags.title || '', order: Number(flags.order) || 0 };
+      const body = { html: readContent(flags, flags.file || rest[1]), slot: flags.slot || 'sidebar', title: flags.title || '', order: Number(flags.order) || 0, ...side() };
       return said(await change('PUT', `/blocks/${id(name)}`, body), `Block ${name} is in ${body.slot}`);
     }
     case 'hide': case 'unhide': {

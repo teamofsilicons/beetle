@@ -21,7 +21,11 @@
 //   calls { ringing, on, offers }               right after hello: the calls ringing the carbon now, the ones they are on,
 //                                               and the ones sent to this device
 //   call.on { on }                              the calls they are on, as that changes (oncall.js)
+//   call.open { open }                          the calls of a group that go on without them, to join, as that changes (ringing.js)
 //   call.ring { call }, call.gone { ringid, reason }   a call started or stopped ringing them (ringing.js)
+//   call.log { key, cid, call }                 a call of a chat was placed, goes on with others or is over: `call` as GET .../calls
+//                                               gives it (calllog.js), put in the chat where it happened
+//   call.recording { ringid }                   a recording they asked back from Ring's archive is there
 //   call.moved { ringid, device, to, client }   a call they are on went to another of their devices (`client`: the Beetle it went to)
 //   call.offer { offer, here }, call.offer.gone { ringid, reason, here }   a call is sent to one of their devices, `here`: this one
 //   attention { how, rings }                    how this page or app notifies them from now on: `aloud`, `quiet`
@@ -39,9 +43,11 @@ import * as attention from './attention.js';
 import * as auth from './auth.js';
 import * as dm from './dm.js';
 import * as chats from './chats.js';
+import * as calllog from './calllog.js';
 import * as rail from './rail.js';
 import * as whose from './interface-whose.js';
 import * as ringing from './ringing.js';
+import * as links from './group-links.js';
 import * as oncall from './oncall.js';
 import * as social from './social.js';
 import * as sup from './supervisor.js';
@@ -49,7 +55,7 @@ import { bad, id } from './util.js';
 
 const SSE = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' };
 const TAB = /^[\w-]{1,64}$/;
-const CHANGES = new Set(['renamed', 'description_changed', 'picture_changed', 'members_changed', 'owners_changed']);
+const CHANGES = new Set(['renamed', 'description_changed', 'picture_changed', 'members_changed', 'owners_changed', 'permissions_changed']);
 const TYPING = new Set(['typing', 'recording_voice']);
 const LIST_EVERY = 5 * 60000 - 5000;        // the list is read anew this often while a page is open, and when someone is back at one
 const hubs = new Map();                   // carbon id -> what is live for them
@@ -114,7 +120,7 @@ function open(session, tab, req, res, says = false) {
     if (stream.closed || hub.closed) return;
     send(stream, { type: 'hello', dm: hub.dm });
     const install = auth.installOf(stream.session);
-    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install) });
+    send(stream, { type: 'calls', ringing: ringing.now(hub.carbon, install), on: oncall.here(hub.carbon, install, ringing.ongoing(hub.carbon)), offers: ringing.offers(hub.carbon, install), open: ringing.open(hub.carbon) });
     send(stream, { type: 'doings', doings: doings(hub) });
     stream.ready = true;
     settle(hub);
@@ -158,6 +164,14 @@ export function itemOf(carbon, key) {
   return raw ? JSON.parse(raw) : null;
 }
 
+// Whether they are using Beetle now, on any of their devices.
+export const isThere = (carbon) => [...(hubs.get(carbon)?.streams || [])].some((s) => attention.isHere(s));
+// Tells their open pages and apps something about a chat in their list.
+export function sayTo(carbon, event) {
+  const hub = hubs.get(carbon);
+  const key = hub && rail.keyOf(hub.session, event.cid);
+  if (key) emit(hub, { ...event, key });
+}
 // Whether a page (not a phone's kept stream) has this DM conversation on screen.
 export const onScreen = (carbon, cid) => !!cid && [...(hubs.get(carbon)?.streams || [])].some((s) => !s.sink && s.focus === cid && attention.sees(s));
 // The carbon's list of chats as their pages were last told it, while any are open.
@@ -305,6 +319,7 @@ function stop(hub) {
   hub.offDm?.();                                    // the DM loop itself stays half a minute, for a page that reloads
   hub.offRings?.();                                 // so does Ring's socket
   hub.offRings = null;
+  calllog.forget(hub.carbon);
   for (const off of hub.sups.values()) off();
   hub.sups.clear();
   for (const t of hub.typing.values()) { t.stopped = true; clearTimeout(t.timer); }
@@ -356,9 +371,25 @@ function followRings(hub) {
     // A Beetle that took it without saying which it is (an app from before `client`) must not let go of it.
     else if (e.type === 'moved') each({ type: 'call.moved', ringid: e.ringid, device: e.device, to: e.to, ...(e.client ? { client: e.client } : {}) }, (s) => e.client || !e.install || !at(s, e.install));
     else if (e.type === 'on') each((s) => ({ type: 'call.on', on: oncall.here(hub.carbon, auth.installOf(s.session), e.on) }));
+    else if (e.type === 'open') each({ type: 'call.open', open: e.open });
     else if (e.type === 'offer') each((s) => ({ type: 'call.offer', offer: e.offer, ...about(s) }));
+    else if (e.type === 'log.recording') each({ type: 'call.recording', ringid: e.ringid });
+    else if (e.type.startsWith('log')) calllog.heard(hub.session, e, (call) => { if (call) logged(hub, call, each); soon(hub); });
     else if (e.type === 'offer.gone') each((s) => ({ type: 'call.offer.gone', ringid: e.ringid, reason: e.reason, to: e.to, ...about(s) }));
   });
+  // Ring's socket was still open from before (a page that loaded again): nothing reads the calls for that one.
+  if (ringing.hears(hub.carbon)) { const [l] = ringSignIns(hub); if (l) calllog.heard(l.session, { type: 'log.read' }, () => soon(hub)); }
+}
+
+// A call changed: the chat it belongs to has it where it happened. Missed with that chat in front of them, it is no news.
+function logged(hub, call, each) {
+  if (hub.closed) return;
+  const place = calllog.placeOf(hub.session, call, rail.groupOfThese(hub.session));
+  const chat = rail.chatOfCall(hub.session, place);
+  if (!chat) return;
+  const item = calllog.view(hub.session, call, place);
+  if (item.how === 'missed' && chat.cid && focused(hub, chat.cid)) calllog.seen(hub.carbon, [item.ringid]);
+  if (calllog.news(hub.carbon, item)) each({ type: 'call.log', ...chat, call: item });
 }
 
 // ---------- the list of chats: what changed since the pages were last told ----------
@@ -528,7 +559,7 @@ async function onDm(hub, page) {
       if (/^invit/.test(e.change || '')) invitations = true;
       if (e.change === 'read' && !(Number(e.unread_count) > 0)) hub.unsaw.delete(cid);
       if (e.change === 'read') rail.patchRead(session, cid, e.unread_count, e.last_read_message_id);
-      else if (e.change === 'left' || e.change === 'removed') { rail.drop(session, cid); soon(hub); } else {
+      else if (e.change === 'left' || e.change === 'removed') { if (e.change === 'removed') links.sentOut(cid, session.account.id); rail.drop(session, cid); soon(hub); } else {
         const key = rail.keyOf(session, cid);
         if (key && CHANGES.has(e.change)) {
           if (!byChat.has(cid)) byChat.set(cid, { key, events: [] });
@@ -605,6 +636,7 @@ function setFocus(hub, stream, cid) {
 // A chat that comes on screen is read: what arrived while it was out of sight is marked read, up
 // to its newest message. (What arrives while it stays on screen is marked in onMessage.)
 function readOnSight(hub, cid) {
+  if (calllog.saw(hub.carbon, rail.keyOf(hub.session, cid))) rail.changed(hub.carbon);      // its missed calls
   if (!hub.dm || hub.closed || rail.waiting(hub.session, cid)) return;    // a request: who wrote is not told
   const unsaw = hub.unsaw.get(cid);
   if (unsaw) { hub.unsaw.delete(cid); chats.markRead(signIn(hub), cid, [unsaw]); }

@@ -97,6 +97,7 @@ enum CallStage {
             _ = calls.incoming
             _ = calls.card
             _ = calls.expanded
+            _ = calls.adding
             _ = calls.elsewhere
             _ = calls.offered
             _ = calls.showsVideo
@@ -129,6 +130,8 @@ enum CallStage {
             }
         }
         if scene != .full { model.drag = 0 }
+        // The list of people to add is gone: the app's own window takes the keyboard again.
+        if !calls.adding, let w = window, w.isKeyWindow { w.windowScene?.windows.first { !$0.isHidden && $0.windowLevel == .normal }?.makeKey() }
         (window?.rootViewController as? CallHostController)?.dark = scene == .full && calls.incoming == nil && calls.card == nil && calls.seesVideo
         window?.rootViewController?.view.accessibilityViewIsModal = scene == .full
 
@@ -206,8 +209,8 @@ private final class CallWindow: UIWindow {
         CallStage.takes(point) ? super.hitTest(point, with: event) : nil
     }
 
-    /// Never the key window: typing and the status bar stay with the app underneath.
-    override var canBecomeKey: Bool { false }
+    /// Typing and the status bar stay with the app underneath, but for the search in the list of people to add.
+    override var canBecomeKey: Bool { Beetle.calls.adding }
 }
 
 struct CallStageView: View {

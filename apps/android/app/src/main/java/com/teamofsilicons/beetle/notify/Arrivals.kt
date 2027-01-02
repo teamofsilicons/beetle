@@ -3,6 +3,7 @@ package com.teamofsilicons.beetle.notify
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -14,7 +15,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.teamofsilicons.beetle.Beetle
 import com.teamofsilicons.beetle.R
 import com.teamofsilicons.beetle.data.Entry
@@ -23,11 +23,15 @@ import com.teamofsilicons.beetle.data.Rail
 import com.teamofsilicons.beetle.data.RailItem
 import com.teamofsilicons.beetle.data.Repo
 import com.teamofsilicons.beetle.data.Who
+import com.teamofsilicons.beetle.net.ApiError
 import com.teamofsilicons.beetle.ui.When
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** One line of a chat's notification. [place] is only a stand-in ("New message"), until its words can be read. */
@@ -43,11 +47,16 @@ sealed interface Arrival {
     data object Unknown : Arrival
 }
 
+/** What a chat's notification that is up still lacks: the words of what came from [since] on (null: none), or a [face] whose photo did not load. */
+data class Missing(val key: String, val since: Long?, val face: Boolean, val posted: Long)
+
 /**
- * From "something came in this chat, at this moment" to what the notification says. A push carries no
- * words, so they never pass through Google: the phone reads them from Beetle itself.
+ * From "something came in this chat, at this moment" to what the notification says. A push has no words that
+ * Google could read: they come in it locked for this phone alone ([Sealed]), or the phone reads them from Beetle itself.
+ * Android gives a push a few seconds, often with no network in the first of them. What can't be read by
+ * then goes up as "New message" under the chat's own name and face, and [ArrivedWorker] goes on until it has its words.
  *
- * The message is read from the chat (`…/chat?peek=1`, which marks nothing read), and only the chat's
+ * Read from Beetle, the message is read from the chat (`…/chat?peek=1`, which marks nothing read), and only the chat's
  * name, face and mute from the list of chats. The list alone is not enough: Beetle pushes before its
  * list has the message, so its newest line can still be the one before, the carbon's own, or none.
  */
@@ -68,9 +77,10 @@ object Arrivals {
 
     /**
      * What came, from what could be read: the chat's messages ([entries], null when they could not be
-     * read), the list ([chats], likewise), and the chat as the phone last [knew] it.
+     * read), the list ([chats], likewise), and the chat as the phone last [knew] it. [others]: the chats it knew, for
+     * the names and faces of who wrote, when the list could not be read.
      */
-    fun read(key: String, at: Long?, entries: List<Entry>?, chats: List<RailItem>?, knew: RailItem?): Arrival {
+    fun read(key: String, at: Long?, entries: List<Entry>?, chats: List<RailItem>?, knew: RailItem?, others: List<RailItem>? = null): Arrival {
         val listed = chats?.firstOrNull { it.key == key }
         val item = listed ?: knew
         if (item?.muted == true) return Arrival.Quiet
@@ -79,7 +89,7 @@ object Arrivals {
         // The list is only to be believed about this message once it has it.
         val caughtUp = last != null && lastAt != null && (at == null || lastAt >= at)
         if (caughtUp && listed.unread == 0) return Arrival.Quiet
-        val people = chats ?: listOfNotNull(knew)
+        val people = chats ?: others ?: listOfNotNull(knew)
         if (entries != null) {
             val lines = lines(entries, at, people)
             if (lines.isNotEmpty()) {
@@ -130,73 +140,163 @@ object Arrivals {
         return gaps.replace(t, "\n\n").trim().take(2_000)
     }
 
-    /** What the notification held ([before]) with what came: each message once, stand-ins gone once there are words, the newest kept. */
-    fun merge(before: List<Line>, add: List<Line>): List<Line> {
-        val real = add.any { !it.place }
-        val kept = if (real) before.filter { !it.place } else before
-        val new = add.filter { n -> kept.none { (it.at == n.at && it.text == n.text) || (n.place && it.place) } }
-        return (kept + new).takeLast(MOST)
+    /**
+     * What the notification held ([before]) with what came: each message once, the newest kept. What stood in for
+     * words goes once all that came from its moment on was read ([since]: from when on [add] has everything).
+     */
+    fun merge(before: List<Line>, add: List<Line>, since: Long? = add.filter { !it.place }.minOfOrNull { it.at }): List<Line> {
+        val kept = if (since == null) before else before.filter { !it.place || it.at < since }
+        val new = add.filter { n -> kept.none { same(it, n) || (n.place && it.place) } }
+        // Words that were missing go where they belong, before what came after them.
+        return (kept + new).let { all -> if (kept.size < before.size) all.sortedBy { it.at } else all }.takeLast(MOST)
     }
+
+    /** One message, also where a push had room for only the start of it. */
+    private fun same(a: Line, b: Line): Boolean =
+        a.at == b.at && (a.text == b.text || ((a.text.endsWith("…") || b.text.endsWith("…")) && a.text.take(40) == b.text.take(40)))
 
     /** The carbon as one more of the [chats], so a mention of them reads as their name too. */
     fun withMe(chats: List<RailItem>): List<RailItem> = Beetle.repo.me.value?.account?.let { chats + RailItem(key = "me", kind = "carbon", id = it.id, title = it.name) } ?: chats
 
     // ---------- asking Beetle ----------
 
+    /** For the few seconds of a push: how long Beetle is asked before something has to show. */
+    private const val PUSH = 7_000L
+    /** One that comes this long after its message was held up on its way: it may have been read elsewhere, so Beetle is asked first. */
+    private const val LATE = 60_000L
+    /** A chat read for this long with nothing in it from that moment on: it was taken back. */
+    private const val TAKEN_BACK = 2_500L
+    private const val DAY = 86_400_000L
+    private const val HOUR = 3_600_000L
+
+    /** When Beetle last could not be reached: one more push right after doesn't wait as long, or the next would come too late. */
+    @Volatile private var missedAt = 0L
+    /** Chats that were read and had nothing from that moment on, and since when. */
+    private val empty = ConcurrentHashMap<String, Long>()
+
     /**
-     * Tells of a push, or of what this phone saw come itself; [hush]: without a sound. When Beetle can't be asked
-     * before Android ends the push's few seconds, a job takes over ([ArrivedWorker]).
+     * Tells of a push, with what it [said], or of what this phone saw come itself; [hush]: without a sound. When
+     * the words can't be had before Android ends the push's few seconds, a job goes on ([ArrivedWorker]).
      */
-    suspend fun arrived(key: String, at: Long?, hush: Boolean) {
-        if (withTimeoutOrNull(8_000) { find(key, at, hush, rounds = 3) } != true) ArrivedWorker.start(Beetle.app, key, at, hush)
+    suspend fun arrived(key: String, at: Long?, hush: Boolean, said: Sealed? = null) {
+        // An earlier message of this chat may still lack its words: they are read together.
+        val since = at?.let { t -> Beetle.notifier.missing().firstOrNull { it.key == key }?.since?.let { minOf(it, t) } ?: t }
+        val late = at != null && System.currentTimeMillis() - at > LATE
+        var told = said != null && !late && tell(key, at, hush, said)
+        if (!told || said?.whole != true || since != at) {
+            val now = SystemClock.elapsedRealtime()
+            val settled = ask(key, since, hush, if (told || said != null) 3_000 else if (missedAt > 0 && now - missedAt < 20_000) 1_500 else PUSH)
+            if (!settled) missedAt = SystemClock.elapsedRealtime()
+            if (!settled && !told) told = said != null && tell(key, at, hush, said)
+            if (!settled && !told) return standIn(key, at, hush, said?.chat)
+        }
+        again()
+    }
+
+    /** What a push said itself. False when it has no words that are new. */
+    private suspend fun tell(key: String, at: Long?, hush: Boolean, said: Sealed): Boolean {
+        val chats = Beetle.repo.rail.value.items
+        return when (val a = read(key, at, said.entries, null, Beetle.repo.item(key) ?: said.chat, withMe(chats))) {
+            is Arrival.Tell -> { Beetle.notifier.messages(key, a.title, a.group, a.face, a.lines, hush, since = if (said.whole) at else a.lines.first().at); true }
+            Arrival.Quiet -> true
+            Arrival.Unknown -> false
+        }
     }
 
     /** Whether what this phone found by itself, with no push to say so, comes without a sound now. */
     fun hushed(): Boolean = Tellings.hush(Beetle.here.how, Beetle.phone.pushes, Beetle.phone.state.value.attention?.phone == "always")
 
-    /** Asks up to [rounds] times and shows what came. True when that is settled. */
-    internal suspend fun find(key: String, at: Long?, hush: Boolean, rounds: Int, each: Long = 5_000): Boolean {
-        val owner = Beetle.store.current ?: return true
-        repeat(rounds) { i ->
-            if (i > 0) delay(700L * i)
-            val (entries, rail) = coroutineScope {
-                val chat = async { withTimeoutOrNull(each) { runCatching { Beetle.api.get("${ReplyReceiver.pathOf(key)}/chat?peek=1", History.serializer()).entries }.getOrNull() } }
-                val list = async { withTimeoutOrNull(each) { runCatching { Beetle.api.get("/api/rail", Rail.serializer()) }.getOrNull() } }
-                chat.await() to list.await()
-            }
-            if (owner != Beetle.store.current) return true
-            // The whole list was read: what was read elsewhere meanwhile goes from the shade.
-            rail?.let { Beetle.notifier.sweep(it) }
-            when (val a = read(key, at, entries, rail?.items?.let(::withMe), Beetle.repo.item(key))) {
-                is Arrival.Tell -> { Beetle.notifier.messages(key, a.title, a.group, a.face, a.lines, hush); return true }
-                Arrival.Quiet -> return true
-                Arrival.Unknown -> {}
-            }
+    /** Asks Beetle for what came in [key]'s chat from [at] on and shows it, trying again for as long as [within]. True when that is settled. */
+    private suspend fun ask(key: String, at: Long?, hush: Boolean, within: Long): Boolean =
+        patiently(within, SystemClock::elapsedRealtime) { left -> look(key, at, hush, left.coerceIn(1_000, 4_000)) }
+
+    /**
+     * Asks again and again until it is settled or [within] is up: soon at first, for a phone that just woke is often refused the
+     * network for a moment, then every [most].
+     */
+    internal suspend fun patiently(within: Long, clock: () -> Long, most: Long = 1_500, ask: suspend (left: Long) -> Boolean): Boolean {
+        val till = clock() + within
+        var pause = 250L
+        while (true) {
+            if (ask(till - clock())) return true
+            if (clock() + pause >= till) return false
+            delay(pause)
+            pause = minOf(pause * 2, most)
         }
-        return false
+    }
+
+    /** One look at Beetle, as long as [each]. [mend]: only what is up and lacks its words, which has made its sound. */
+    private suspend fun look(key: String, at: Long?, hush: Boolean, each: Long, mend: Boolean = false): Boolean {
+        val owner = Beetle.store.current ?: return true
+        var refused = false
+        val (entries, rail) = coroutineScope {
+            val chat = async {
+                withTimeoutOrNull(each) {
+                    try { Beetle.api.getFresh("${ReplyReceiver.pathOf(key)}/chat?peek=1", History.serializer()).entries } catch (e: ApiError) {
+                        // The chat is not theirs any more: nothing of it is told.
+                        if (e.status == 403 || e.status == 404 || e.status == 410) refused = true
+                        null
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
+            }
+            val list = async { withTimeoutOrNull(each) { runCatching { Beetle.api.getFresh("/api/rail", Rail.serializer()) }.getOrNull() } }
+            chat.await() to list.await()
+        }
+        if (owner != Beetle.store.current) return true
+        // The whole list was read: what was read elsewhere meanwhile goes from the shade.
+        rail?.let { Beetle.notifier.sweep(it) }
+        val a = read(key, at, entries, rail?.items?.let(::withMe), Beetle.repo.item(key), withMe(Beetle.repo.rail.value.items))
+        val asked = "$key $at"
+        if (a == Arrival.Unknown) {
+            if (entries == null && !refused) return false
+            val first = empty.getOrPut(asked) { SystemClock.elapsedRealtime() }
+            if (SystemClock.elapsedRealtime() - first < TAKEN_BACK) return false
+        }
+        empty.remove(asked)
+        if (a is Arrival.Tell) Beetle.notifier.messages(key, a.title, a.group, a.face, a.lines, hush, since = at, mend = mend)
+        else Beetle.notifier.unsaid(key)
+        return true
     }
 
     /** Beetle is out of reach for now: that something came, in which chat. Its words take this line's place. */
-    internal suspend fun standIn(key: String, at: Long?, hush: Boolean) {
-        val known = Beetle.repo.item(key)
+    private suspend fun standIn(key: String, at: Long?, hush: Boolean, chat: RailItem?) {
+        val known = Beetle.repo.item(key) ?: chat
         if (known?.muted == true) return
         val title = known?.title?.takeIf { it.isNotBlank() } ?: "Beetle"
         val who = known?.who ?: Who(id = key, name = title)
-        Beetle.notifier.messages(key, title, known?.isGroup == true, who, listOf(Line(who, PLACE, at ?: System.currentTimeMillis(), place = true)), hush)
+        // A push that doesn't say when: what came just before it is what it tells of.
+        Beetle.notifier.messages(key, title, known?.isGroup == true, who, listOf(Line(who, PLACE, at ?: (System.currentTimeMillis() - 30_000), place = true)), hush)
+        ArrivedWorker.start(Beetle.app)
+    }
+
+    /** Something may have changed (a push came, the screen went on, the app opened): what still lacks its words or its face is asked for anew. */
+    fun again() { if (lacking().isNotEmpty()) ArrivedWorker.start(Beetle.app) }
+
+    /** What is up and lacks something, for as long as it is worth asking. */
+    private fun lacking(): List<Missing> = System.currentTimeMillis().let { now -> Beetle.notifier.missing().filter { (it.since != null && now - it.since < DAY) || (it.face && now - it.posted < HOUR) } }
+
+    /** Gives everything that is up the words and the faces it lacks. True when nothing lacks any more. */
+    internal suspend fun mend(): Boolean {
+        if (Beetle.store.current == null) return true
+        val all = lacking()
+        coroutineScope {
+            all.map { m -> async { if (m.since == null || look(m.key, m.since, hush = true, each = 8_000, mend = true)) { if (m.face) Beetle.notifier.faces(m.key) } } }.awaitAll()
+        }
+        if (all.isEmpty()) return true
+        // Android shows what was just posted a moment later.
+        delay(300)
+        return lacking().isEmpty()
     }
 }
 
-/** A message whose words could not be read in the moment its push had: read as soon as there is a way to Beetle. */
+/**
+ * Goes on for what could not be read in the moment its push had, all chats at once: as soon as there is a way to Beetle, and then
+ * again and again, until nothing that is up says "New message". What is up is its list, so one that is swiped away is done.
+ */
 class ArrivedWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val key = inputData.getString("key") ?: return Result.success()
-        val at = inputData.getLong("at", 0).takeIf { it > 0 }
-        val hush = inputData.getBoolean("hush", false)
-        // Signed out, or someone else signed in meanwhile: not theirs to see.
-        if (Beetle.store.current?.accountId != inputData.getString("for")) return Result.success()
-        if (Arrivals.find(key, at, hush, rounds = 3, each = 12_000)) return Result.success()
-        if (runAttemptCount == 0) Arrivals.standIn(key, at, hush)
-        return if (runAttemptCount < 8) Result.retry() else Result.success()
+        delay(300)
+        return if (Arrivals.patiently(50_000, SystemClock::elapsedRealtime, most = 8_000) { Arrivals.mend() }) Result.success() else Result.retry()
     }
 
     /** Before Android 12 such a job runs as a foreground service, which has to say something. */
@@ -209,15 +309,14 @@ class ArrivedWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     companion object {
         private const val ID = 41
 
-        fun start(context: Context, key: String, at: Long?, hush: Boolean) {
-            val owner = Beetle.store.current ?: return
+        /** From the start: at once when there is a network, whatever an earlier one had come to. */
+        fun start(context: Context) {
             val work = OneTimeWorkRequestBuilder<ArrivedWorker>()
-                .setInputData(workDataOf("key" to key, "at" to (at ?: 0L), "for" to owner.accountId, "hush" to hush))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
                 .build()
-            runCatching { WorkManager.getInstance(context).enqueueUniqueWork("beetle-arrived-$key", ExistingWorkPolicy.APPEND_OR_REPLACE, work) }
+            runCatching { WorkManager.getInstance(context).enqueueUniqueWork("beetle-arrived", ExistingWorkPolicy.REPLACE, work) }
         }
     }
 }

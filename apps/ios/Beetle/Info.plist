@@ -121,6 +121,10 @@
 		<string>INSendMessageIntent</string>
 		<string>INStartCallIntent</string>
 	</array>
+	<key>RTCAppGroupIdentifier</key>
+	<string>group.com.teamofsilicons.beetle</string>
+	<key>RTCScreenSharingExtension</key>
+	<string>com.teamofsilicons.beetle.screen</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

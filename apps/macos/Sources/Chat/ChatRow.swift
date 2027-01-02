@@ -3,7 +3,8 @@ import SwiftUI
 /// One message: who said it (in a group), what it answers, what came with it, its words, and for the
 /// carbon's last one where it has got to. Its own way for each kind of attachment. While messages are
 /// being picked (`selecting`) a click anywhere on it picks it or lets it go, and nothing else on it answers.
-/// Under the pointer it offers a reaction, a reply and the rest; a right click has everything.
+/// Under the pointer it offers a reaction, a reply and the rest; a right click has everything (`ChatMenus`).
+/// The thread says where the pointer is and asks for the menu, so a row that only goes by has neither.
 struct ChatMessageRow: View, Equatable {
     var e: Entry
     var first: Bool
@@ -22,16 +23,20 @@ struct ChatMessageRow: View, Equatable {
     /// It was just gone to (a pin, a search): marked for a moment.
     var marked = false
 
-    @State private var over = false
+    /// The pointer is on it.
+    var over = false
+    /// VoiceOver is on.
+    var spoken = false
+
     @State private var picking = false
 
     nonisolated static func == (a: ChatMessageRow, b: ChatMessageRow) -> Bool {
         a.e == b.e && a.first == b.first && a.last == b.last && a.group == b.group && a.silicon == b.silicon && a.names.stamp == b.names.stamp
-            && a.receipt == b.receipt && a.selecting == b.selecting && a.picked == b.picked && a.acts == b.acts && a.wide == b.wide && a.marked == b.marked
+            && a.receipt == b.receipt && a.selecting == b.selecting && a.picked == b.picked && a.acts == b.acts && a.wide == b.wide && a.marked == b.marked && a.over == b.over && a.spoken == b.spoken
     }
 
     private var mine: Bool { e.mine }
-    private var sender: Who? { e.role == "silicon" && silicon != nil ? silicon : e.from }
+    var sender: Who? { e.role == "silicon" && silicon != nil ? silicon : e.from }
     private var showAvatar: Bool { group && !mine }
 
     var body: some View {
@@ -50,13 +55,11 @@ struct ChatMessageRow: View, Equatable {
                     .accessibilityAddTraits(.isButton)
             }
         }
-        .onHover { now in if now != over { over = now } }
-        .contextMenu { if !selecting { menu } }
         .animation(.snappy(duration: 0.22), value: selecting)
         // What holding a message offers, for VoiceOver: each as an action of its own.
         .accessibilityActions {
-            if !selecting {
-                ForEach(ChatActs.items(for: e, acts: acts, extra: on.extra)) { item in Button(item.title) { run(item) } }
+            if spoken, !selecting {
+                ForEach(ChatActs.items(for: e, acts: acts, extra: on.extra)) { item in Button(item.title) { on.run(item, e) } }
                 if ChatActs.reactable(e) {
                     ForEach(ChatActs.quick, id: \.self) { emoji in
                         Button(ChatActs.given(e).contains(emoji) ? "Take back \(emoji)" : "React with \(emoji)") { on.react(e, ChatActs.tapped(emoji, on: e)) }
@@ -65,57 +68,6 @@ struct ChatMessageRow: View, Equatable {
                 }
             }
         }
-    }
-
-    private func run(_ item: ChatActItem) {
-        if let act = item.act { on.act(act, e) } else if let a = item.save { on.share(a) } else if let i = item.iface { on.iface(i, e) }
-    }
-
-    /// Everything that can be done with it, as the system's own menu.
-    @ViewBuilder private var menu: some View {
-        if ChatActs.reactable(e) {
-            ControlGroup {
-                ForEach(ChatActs.quick, id: \.self) { emoji in Button(emoji) { on.react(e, ChatActs.tapped(emoji, on: e)) } }
-            }
-            .controlGroupStyle(.palette)
-            Button("More Reactions…") { on.act(.react, e) }
-            Divider()
-        }
-        ForEach(ChatActs.items(for: e, acts: acts)) { item in
-            if item.act == .select || item.act == .delete || item.act == .info { Divider() }
-            Button(item.title, role: item.danger ? .destructive : nil) { run(item) }
-        }
-        if !on.extra.isEmpty && !acts.isEmpty {
-            Divider()
-            ForEach(on.extra) { item in Button(item.title) { run(item) } }
-        }
-    }
-
-    /// Beside the bubble while the pointer is on it.
-    private var tools: some View {
-        HStack(spacing: 0) {
-            if ChatActs.reactable(e) {
-                IconBtn(Ph.smiley, "React", tint: Ui.textMuted, size: 26) { picking = true }
-                    .popover(isPresented: $picking, arrowEdge: .top) {
-                        HStack(spacing: 2) {
-                            ForEach(ChatActs.quick, id: \.self) { emoji in
-                                Button { picking = false; on.react(e, ChatActs.tapped(emoji, on: e)) } label: {
-                                    Text(emoji).font(.system(size: 20)).frame(width: 34, height: 34)
-                                        .background(ChatActs.given(e).contains(emoji) ? Ui.accentSubtle : .clear, in: Squircle(9))
-                                }
-                                .buttonStyle(RoundPress())
-                            }
-                            IconBtn(Ph.plus, "More", tint: Ui.textMuted, size: 34) { picking = false; on.act(.react, e) }
-                        }
-                        .padding(6)
-                    }
-            }
-            if acts.contains(.reply) { IconBtn(Ph.arrowBendUpLeft, "Reply", tint: Ui.textMuted, size: 26) { on.act(.reply, e) } }
-            Menu { menu } label: { PhIcon(Ph.dotsThree, size: 16, tint: Ui.textMuted).frame(width: 26, height: 26).aloneInMenu() }
-                .menuStyle(.button).buttonStyle(RoundPress()).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
-        }
-        .opacity((over || picking) && !selecting ? 1 : 0)
-        .allowsHitTesting(over || picking)
     }
 
     @ViewBuilder private var pin: some View {
@@ -127,21 +79,23 @@ struct ChatMessageRow: View, Equatable {
             if group && !mine && first {
                 Text(verbatim: sender?.label ?? "Someone").type(Txt.tiny.size(11.5)).padding(.leading, showAvatar ? 46 : 12).padding(.bottom, 2)
             }
-            HStack(alignment: .bottom, spacing: 6) {
-                if mine { tools; pin }
-                if showAvatar {
-                    ZStack(alignment: .bottomLeading) { if last, let sender { Avatar(sender, size: 28) } }.frame(width: 36, alignment: .leading)
+            BesideBubble(mine: mine) {
+                HStack(alignment: .bottom, spacing: 6) {
+                    if mine { pin }
+                    if showAvatar {
+                        ZStack(alignment: .bottomLeading) { if last, let sender { Avatar(sender, size: 28) } }.frame(width: 36, alignment: .leading)
+                    }
+                    ChatBubbleBody(e: e, first: first, last: last, silicon: silicon, names: names, wide: wide, on: on)
+                        .modifier(AtMost(width: wide)).fixedSize(horizontal: false, vertical: true)
+                        .allowsHitTesting(!selecting)
+                    if !mine { pin }
                 }
-                ChatBubbleBody(e: e, first: first, last: last, silicon: silicon, names: names, wide: wide - (showAvatar ? 42 : 0), on: on)
-                    .modifier(AtMost(width: wide - (showAvatar ? 42 : 0))).fixedSize(horizontal: false, vertical: true)
-                if !mine { pin; tools }
+                if (over || picking) && !selecting { ChatTools(e: e, acts: acts, on: on, picking: $picking) }
             }
             if !e.reactions.isEmpty {
                 ChatReactions(list: e.reactions, mine: mine, enabled: !selecting) { r in on.react(e, ChatActs.tapped(r)) }
-                    // Who gave what.
-                    .contextMenu { Button("Who Reacted") { on.act(.reactions, e) } }
                     .accessibilityAction(named: "Who reacted") { on.act(.reactions, e) }
-                    .frame(maxWidth: wide - (showAvatar ? 42 : 0), alignment: mine ? .trailing : .leading)
+                    .frame(maxWidth: wide, alignment: mine ? .trailing : .leading)
                     .padding(.leading, showAvatar ? 42 : 0).padding(.leading, mine ? 90 : 0).padding(.horizontal, 2).padding(.top, 3)
             }
             if mine, receipt != nil || wasEdited {
@@ -158,6 +112,80 @@ struct ChatMessageRow: View, Equatable {
             }
         }
         .animation(.easeOut(duration: 0.2), value: receipt)
+    }
+}
+
+/// Beside a bubble while the pointer is on it: a reaction, a reply and the rest.
+struct ChatTools: View {
+    var e: Entry
+    var acts: [ChatAct]
+    var on: ChatHandlers
+    /// Its little panel of reactions is open.
+    @Binding var picking: Bool
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if ChatActs.reactable(e) {
+                tool(Ph.smiley, "React") { picking = true }
+                    .popover(isPresented: $picking, arrowEdge: .top) {
+                        HStack(spacing: 2) {
+                            ForEach(ChatActs.quick, id: \.self) { emoji in
+                                Button { picking = false; on.react(e, ChatActs.tapped(emoji, on: e)) } label: {
+                                    Text(emoji).font(.system(size: 20)).frame(width: 34, height: 34)
+                                        .background(ChatActs.given(e).contains(emoji) ? Ui.accentSubtle : .clear, in: Squircle(9))
+                                }
+                                .buttonStyle(RoundPress())
+                            }
+                            IconBtn(Ph.plus, "More", tint: Ui.textMuted, size: 34) { picking = false; on.act(.react, e) }
+                        }
+                        .padding(6)
+                    }
+            }
+            if acts.contains(.reply) { tool(Ph.arrowBendUpLeft, "Reply") { on.act(.reply, e) } }
+            BeetleMenuButton("More") { ChatMenus.of(e, acts, on) } label: { open, over in
+                face(Ph.dotsThree).background(open ? Ui.pressed : over ? Ui.pressed.opacity(0.7) : .clear, in: Self.inner)
+            }
+        }
+        // As much room on every side between its edge, which is one point of it, and the button under the pointer; and
+        // corners that lie inside each other.
+        .padding(Self.room)
+        .background { Shapes.container.fill(Ui.raised).overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) } }
+    }
+
+    private static let room: CGFloat = 4
+    private static let inner = Squircle(Ui.rContainer - room)
+
+    private func face(_ icon: String) -> some View { PhIcon(icon, size: 17, tint: Ui.textMuted).frame(width: 28, height: 28) }
+    private func tool(_ icon: String, _ name: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { face(icon) }.buttonStyle(RoundPress(shape: Self.inner)).help(name).accessibilityLabel(name)
+    }
+}
+
+extension ChatHandlers {
+    func run(_ item: ChatActItem, _ e: Entry) {
+        if let a = item.act { act(a, e) } else if let a = item.save { share(a) } else if let i = item.iface { iface(i, e) }
+    }
+}
+
+/// A bubble at its side of the thread and, next to it, what the pointer on it offers: pushed back over its edge
+/// where there is no room left.
+private struct BesideBubble: Layout {
+    var mine: Bool
+
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let bubble = subviews.first else { return .zero }
+        let s = bubble.sizeThatFits(p)
+        return CGSize(width: max(s.width, p.width.map { $0.isFinite ? $0 : 0 } ?? 0), height: s.height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let bubble = subviews.first else { return }
+        let s = bubble.sizeThatFits(ProposedViewSize(width: b.width, height: nil))
+        bubble.place(at: CGPoint(x: mine ? b.maxX - s.width : b.minX, y: b.minY), proposal: ProposedViewSize(s))
+        guard subviews.count > 1 else { return }
+        let t = subviews[1].sizeThatFits(.unspecified)
+        let x = mine ? max(b.minX, b.maxX - s.width - 6 - t.width) : min(b.maxX - t.width, b.minX + s.width + 6)
+        subviews[1].place(at: CGPoint(x: x, y: b.minY + (s.height - t.height) / 2), proposal: ProposedViewSize(t))
     }
 }
 

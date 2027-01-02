@@ -7,6 +7,10 @@
   // How far Beetle's incoming-call banners reach into this frame: its notes make way for them.
   const setInset = (top) => document.documentElement.style.setProperty('--ringings-bottom', `${Math.max(0, Number(top) || 0)}px`);
   setInset(init.inset);
+  // How they like their chats, from Settings: the size of the words, and whether Return sends.
+  let look = {};
+  const setLook = (l) => { look = l || {}; if (look.text > 0) document.documentElement.style.setProperty('--chat-text', `${look.text}px`); };
+  setLook(init.look);
   const custom = init.custom || {};
   const features = init.features || {};
   const chatMode = init.mode === 'chat';                 // a person or a group, not one of the carbon's silicons
@@ -66,6 +70,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function el(tag, attrs = {}, ...kids) {
     const n = document.createElement(tag);
+    if (tag === 'textarea' || tag === 'input') n.setAttribute('autocorrect', 'off'); // words stay as typed
     for (const [k, v] of Object.entries(attrs)) {
       if (v == null || v === false) continue;
       if (k === 'class') n.className = v;
@@ -124,7 +129,6 @@
   }
   const exact = (iso) => { const t = tsOf(iso); return t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null; };
   const readWhen = (t) => { const n = daysAgo(t); return n === 0 ? clock(t) : n === 1 ? 'Yesterday' : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
-  const took = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`);
   const mmss = (sec) => { const t = Math.max(0, Math.round(sec)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const sizeOf = (n) => (!n ? '' : n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`
     : n < 1e12 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e12).toFixed(1)} TB`);
@@ -641,6 +645,7 @@
     get: (key) => state.storage[key],
     set(key, value) { if (value == null) delete state.storage[key]; else state.storage[key] = value; emit('storage', { key, value: value ?? null }); },
     tap: (body) => ask('tap', body),
+    beside: (id, show) => besideFor(id, show),
     send: (words) => Promise.resolve(beetle.send(words)).then(() => true, (e) => { toast(e.message); return false; }),
     open: (link) => ask('open', link).then((ok) => { if (!ok) window.open(link, '_blank', 'noopener'); }, () => window.open(link, '_blank', 'noopener')),
     nameOf: (id) => (id ? memberOf(id)?.name || (id === state.silicon.id ? nameOf() : id === state.me.id ? 'You' : id.replace(/^(c|si):/, '')) : ''),
@@ -653,13 +658,16 @@
   }) : null;
   const stdAct = (id, message = '') => Promise.resolve(init.threadOnly ? ask('standard', id, message) : std.act(id, message)).catch((e) => toast(e.message));
 
+  // The calls of the chat, between its messages (calls.js).
+  const calls = window.beetleCalls && features.callLog ? window.beetleCalls({ el, ic, ask, changed: () => renderThread(), join: !!features.joinCall }) : null;
+
   // Customized conversations run in a separate sandbox. Only the outer frame owns the
   // composer, uploads and drafts. Never relay arbitrary events or requests across this boundary.
   const threadEvents = new Set(['status', 'doing', 'message', 'message.gone', 'history', 'blocked', 'reaction', 'receipt', 'typing', 'shown', 'unavailable',
-    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'emoji.ready', 'jump']);
+    'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'look', 'inset', 'jump', 'call.log']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who']);
+    'pins', 'pin', 'lookIn', 'who', 'side', 'calls', 'callPast']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -725,7 +733,7 @@
     if (m.reply) {
       const p = pending.get(m.reply);
       pending.delete(m.reply);
-      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet, status: m.status || 0 })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
+      if (p) (m.error ? p.reject(Object.assign(new Error(m.error), { quiet: !!m.quiet, status: m.status || 0, code: m.code || '' })) : p.resolve(m.result));   // quiet: the carbon said no, nothing to tell them
       return;
     }
     if (m.event) {
@@ -736,6 +744,7 @@
 
   // ---------- the page ----------
   const refs = {};
+  const whoIsIn = () => state.members.filter((m) => !m.pending && !m.deleted && !m.legacy).map((m) => m.name || m.id).join(', ') || null;
   const hiddenPart = (name) => (custom.hidden || []).includes(name);
   // A built-in piece the silicon hid stays hidden, however late it is drawn.
   const part = (node) => { if (hiddenPart(node.dataset.part)) node.hidden = true; return node; };
@@ -807,7 +816,7 @@
     const settings = !chatMode && !guest;
     const group = chatMode && init.chat?.kind === 'group';
     // What used to sit under the name (a description, an id) is a tooltip now.
-    const tip = group ? state.members.map((m) => m.name || m.id).join(', ') || null
+    const tip = group ? whoIsIn()
       : [s.description, s.handle ? `@${s.handle}` : s.id].filter(Boolean).join('\n') || null;
     refs.status = chatMode ? null : el('span', { class: 'bt-status', 'data-part': 'status' }, el('span', { class: 'bt-dot' }), el('span', { class: 'bt-status-text' }));
     refs.name = el('span', { class: 'bt-name' }, name);
@@ -827,7 +836,8 @@
         refs.video = Object.assign(iconBtn('call', 'video-camera', `Video call ${name}`, `Video call ${name}`, () => beetle.call('video').catch((e) => toast(e.message)), ' bt-call bt-video-call'), { hidden: !state.video }),
         iconBtn('call', 'phone', `Call ${name}`, `Call ${name}`, () => beetle.call().catch((e) => toast(e.message)), ' bt-call'),
         // Everything else about the chat is in here: finding things in it, its model, muting, settings.
-        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three'))));
+        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three')),
+        refs.sideBtn = el('button', { class: 'bt-btn icon bt-side-btn', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('sidebar-simple'))));
 
     // The conversation, and what floats over it.
     refs.thread = el('div', { class: 'bt-thread', role: 'log', 'aria-label': 'Messages', 'aria-relevant': 'additions' });
@@ -847,7 +857,7 @@
       const mine = row.classList.contains('user');
       messageMenu(row, mine ? r.right : r.left, r.bottom + 6, mine, ev.currentTarget);
     } }, ic('dots-three'));
-    refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReply, refs.actReact, refs.actMore);
+    refs.acts = el('div', { class: 'bt-acts', role: 'toolbar', 'aria-label': 'Message', hidden: true }, refs.actReact, refs.actReply, refs.actMore);
     refs.messages = el('div', { class: 'bt-messages', 'data-part': 'messages' }, refs.thread, refs.acts);
     refs.newPill = el('button', { class: 'bt-new', type: 'button', hidden: true, onclick: () => toBottom(true) }, ic('arrow-down'), el('span', {}, 'New message'));
     refs.jump = el('button', { class: 'bt-jump', type: 'button', hidden: true, title: 'Latest messages', 'aria-label': 'Go to the latest messages', onclick: () => toBottom(true) }, ic('arrow-down'));
@@ -913,7 +923,7 @@
     refs.app = el('div', { id: 'app', class: `bt${chatMode ? ' bt-chat' : ''}${isGroup() ? ' bt-group' : ''}` },
       el('div', { 'data-slot': 'banner' }),
       header,
-      el('div', { class: 'bt-body' }, refs.main, el('aside', { class: 'bt-sidebar', 'data-slot': 'sidebar' })),
+      refs.body = el('div', { class: 'bt-body' }, refs.main, ...sideParts()),
       el('div', { 'data-slot': 'overlay' }));
     document.body.prepend(refs.app);
 
@@ -1021,6 +1031,99 @@
     put('composer-actions', std.buttons('composer', stdAct));
     put('banner', std.banners());
     put('sidebar', std.columns());
+    syncSide();
+  }
+
+  // ---------- the column beside the messages ----------
+  // What a silicon puts there, panels of the standard part or blocks of its own HTML, can be made wider and
+  // narrower, and put away and brought back. Beetle keeps how it was left, for this chat on this device
+  // (tabhost.js). A silicon can say no to either (`resize: false`, `toggle: false`): the column then stays as
+  // it is when everything in it says so.
+  const SIDE = { min: 220, max: 640, step: 16, messages: 360 };      // messages: the room they always keep
+  const sideOf = init.threadOnly ? 'blocks' : 'panels';                // a chat drawn as two frames has a column in each
+  const sideKept = { open: init.side?.[sideOf]?.open !== false, width: Number(init.side?.[sideOf]?.width) || 0 };     // 0: as wide as it is made
+  const sideMay = (what) => {
+    const all = [...(init.threadOnly || !std ? [] : std.sides()), ...(custom.blocks || []).filter((b) => b.slot === 'sidebar')];
+    return !all.length || all.some((x) => x[what] !== false);
+  };
+  const sideThere = () => !!refs.side?.isConnected && getComputedStyle(refs.side).display !== 'none';     // something is in it, and there is room for it
+  const sideMost = () => Math.max(SIDE.min, Math.min(SIDE.max, refs.body.clientWidth - SIDE.messages));
+  const keepSide = () => ask('side', sideOf, { ...sideKept }).catch(() => {});
+  function sideParts() {
+    refs.side = el('aside', { class: 'bt-sidebar', 'data-slot': 'sidebar' });
+    const grip = el('div', { class: 'bt-side-grip', role: 'separator', tabindex: '0', hidden: true, 'aria-label': 'Resize side panel', 'aria-orientation': 'vertical', 'aria-valuemin': SIDE.min, title: 'Drag to resize · Double-click to reset' });
+    // Where the top bar is hidden, or is not in this frame, the way back is on the edge itself.
+    refs.sideTab = el('button', { class: 'bt-side-tab', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('caret-right'));
+    refs.sideGrip = grip;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      const end = e.clientX + refs.side.offsetWidth;
+      const was = sideKept.width;
+      grip.setPointerCapture(e.pointerId);
+      refs.body.classList.add('sizing');
+      grip.onpointermove = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const wanted = end - ev.clientX;
+        sideKept.open = !(wanted < SIDE.min / 2 && sideMay('toggle'));      // dragged to the edge it is put away
+        sideKept.width = sideKept.open ? Math.round(Math.max(SIDE.min, Math.min(sideMost(), wanted))) : was;      // brought back, it is as wide as before
+        syncSide();
+      };
+    });
+    grip.addEventListener('lostpointercapture', () => { grip.onpointermove = null; refs.body.classList.remove('sizing'); syncSide(); keepSide(); });
+    grip.addEventListener('dblclick', () => { sideKept.width = 0; syncSide(); keepSide(); });
+    grip.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && sideMay('toggle')) { e.preventDefault(); toggleSide(); return; }
+      const now = refs.side.offsetWidth;
+      const to = { ArrowLeft: now + SIDE.step, ArrowRight: now - SIDE.step, Home: SIDE.min, End: sideMost() }[e.key];
+      if (to == null) return;
+      e.preventDefault();
+      sideKept.width = Math.max(SIDE.min, Math.min(sideMost(), to));
+      syncSide();
+      keepSide();
+    });
+    // A silicon's own script fills it or empties it, and the window gets wider or narrower.
+    new MutationObserver(syncSide).observe(refs.side, { childList: true });
+    if ('ResizeObserver' in window) requestAnimationFrame(() => new ResizeObserver(syncSide).observe(refs.body));
+    return [grip, refs.sideTab, refs.side];
+  }
+  function syncSide() {
+    const { side, sideGrip: grip, sideTab: tab, sideBtn: btn, body } = refs;
+    if (!side || !body?.isConnected) return;
+    const there = sideThere();
+    const sizes = sideMay('resize');
+    const puts = there && sideMay('toggle');
+    const away = puts && !sideKept.open;
+    side.style.width = sizes && sideKept.width ? `${Math.min(sideMost(), sideKept.width)}px` : '';
+    side.style.marginRight = away ? `${-side.offsetWidth}px` : '';
+    side.toggleAttribute('data-away', away);
+    side.inert = away;
+    grip.hidden = !there || !sizes || (away && !body.classList.contains('sizing'));
+    if (!grip.hidden) { grip.setAttribute('aria-valuemax', sideMost()); grip.setAttribute('aria-valuenow', side.offsetWidth); }
+    const words = away ? 'Show side panel' : 'Hide side panel';
+    for (const b of [btn, tab]) { b.title = words; b.setAttribute('aria-label', words); b.setAttribute('aria-expanded', String(!away)); }
+    btn.hidden = !puts;
+    tab.hidden = !puts || btn.offsetParent !== null;
+  }
+  let sideMoves = 0;
+  function toggleSide(open = !sideKept.open) {
+    const focused = refs.sideGrip === document.activeElement || refs.side.contains(document.activeElement);
+    sideKept.open = open;
+    refs.side.classList.add('moving');
+    clearTimeout(sideMoves);
+    sideMoves = setTimeout(() => refs.side.classList.remove('moving'), 400);
+    syncSide();
+    keepSide();
+    if (focused && !open) (refs.sideTab.hidden ? refs.sideBtn : refs.sideTab).focus({ preventScroll: true });
+  }
+  // A button that opens a panel of the column: it is brought into view, or the column put away when it is. Says
+  // whether there is a column; without one the panel opens over the chat.
+  function besideFor(id, show) {
+    if (!sideThere()) return false;
+    const away = refs.side.hasAttribute('data-away');
+    if (away || (!show && sideMay('toggle'))) toggleSide(away);
+    if (!refs.side.hasAttribute('data-away')) [...refs.side.children].find((n) => n.dataset.panel === id)?.scrollIntoView({ block: 'nearest' });
+    return true;
   }
 
   function mountBlocks() {
@@ -1041,6 +1144,7 @@
       if (b.title) box.prepend(el('h3', { class: 'bt-block-title' }, b.title));
       slot.append(box);
     }
+    syncSide();
   }
 
   const STATE_WORDS = { running: 'Online', starting: 'Starting', paused: 'Paused', stopped: 'Stopped', crashed: 'Stopped' };
@@ -1124,10 +1228,14 @@
     menu?.remove();
     menu = null;
     document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('wheel', rolled, true);
     opener?.setAttribute('aria-expanded', 'false');
     opener = null;
     unpinActs();
   }
+  // What the menu is about goes away under it when the thread is scrolled: so does the menu. (Not when the thread moves
+  // by itself, and not for what opened from the menu.)
+  function rolled(e) { if (menu && !e.target.closest?.('.bt-menu, .bt-pop, .bt-picker')) closeMenu(); }
   function outside(e) {
     if (!menu || sub?.node.contains(e.target)) return;
     if (menu.contains(e.target)) {
@@ -1214,19 +1322,47 @@
     const left = alignRight ? x - w : x;
     menu.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
     menu.style.top = `${Math.max(8, y + h > innerHeight - 8 ? y - h : y)}px`;
+    // The reactions are one row, across; every line is a row of its own. It goes round at the ends, and letters go to the
+    // line that begins with them, the same letter again to the next one.
+    let face = 0;
+    let typed = '';
+    let typedAt = 0;
     menu.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowRight' && document.activeElement?.getAttribute('aria-haspopup') === 'true' && menu.contains(document.activeElement)) { e.preventDefault(); document.activeElement.click(); return; }
-      const items = [...menu.querySelectorAll('button:not([disabled])')];
-      const at = items.indexOf(document.activeElement);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); }
-      else if (e.key === 'Tab') closeMenu();
+      if (e.key === 'Tab') { closeMenu(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input, textarea')) return;
+      const faces = [...menu.querySelectorAll('.bt-react-row button')];
+      const lines = [...menu.querySelectorAll('button:not([disabled])')].filter((b) => !faces.includes(b));
+      const f = faces.indexOf(document.activeElement);
+      const at = lines.indexOf(document.activeElement);
+      if (f >= 0) face = f;
+      let next = null;
+      if (e.key === 'ArrowDown') next = f >= 0 ? lines[0] : lines[at + 1] || faces[face] || lines[0];
+      else if (e.key === 'ArrowUp') next = f >= 0 || at < 0 ? lines.at(-1) : lines[at - 1] || faces[face] || lines.at(-1);
+      else if (f >= 0 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) next = faces[(f + (e.key === 'ArrowRight' ? 1 : -1) + faces.length) % faces.length];
+      else if (e.key === 'Home') next = faces[0] || lines[0];
+      else if (e.key === 'End') next = lines.at(-1) || faces.at(-1);
+      else if (e.key.length === 1 && (e.key !== ' ' || (typed && e.timeStamp - typedAt < 1000))) {
+        const letter = e.key.toLowerCase();
+        typed = e.timeStamp - typedAt < 1000 ? typed + letter : letter;
+        typedAt = e.timeStamp;
+        const begins = (b) => b.textContent.trim().toLowerCase().startsWith(typed);
+        if (!lines.some(begins)) typed = letter;
+        const from = Math.max(0, typed.length === 1 ? at + 1 : at);
+        next = [...lines.slice(from), ...lines.slice(0, from)].find(begins);
+      } else return;
+      if (next || e.key === ' ') e.preventDefault();
+      next?.focus();
     });
     document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('wheel', rolled, { capture: true, passive: true });
   }
   // Rows of a menu: [icon, words, run(row), 'danger' or '', 'sub' (opens beside it) or 'stay', a note at its end].
   // What opens beside the menu ('sub'), or on Beetle's own page ('stay': a dialog), leaves the menu
   // on screen with this row chosen, so the way there stays in sight. Anything else closes it first.
-  const menuRows = (items) => items.filter((it, i, all) => it && !(it === 'sep' && (!i || i === all.length - 1 || all[i - 1] === 'sep'))).map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, onclick: (ev) => {
+  // Long words (a file's name) keep their beginning and their end.
+  const short = (words, most = 38) => (words.length > most ? `${words.slice(0, Math.ceil(most / 2)).trimEnd()}…${words.slice(1 - Math.floor(most / 2)).trimStart()}` : words);
+  const menuRows = (items) => items.filter((it, i, all) => it && !(it === 'sep' && (!i || i === all.length - 1 || all[i - 1] === 'sep'))).map((it) => (it === 'sep' ? el('hr', { role: 'separator' }) : el('button', { type: 'button', role: 'menuitem', class: it[3] || null, 'aria-haspopup': it[4] === 'sub' ? 'true' : null, ...(short(it[1]) === it[1] ? {} : { title: it[1], 'aria-label': it[1] }), onclick: (ev) => {
     const from = ev.currentTarget;
     if (it[4] === 'sub') { it[2](from); return; }
     if (it[4] !== 'stay') { closeMenu(); it[2](); return; }
@@ -1235,7 +1371,7 @@
     const mine = menu;
     from.classList.add('on');
     Promise.resolve(it[2]()).finally(() => { if (menu === mine) closeMenu(); });
-  } }, ic(it[0]), el('span', {}, it[1]), it[5] ? el('small', { 'data-note': it[0] === 'brain' ? 'model' : null }, it[5]) : null, it[4] === 'sub' ? ic('caret-right') : null)));
+  } }, ic(it[0]), el('span', {}, short(it[1])), it[5] ? el('small', { 'data-note': it[0] === 'brain' ? 'model' : null }, it[5]) : null, it[4] === 'sub' ? ic('caret-right') : null)));
   const say = (e) => toast(e.message);
   const lookIn = (what) => ask('lookIn', what).catch(say);
   // The chat's own menu: finding things in it first, then how it works, then the chat itself.
@@ -1273,22 +1409,24 @@
   const pickBriefcase = () => ask('briefcasePick').then((link) => { if (linked(link)) focusInput(); }, say);
   // A new document or sheet opens beside the chat, ready to be named; its link waits in the box.
   const makeDoc = (kind) => ask('makeDoc', kind).then(linked, say);
+  // [icon, name, what it does, colour, a few words about it]. The apps have the same, in the same order.
   function addItems() {
     const files = !hiddenPart('attach');
     return [
-      files ? ['image', 'Photo or file', () => refs.file.click()] : null,
-      files ? ['camera', 'Camera', openCamera] : null,
-      files && !guest && features.briefcase !== false ? ['briefcase', 'From Briefcase', pickBriefcase] : null,
-      files && !guest && features.write ? ['pencil-simple-line', 'New document', () => makeDoc('write')] : null,
-      files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc')] : null,
-      files ? 'sep' : null,
-      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker()],
-      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker()],
+      files ? ['image', 'Photo or file', () => refs.file.click(), 'blue', 'From this device'] : null,
+      files ? ['camera', 'Camera', openCamera, 'coral', 'Take a photo or a video'] : null,
+      files && !guest && features.briefcase !== false ? ['briefcase', 'Briefcase', pickBriefcase, 'amber', 'A file you keep there'] : null,
+      files && !guest && features.write ? ['file-text', 'New document', () => makeDoc('write'), 'violet', 'Written beside the chat'] : null,
+      files && !guest && features.calc ? ['table', 'New sheet', () => makeDoc('calc'), 'green', 'Filled in beside the chat'] : null,
+      hiddenPart('gif') || features.gifs === false ? null : ['gif', 'GIF', () => gifPicker(), 'rose', 'Search for one'],
+      hiddenPart('gif') || !features.stickers ? null : ['sticker', 'Sticker', () => stickerPicker(), 'orange', 'From your packs, or a new one'],
     ].filter(Boolean);
   }
   function addMenu(anchor) {
     if (menu?.dataset.kind === 'add') { closeMenu(); return; }
-    const list = el('div', { class: 'bt-menu bt-ctx', role: 'menu', 'data-kind': 'add', 'aria-label': 'Attach' }, menuRows(addItems()));
+    const voice = refs.mic && canTalk() && !hiddenPart('voice') ? [['microphone', 'Voice note', () => startVoice(), 'blue', 'Say it instead']] : [];
+    const list = el('div', { class: 'bt-menu bt-add', role: 'menu', 'data-kind': 'add', 'aria-label': 'Add to your message' }, [...addItems(), ...voice].map(([icon, name, run, tone, about]) => el('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenu(); run(); } },
+      el('span', { class: 'bt-add-icon', 'data-tone': tone }, ic(icon, true)), el('span', { class: 'bt-add-words' }, el('span', {}, name), el('small', {}, about)))));
     const r = anchor.getBoundingClientRect();
     openMenu(list, r.left, r.top - 8, false, anchor);
     list.querySelector('button')?.focus({ preventScroll: true });
@@ -1312,7 +1450,8 @@
   }
   // What can be done with a message: the pill beside it offers the first two and "More", which
   // opens this, as do a right-click and a long press. What Silicon DM does (forward, edit, delete)
-  // is only offered for a message it holds.
+  // is only offered for a message it holds. In groups, the same in the apps (ChatActs.groups on the Mac, Acts.Groups on
+  // Windows): what is done with the message; what else there is; what is known of it; and deleting, by itself.
   const held = (e) => !!e && !!e.code && !e.pending && features.dm !== false && !isLocal(e);
   const selectable = (e) => !!e && bubbly(e) && !e.pending;
   function messageItems(e, x, y) {
@@ -1321,12 +1460,21 @@
     if (copyable(e)) items.push(['copy', 'Copy', () => copy(copyable(e))]);
     if (held(e) && features.forward && bubbly(e)) items.push(['arrow-bend-up-right', 'Forward', () => forward([e.id]), '', 'stay']);
     if (held(e) && e.role === 'user' && e.text && refs.replybar) items.push(['pencil-simple', 'Edit', () => startEdit(e)]);
-    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin for everyone', () => setPin(e, true)]);
+    if (held(e) && features.pins && bubbly(e)) items.push(e.pinned ? ['push-pin-slash', 'Unpin', () => setPin(e, false)] : ['push-pin', 'Pin', () => setPin(e, true)]);
+    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], 'sep', ['trash', 'Delete', () => discard(e.id), 'danger']);
+    items.push('sep');
     if (selectable(e)) items.push(['check-circle', 'Select', () => togglePick(e.id)]);
-    if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
-    if (e.pending === 'failed') items.push(['arrow-clockwise', 'Send again', () => retry(e.id)], ['trash', 'Delete', () => discard(e.id), 'danger']);
+    const file = e.pending ? null : e.attachments?.find((a) => downloads(a) && (['file', 'image', 'video'].includes(a.kind) || (a.kind === 'audio' && !a.voice)));
+    if (file) items.push(['download-simple', `Save ${file.name || 'file'}`, () => save(file)]);
+    if (packOf(e.attachments?.[0])) items.push(['sticker', 'Sticker pack', () => openPack(e.attachments[0])]);
     if (e.reactions?.length) items.push(['smiley', 'Reactions', (from) => reactionsCard(e, x, y, from), '', 'sub']);
-    if (bubbly(e) && !e.pending) items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+    if (std && replyable(e) && !e.pending) items.push(...std.forMessage(e.id, stdAct));
+    if (bubbly(e) && !e.pending) {
+      items.push('sep', ['info', 'Info', (from) => infoCard(e, x, y, from), '', 'sub']);
+      if (e.edited && held(e)) items.push(['clock-counter-clockwise', 'Earlier versions', (from) => editsCard(e, from, true), '', 'sub']);
+      // All that is kept about it, as it is kept: for the few who want it.
+      items.push(['code', 'Inspect', () => ask('inspect', e.id, e).catch(say)]);
+    }
     if (held(e) && e.deletable) items.push('sep', ['trash', 'Delete', () => removeMessages([e.id]), 'danger', 'stay']);
     return items;
   }
@@ -1502,8 +1650,6 @@
       add('Read', exact(e.read_at) || (e.status === 'read' ? 'Yes' : 'Not yet'));
     }
     if (e.edited) add('Edited', exact(e.edited_at) || 'Yes');
-    // All that is kept about it, as it is kept: a step further, for the few who want it.
-    rows.push(el('button', { type: 'button', class: 'bt-info-all', onclick: () => { closeMenu(); ask('inspect', e.id, e).catch((err) => toast(err.message)); } }, 'Inspect'));
     const card = el('div', { class: 'bt-menu bt-info', role: 'dialog', 'aria-label': 'Message info', tabindex: '-1' }, rows);
     if (from) { if (openSub(from, card)) card.focus({ preventScroll: true }); return; }
     openMenu(card, x, y);
@@ -1511,7 +1657,8 @@
   }
 
   // What an edited message said before, newest first: each with when it began to say so.
-  async function editsCard(e, anchor) {
+  // Beside the row of the menu it came from (`beside`), or under "Edited".
+  async function editsCard(e, anchor, beside = false) {
     const r = anchor.getBoundingClientRect();
     let versions;
     try { versions = await ask('edits', e.id); } catch (err) { toast(err.message); return; }
@@ -1519,7 +1666,9 @@
     const rows = versions.map((v, i) => el('div', { class: 'bt-edit-row' },
       el('small', {}, [i === versions.length - 1 ? 'Now' : i ? 'Then' : 'First', exact(v.at)].filter(Boolean).join(' · ')),
       el('div', { class: 'bt-edit-text' }, v.text || (v.attachments ? 'No words' : '')))).reverse();
-    openMenu(el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows), e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
+    const card = el('div', { class: 'bt-menu bt-info bt-edits', role: 'dialog', 'aria-label': 'Edits', tabindex: '-1' }, rows);
+    if (beside) { if (anchor.isConnected && openSub(anchor, card)) card.focus({ preventScroll: true }); return; }
+    openMenu(card, e.role === 'user' ? r.right : r.left, r.bottom + 6, e.role === 'user');
     menu.focus({ preventScroll: true });
   }
 
@@ -1696,8 +1845,8 @@
     return emojiAll;
   }
 
-  // Typing ":hap" lists the emoji that fit, by name and by meaning; "@" the people to mention; "/"
-  // first in the box the commands of this chat. One list at a time, in the same pop.
+  // Typing ":hap" shows the emoji that fit in a row, by name and by meaning; "@" lists the people to
+  // mention; "/" first in the box the commands of this chat. One list at a time, in the same pop.
   let sug = null;                                        // { type, q, start, end, items, at }
   let sugOff = '';                                       // the list closed with Esc: its kind and where it began
   let sugSeq = 0;
@@ -1705,7 +1854,8 @@
   function colonWord() {
     const c = refs.input.selectionStart;
     if (c !== refs.input.selectionEnd) return null;
-    const m = /(^|[\s(])(:([a-z0-9_+-]{2,32}))$/i.exec(refs.input.value.slice(0, c));
+    // A few words too (":ship it"): Beetle's page says whether they may still be a phrase.
+    const m = /(^|[\s(])(:([a-z0-9_+-]{2,32}(?: [a-z0-9_+-]+){0,3}))$/i.exec(refs.input.value.slice(0, c));
     return m ? { type: 'emoji', q: m[3], start: c - m[2].length, end: c } : null;
   }
   // "@ana" at the start, or after a space or "(": someone to mention.
@@ -1734,7 +1884,7 @@
     if (w.type === 'command') { showSuggest(w, commandsFor(w)); return; }
     if (w.type === 'mention') { showSuggest(w, mentionsFor(w.q)); lookPeople(w, mine); return; }
     let items = [];
-    try { items = await ask('emoji', w.q, 8); } catch { return; }
+    try { items = await ask('emoji', w.q, 40, true); } catch { return; }
     const now = wordAt();
     if (mine !== sugSeq || now?.type !== 'emoji' || now.q !== w.q) return;
     showSuggest(now, items);
@@ -1752,12 +1902,16 @@
       at = i >= 0 ? i : Math.min(sug.at, items.length - 1);
     }
     const list = el('div', { class: 'bt-suggest', id: 'bt-suggest', role: 'listbox', 'aria-label': LIST_LABEL[w.type], 'data-of': w.type },
-      items.map((it, i) => el('button', { type: 'button', role: 'option', id: `bt-suggest-${i}`, tabindex: '-1', class: 'bt-suggest-item', 'aria-selected': String(i === at), title: it.tip || (w.type === 'mention' && it.name ? `${it.name} · ${it.id}` : null), onpointerdown: (e) => e.preventDefault(), onclick: () => pick(i) },
+      items.map((it, i) => el('button', { type: 'button', role: 'option', id: `bt-suggest-${i}`, tabindex: '-1', class: 'bt-suggest-item', 'aria-selected': String(i === at), title: it.tip || (w.type === 'emoji' ? `:${it.name}:` : w.type === 'mention' && it.name ? `${it.name} · ${it.id}` : null), 'aria-label': w.type === 'emoji' ? it.name.replace(/_/g, ' ') : null, onpointerdown: (e) => e.preventDefault(), onclick: () => pick(i) },
         rowOf(w.type, it))));
     // One highlight for the list (glide.js): it rests on the row Enter picks, and the pointer's row becomes that row.
-    globalThis.beetleGlide?.(list, { items: '.bt-suggest-item', follow: '.bt-suggest-item[aria-selected="true"]', onPick: (row) => { if (list.isConnected) chooseSuggest([...list.children].indexOf(row)); } });
-    if (pop?.kind !== 'suggest') openPop('suggest', list); else refs.pop.replaceChildren(list);
+    globalThis.beetleGlide?.(list, { items: '.bt-suggest-item', axis: w.type === 'emoji' ? 'x' : 'y', follow: '.bt-suggest-item[aria-selected="true"]', onPick: (row) => { if (list.isConnected) chooseSuggest([...list.children].indexOf(row)); } });
+    const shown = w.type === 'emoji' ? [list, el('div', { class: 'bt-suggest-of', 'aria-hidden': 'true' })] : [list];
+    if (pop?.kind !== 'suggest') openPop('suggest', shown[0]);
+    refs.pop.replaceChildren(...shown);
     sug = { ...w, items, at };
+    nameSuggest();
+    if (at > 0) list.children[at].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     fitSuggest();
     // The field names the row Enter picks, so a screen reader follows the arrows without the focus leaving it.
     refs.input.setAttribute('aria-autocomplete', 'list');
@@ -1772,18 +1926,24 @@
     refs.pop.style.setProperty('--room', `${Math.max(96, Math.floor(room))}px`);
   }
   function rowOf(type, it) {
-    if (type === 'emoji') return [el('span', { class: 'bt-suggest-emoji' }, it.emoji), el('span', { class: 'bt-suggest-name' }, `:${it.name}:`)];
+    if (type === 'emoji') return it.emoji;
     if (type === 'command') return [el('span', { class: 'bt-suggest-icon' }, ic(it.icon)), el('span', { class: 'bt-suggest-label' }, `/${it.name}`), el('span', { class: 'bt-suggest-hint' }, it.hint)];
     const pic = face(it);
     pic.setAttribute('aria-hidden', 'true');
     pic.removeAttribute('title');
     return [pic, el('span', { class: 'bt-suggest-label' }, it.name || it.id), el('span', { class: 'bt-suggest-name' }, it.id)];
   }
+  // The emoji stand in one row, without names: that of the one Enter picks is written under it.
+  function nameSuggest() {
+    const line = refs.pop.querySelector('.bt-suggest-of');
+    if (line) line.textContent = `:${sug.items[sug.at].name}:`;
+  }
   function moveSuggest(by) {
     const count = sug.items.length;
     sug.at = sug.at < 0 ? (by > 0 ? 0 : count - 1) : (sug.at + by + count) % count;
-    [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, i) => { n.setAttribute('aria-selected', String(i === sug.at)); if (i === sug.at) n.scrollIntoView({ block: 'nearest' }); });
+    [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, i) => { n.setAttribute('aria-selected', String(i === sug.at)); if (i === sug.at) n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
     refs.input.setAttribute('aria-activedescendant', `bt-suggest-${sug.at}`);
+    nameSuggest();
   }
   // The row under the pointer becomes the row Enter picks (what is lit is what is picked), without
   // scrolling the list under the pointer.
@@ -1792,6 +1952,7 @@
     sug.at = i;
     [...refs.pop.querySelectorAll('.bt-suggest-item')].forEach((n, k) => n.setAttribute('aria-selected', String(k === i)));
     refs.input.setAttribute('aria-activedescendant', `bt-suggest-${i}`);
+    nameSuggest();
   }
   // Whether the words a list was made for are still where they were. Changed under it (by another
   // window), nothing is picked into them, and no command empties them.
@@ -1843,13 +2004,15 @@
   function onKey(e) {
     if (composing(e)) return;                            // nor its arrows, Tab and Esc: they pick and cancel its words
     if (pop?.kind === 'suggest' && sug) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(e.key === 'ArrowDown' ? 1 : -1); return; }
+      const along = sug.type === 'emoji' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey ? { ArrowRight: 1, ArrowLeft: -1 } : {};
+      const by = { ArrowDown: 1, ArrowUp: -1, ...along }[e.key];
+      if (by) { e.preventDefault(); moveSuggest(by); return; }
       // Shift+Tab leaves the field, as does Tab with no row picked: the list goes, and nothing is put in.
       if (e.key === 'Tab' && (e.shiftKey || sug.at < 0)) { closePop(); return; }
       if ((e.key === 'Enter' && !e.shiftKey && sug.at >= 0) || e.key === 'Tab') { e.preventDefault(); pick(sug.at); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sugOff = offOf(sug); closePop(); return; }
     }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(e); }
+    if (e.key === 'Enter' && (look.enter === false ? e.metaKey || e.ctrlKey : !e.shiftKey)) { e.preventDefault(); submit(e); }
     // Up, with nothing written: the last message of yours that has words, to change.
     else if (e.key === 'ArrowUp' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !refs.input.value && !editing && !sel.size && !menu) {
       const last = state.entries.findLast((x) => x.role === 'user' && held(x) && x.text);
@@ -1995,7 +2158,6 @@
       all.map(([kind, label, open]) => el('button', { type: 'button', role: 'tab', class: 'bt-kind', 'aria-selected': String(kind === now), onclick: () => { if (kind !== now) open(); } }, label)));
   }
 
-  let pickerSearch = null;                               // run again when search by meaning becomes ready
   // `onPick(emoji, image)`: what a pick does, in place of writing it into the message (a reaction).
   // With `custom`, the carbon's own emoji on Silicon DM come first; one of them is ":name:" and its picture.
   async function emojiPicker({ onPick = null, custom = !!features.dm, beside = null } = {}) {
@@ -2032,8 +2194,7 @@
       grid.replaceChildren(items.length || mineToo.length ? el('div', { class: 'bt-emoji-row' }, mineToo.map(ownKey), items.map((it) => key(it.emoji, [it.name]))) : el('div', { class: 'bt-picker-note' }, `No emoji for “${q}”.`));
       grid.scrollTop = 0;
     };
-    pickerSearch = () => { if (live() && search.value.trim()) run(); };
-    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 140); });
+    search.addEventListener('input', () => run());
     search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); grid.querySelector('.bt-emoji')?.click(); } });
     everything();
   }
@@ -2048,17 +2209,23 @@
     const box = el('div', { class: 'bt-picker' }, kindTabs('sticker'), top, grid);
     openPop('sticker', box);
     const picture = (s) => {
-      const img = el('img', { src: s.url, alt: s.emoji || 'Sticker', referrerpolicy: 'no-referrer', decoding: 'async', loading: 'lazy' });
-      img.addEventListener('error', () => img.replaceWith(el('span', {}, s.emoji || '?')), { once: true });      // its art can't be had: what it stands for
+      const img = el('img', { alt: s.emoji || 'Sticker', referrerpolicy: 'no-referrer', decoding: 'async', loading: 'lazy' });
+      const none = () => img.replaceWith(el('span', {}, s.emoji || '?'));      // its art can't be had: what it stands for
+      img.addEventListener('error', none, { once: true });
+      mediaUrl(s.url).then((url) => { img.src = url; }, none);
       return img;
     };
+    // Making one, and a pack's page, are Beetle's own dialogs. What they change is shown here after.
+    const after = (asked) => asked.then((got) => { if (got?.pack) stickerPack = got.pack.id; if (got?.changed && canTalk()) stickerPicker(); }, (e) => toast(e.message));
+    const more = (icon, label, run) => el('button', { type: 'button', class: 'bt-sticker bt-sticker-do', onclick: run }, ic(icon), el('small', {}, label));
+    const fresh = () => (features.stickerPacks ? more('plus', 'New', () => after(ask('stickerNew'))) : null);
     const load = async () => {
       top.hidden = true;
       note('Loading…');
       let packs;
       try { packs = await ask('stickers'); } catch (e) { note(e.message, load); return; }
       if (!box.isConnected) return;
-      if (!packs?.length) { note('No stickers yet.'); return; }
+      if (!packs?.length) { note('No stickers yet.'); if (features.stickerPacks) grid.append(fresh()); return; }
       const show = (pack) => {
         stickerPack = pack.id;
         top.replaceChildren(...packs.map((p) => el('button', { type: 'button', role: 'tab', class: 'bt-pack', 'aria-selected': String(p === pack), title: p.name, 'aria-label': p.name, onclick: () => { show(p); top.querySelector('[aria-selected="true"]')?.focus(); } }, picture(p.stickers[0]))));
@@ -2066,7 +2233,7 @@
           closePop();
           deliver('', [{ sticker: { id: s.id, url: s.url, emoji: s.emoji } }], { replyTo: takeReply() }).catch((e) => toast(e.message));
           focusInput();
-        } }, picture(s))));
+        } }, picture(s))), ...(features.stickerPacks ? [fresh(), more(pack.mine ? 'pencil-simple' : 'info', pack.mine ? 'Edit pack' : 'This pack', () => after(ask('stickerPack', pack.id)))] : []));
         grid.scrollTop = 0;
       };
       top.hidden = false;
@@ -2657,10 +2824,24 @@
     box.style.aspectRatio = `${width} / ${height}`;
   }
 
+  // Why a file can't be opened, as Beetle says it (server/latecomers.js): it was sent before they joined and its sender
+  // is away, it was deleted, it isn't shared any more. That stands where the file would be, and a press looks again.
+  const REFUSED = new Set(['file_gone', 'file_closed', 'sender_away', 'share_pending', 'not_in_chat', 'file_busy']);
+  const cant = new Map();                                // attachment url -> { code, text }
+  const refused = (a, e) => {
+    if (REFUSED.has(e?.code)) cant.set(a.url, { code: e.code, text: e.message }); else cant.delete(a.url);
+    return cant.has(a.url);
+  };
+  function shutNode(a, again) {
+    const { code, text } = cant.get(a.url);
+    const over = code === 'file_gone';
+    return el(over ? 'div' : 'button', { class: 'bt-shut', type: over ? null : 'button', title: over ? null : 'Try again', onclick: over ? null : again },
+      el('span', { class: 'bt-shut-ic' }, ic(over ? 'file-x' : 'lock-simple')), el('span', { class: 'bt-shut-text' }, a.name && !a.voice ? el('b', {}, a.name) : null, text));
+  }
   // Keep the gallery cell even on failure. The download or link stays usable in the same
   // place, and a successful retry can replace it without shifting its neighbours.
   function missingPicture(a, many) {
-    const box = el('div', { class: 'bt-att-img unshown' }, fileNode(a));
+    const box = el('div', { class: 'bt-att-img unshown' }, cant.has(a.url) ? shutNode(a, () => { unshowable.delete(a.url); cant.delete(a.url); swapPicture(box, imageNode(a, many)); }) : fileNode(a));
     if (!many) sizeMedia(box, a);
     return box;
   }
@@ -2672,14 +2853,18 @@
     if (!target.matches('a[href], button, [tabindex]')) target.tabIndex = -1;
     target.focus({ preventScroll: true });
   }
+  // A sticker opens the pack it came from, to add it or take it off.
+  const packOf = (a) => (features.stickerPacks && a?.sticker?.pack) || '';
+  const openPack = (a) => ask('stickerPack', packOf(a)).catch((e) => toast(e.message));
   // A picture opens full-size. Two or more pictures share a grid of squares.
   function imageNode(a, many) {
     const what = a.name || (a.kind === 'gif' ? 'GIF' : 'Picture');
     const had = painted.get(a.url);
     const img = el('img', { alt: '', referrerpolicy: 'no-referrer', decoding: 'async' });
-    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (img.src) lightbox(img.src, a); } }, img);
+    const box = el('button', { type: 'button', class: `bt-att-img${a.kind === 'gif' ? ' gif' : ''}${a.sticker ? ' sticker' : ''}${had ? '' : ' loading'}`, title: a.name || null, 'aria-label': what, onclick: () => { if (packOf(a)) openPack(a); else if (img.src) lightbox(img.src, a); } }, img);
     if (!many && !a.sticker) sizeMedia(box, a);
-    const unshown = () => {
+    const unshown = (e) => {
+      refused(a, e);
       unshowable.set(a.url, Date.now());
       painted.delete(a.url);
       swapPicture(box, missingPicture(a, many));
@@ -2706,6 +2891,7 @@
       if (wait > 0) { setTimeout(() => { if (box.isConnected) watch(); }, wait); return; }
       mediaUrl(a.url).then((u) => new Promise((ok, no) => { const i = new Image(); i.referrerPolicy = 'no-referrer'; i.onload = () => ok(u); i.onerror = no; i.src = u; })).then((u) => {
         unshowable.delete(a.url);
+        cant.delete(a.url);
         if (!painted.has(a.url)) painted.set(a.url, u);
         if (box.isConnected) swapPicture(box, imageNode(a, many));
       }, () => { if (unshowable.has(a.url)) unshowable.set(a.url, Date.now()); });
@@ -2726,6 +2912,7 @@
     const bar = wave || el('div', { class: 'bt-audio-bar' }, fill);
     if (!a.url) btn.disabled = true;
     const time = el('span', { class: 'bt-audio-time' }, a.duration ? mmss(a.duration / 1000) : '');
+    const no = el('div', { class: 'bt-audio-no', role: 'status' });       // why it can't be played
     const paint = () => {
       const t = total();
       const cur = audio ? audio.currentTime : 0;
@@ -2749,7 +2936,12 @@
             paint();
             if (a.voice) voiceTone(playbackCue, false);
           });
-        } catch (e) { audio = null; toast(e.message); return; } finally { loading = false; btn.classList.remove('busy'); }
+          no.remove();
+        } catch (e) {
+          audio = null;
+          if (refused(a, e)) { no.textContent = e.message; btn.closest('.bt-audio')?.append(no); } else toast(e.message);
+          return;
+        } finally { loading = false; btn.classList.remove('busy'); }
       }
       if (audio.paused) {
         if (a.voice) {
@@ -2800,7 +2992,12 @@
         box.classList.add('playing');
         about.remove();
         go.replaceWith(v);
-      } catch (e) { go.disabled = false; toast(e.message); }
+      } catch (e) {
+        go.disabled = false;
+        if (!refused(a, e)) { toast(e.message); return; }
+        box.classList.add('shut');
+        box.replaceChildren(shutNode(a, () => { const next = videoNode(a); box.replaceWith(next); next.querySelector('button').click(); }));
+      }
     });
     return box;
   }
@@ -2931,20 +3128,50 @@
       stepIcon(s),
       el('div', { class: 'bt-step-body' }, stepLine(s, 'bt-step-line'), WORDY.has(s.kind) && s.detail ? el('div', { class: 'bt-step-detail' }, s.detail) : null));
   }
-  // What a silicon did for a reply: one quiet line, "Worked 12s · 5 steps", that opens to the steps.
-  function workCard(steps, ms) {
-    const n = steps.length;
-    const list = el('ul', { class: 'bt-steps' });
-    const head = el('button', { class: 'bt-work-head', type: 'button', 'aria-expanded': 'false' },
-      el('span', { class: 'bt-work-now' }, `Worked ${took(ms || 0)} · ${n} step${n === 1 ? '' : 's'}`), el('span', { class: 'bt-chev' }, ic('caret-right')));
-    const card = part(el('div', { class: 'bt-work', 'data-part': 'activity', 'open-state': 'closed' }, head, list));
-    head.addEventListener('click', () => {
-      const open = card.getAttribute('open-state') !== 'open';
+  // What a silicon did in a turn, or in several: one quiet line, "Worked 12s · 5 steps", that opens to the
+  // steps, or to the turns, each a line of its own that opens to its steps. Which are open is kept, so a line
+  // that grows or is drawn again stays as it was left.
+  const openWork = new Set();                            // ids of turns: a line is open while one of its turns is in here
+  function workCard(turns, { inner = false } = {}) {
+    const words = el('span', { class: 'bt-work-now' });
+    const list = el(turns.length > 1 ? 'div' : 'ul', { class: 'bt-steps' });
+    const head = el('button', { class: 'bt-work-head', type: 'button' }, words, el('span', { class: 'bt-chev' }, ic('caret-right')));
+    const card = el('div', { class: 'bt-work', 'data-part': 'activity' }, head, list);
+    const key = (e) => (inner ? `in:${e.id}` : e.id);
+    const isOpen = () => turns.some((e) => openWork.has(key(e)));
+    const inside = new Map();                            // turn id -> its line
+    const show = () => {
+      const open = isOpen();
+      const many = turns.length > 1;
+      words.textContent = workedWords(turns);
       card.setAttribute('open-state', open ? 'open' : 'closed');
       head.setAttribute('aria-expanded', String(open));
-      if (open && !list.firstChild) list.replaceChildren(...steps.map((s) => stepItem(s, false)));     // drawn the first time it is opened
+      card.classList.toggle('bt-run', many);
+      if (!open) return;                                  // drawn the first time it is opened
+      if (!many) { if (!list.firstChild) list.replaceChildren(...turns[0].steps.map((s) => stepItem(s, false))); return; }
+      for (const e of turns) if (!inside.has(e.id)) inside.set(e.id, workCard([e], { inner: true }));
+      reconcile(list, turns.map((e) => inside.get(e.id)));
+    };
+    head.addEventListener('click', () => {
+      if (isOpen()) for (const e of turns) openWork.delete(key(e));
+      else openWork.add(key(turns[0]));
+      show();
+      // At the bottom it opens upwards, as far as the line itself stays in sight: then it is read on from there.
+      const sc = refs.messages;
+      if (!stick || !sc || !isOpen() || !head.isConnected) return;
+      const from = head.getBoundingClientRect().top;
+      if (refs.thread.getBoundingClientRect().bottom - from <= sc.clientHeight - 12) return;
+      stick = false;
+      sc.scrollTop += from - sc.getBoundingClientRect().top - 12;
     });
-    return card;
+    // More turns joined it. One that was open to its steps is open to its turns, and that one to its steps.
+    card.bt_grow = (next) => {
+      if (turns.length === 1 && next.length > 1) { if (isOpen()) openWork.add(`in:${turns[0].id}`); list.replaceChildren(); }
+      turns = next;
+      show();
+    };
+    show();
+    return part(card);
   }
 
   // The words of a message: a silicon's are Markdown, a person's are shown as typed, and a few
@@ -3040,7 +3267,7 @@
     if (e.forwarded) stack.append(el('div', { class: 'bt-fwd' }, ic('arrow-bend-up-right'), 'Forwarded'));
     if (e.reply) stack.append(quoteNode(e.reply));
     const steps = work ? work.steps : e.steps;
-    if (side === 'silicon' && steps?.length) stack.append(workCard(steps, work ? work.ms : e.ms));
+    if (side === 'silicon' && steps?.length) stack.append(workCard([work || e]));
     const body = bodyNode(e);
     if (body) stack.append(body);
     if (body?.querySelector('.wide')) row.classList.add('wide');
@@ -3086,6 +3313,21 @@
     drawn.set(e.id, { key, node });
     return node;
   }
+  // The row of turns that only worked. It is the same row while more of them join it.
+  function runNode(turns) {
+    const { id } = turns[0];
+    const key = turns.map((e) => `${e.id}:${e.steps.length}:${e.ms || 0}`).join('|');
+    const had = drawn.get(id);
+    if (had?.card) {
+      if (had.key !== key) { had.card.bt_grow(turns); had.key = key; }
+      return had.node;
+    }
+    const card = workCard(turns);
+    const node = el('div', { class: 'bt-msg silicon si', 'data-id': id }, el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, card)));
+    quiet.delete(id);
+    drawn.set(id, { key, node, card });
+    return node;
+  }
   // Where a message sits in its run: the first carries the name in a group, the last the face and
   // the tail. Only the attributes change, so the node is kept.
   function setPos(node, r, group) {
@@ -3124,6 +3366,30 @@
     return refs.empty;
   }
 
+  // runs:begin
+  // Turns of one silicon that only worked, with nothing said between them, are one line. A message, a call
+  // and a turn that failed or was stopped keep them apart. (The same rule in every app.)
+  const onlyWorked = (e) => e.role === 'silicon' && !e.text && !e.attachments?.length && !e.error && e.stopReason !== 'cancelled' && e.steps?.length > 0;
+  // A list of messages as runs: one message each, or the turns that go together, oldest first.
+  function runsOf(list) {
+    const runs = [];
+    for (const e of list) {
+      const last = runs[runs.length - 1];
+      if (last && onlyWorked(e) && onlyWorked(last[0]) && (e.from?.id || '') === (last[0].from?.id || '')) last.push(e);
+      else runs.push([e]);
+    }
+    return runs;
+  }
+  // "Worked 6 min · 24 steps": the time and the steps of all of them.
+  function workedWords(turns) {
+    const s = Math.round(turns.reduce((sum, e) => sum + (e.ms || 0), 0) / 1000);
+    const m = Math.round(s / 60);
+    const time = !turns.some((e) => e.ms) ? '' : s < 60 ? ` ${Math.max(1, s)}s` : m < 60 ? ` ${m} min` : ` ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+    const n = turns.reduce((sum, e) => sum + (e.steps?.length || 0), 0);
+    return `Worked${time} · ${n} step${n === 1 ? '' : 's'}`;
+  }
+  // runs:end
+
   // Over DM a silicon's reply is a message of its own, and what it did to write it comes after,
   // when the turn ends. That record goes above the reply it was for: the silicon's messages sent
   // since the turn began.
@@ -3146,22 +3412,29 @@
   }
   // The thread as rows: a time over a stretch that begins after a quiet half hour, and runs of one
   // sender's messages, each knowing whether it begins or ends its run.
-  function layout() {
+  function layout(stuck) {
     const list = refs.view ? state.entries.filter(isLocal) : state.entries;
     const { work, skip } = workHosts(list);
     const rows = [];
+    const quietWork = hiddenPart('activity');
     let lastT = 0;
     let prev = null;
-    for (const e of list) {
-      if (skip.has(e.id)) continue;
+    let owed = false;                                     // a quiet half hour inside a run of work: the next row says the time
+    // Out of sight, so not between anything: work drawn with its reply, and a turn that failed for the reason said at the thread's end.
+    for (const turns of runsOf((calls && !refs.view ? calls.among(list, state.older) : list).filter((e) => !skip.has(e.id) && !stuck?.has(e.id)))) {
+      const e = turns[0];
+      if (quietWork && onlyWorked(e)) continue;
       if (e.role === 'divider') { rows.push({ type: 'divider', e }); prev = null; continue; }
       const t = tsOf(e.at);
-      const stamp = t && (!lastT || t - lastT >= QUIET) ? stampOf(t) : null;
+      const stamp = t && (!lastT || owed || t - lastT >= QUIET) ? stampOf(t) : null;
+      if (stamp) owed = false;
       if (t) lastT = Math.max(lastT, t);
+      for (const x of turns.slice(1)) { const at = tsOf(x.at); if (!at) continue; if (at - lastT >= QUIET) owed = true; lastT = Math.max(lastT, at); }
+      if (e.role === 'call') { rows.push({ type: 'call', e, stamp }); prev = null; continue; }
       const who = e.role === 'user' ? 'me' : e.role === 'silicon' ? 'si' : `o:${e.from?.id || e.from?.name || ''}`;
       const joins = !!prev && !stamp && bubbly(e) && prev.bubbly && prev.who === who && Math.abs(t - prev.t) < RUN;
       if (joins) prev.last = false;
-      const row = { type: 'msg', e, work: work.get(e.id) || null, who, t, bubbly: bubbly(e), first: !joins, last: true, stamp };
+      const row = { type: 'msg', e, turns: onlyWorked(e) ? turns : null, work: work.get(e.id) || null, who, t, bubbly: bubbly(e), first: !joins, last: true, stamp };
       rows.push(row);
       prev = row;
     }
@@ -3182,6 +3455,7 @@
     const ids = new Set(state.entries.map((e) => e.id));
     for (const id of drawn.keys()) if (!ids.has(id)) drawn.delete(id);
     for (const id of stamps.keys()) if (!ids.has(id)) stamps.delete(id);
+    for (const k of openWork) if (!ids.has(k.replace(/^in:/, ''))) openWork.delete(k);
   }
   function renderThread() {
     const unseen = !refs.thread || hiddenPart('messages');
@@ -3192,11 +3466,11 @@
     const group = isGroup();
     const kids = [];
     const stuck = stuckOver();
-    for (const r of layout()) {
-      if (stuck?.has(r.e.id)) continue;                   // a turn that failed for the reason said at the thread's end
+    for (const r of layout(stuck)) {
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
-      const node = messageNode(r.e, r.work, group);
+      if (r.type === 'call') { kids.push(calls.node(r.e)); continue; }
+      const node = r.turns ? runNode(r.turns) : messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
     }
@@ -3568,6 +3842,15 @@
     sc.scrollTop = sc.scrollHeight;
     lastTop = keptAt = sc.scrollTop;
     lastGap = gapOf();
+  }
+  // A turn that only worked is over: its row at the end goes, and its time and steps are in the line above
+  // (or a line of their own). At the bottom, what stays glides down to its place instead of being there.
+  function settled(draw) {
+    const last = stick && !reduced() && refs.thread ? [...refs.thread.children].reverse().find((n) => n.dataset.id && !n.matches('.live, .typing')) : null;
+    const was = last?.getBoundingClientRect().bottom;
+    draw();
+    const by = last?.isConnected && stick ? was - last.getBoundingClientRect().bottom : 0;
+    if (Math.abs(by) > 1 && Math.abs(by) < 400) refs.thread.animate?.([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
   }
   // A message from someone else while you read back: counted on the pill instead of moving you.
   function arrived(entry) {
@@ -4092,6 +4375,7 @@
 
   // ---------- what Beetle tells the chat ----------
   function onEvent(ev) {
+    calls?.told(ev);
     switch (ev.type) {
       case 'model':
         state.model = ev.name;
@@ -4181,6 +4465,7 @@
           }
         }
         refs.app?.classList.toggle('bt-group', isGroup());
+        if (refs.id && init.chat?.kind === 'group') refs.id.title = whoIsIn() || '';
         renderThread();
         emit('members', { members: state.members.slice(), title: state.title });
         break;
@@ -4218,7 +4503,8 @@
         liveView = null;
         if (!chatMode) stoppedTyping({ role: 'silicon' });
         const how = ev.entry ? take(ev.entry) : null;
-        renderStatus(); renderThread();
+        renderStatus();
+        if (!ev.entry || onlyWorked(ev.entry)) settled(renderThread); else renderThread();
         if (how === 'fresh' && bubbly(ev.entry)) arrived(ev.entry);
         emit('turn', { state: 'end', entry: ev.entry || null });
         if (ev.entry) emit('message', ev.entry);
@@ -4337,15 +4623,14 @@
       case 'layout':
         if (refs.back) refs.back.hidden = !ev.back;
         break;
+      case 'look':
+        setLook(ev);
+        break;
       case 'inset':
         setInset(ev.top);
         break;
       case 'card.again':                                         // it has a new name
         if (cards.delete(ev.link)) for (const a of refs.thread?.querySelectorAll('a.bt-link') || []) if (a.href === ev.link) { a.classList.remove('named'); (a.classList.contains('big') ? carded : titled)(a.parentNode); }
-        break;
-      case 'emoji.ready':
-        if (pop?.kind === 'suggest') suggest();
-        pickerSearch?.();
         break;
       default:
         emit(ev.type, ev);
@@ -4389,7 +4674,7 @@
   if (custom.page == null) {
     mount();
     mountBlocks();
-    if (init.open) { if (std && !init.threadOnly) std.act(init.open); document.getElementById(init.open)?.show?.(); }   // a picture of what a button opens (server/interface-shot.js)
+    if (init.open) { if (std && !init.threadOnly) std.act(init.open, '', true); document.getElementById(init.open)?.show?.(); }   // a picture of what a button opens (server/interface-shot.js)
     window.addEventListener('resize', grow);
   } else { root.classList.add('bt-own'); renderThread(); }   // the silicon's own page scrolls like any page; Beetle still says when it can't think
   // Safari on a phone shows a press (:active) only where something listens for touches.

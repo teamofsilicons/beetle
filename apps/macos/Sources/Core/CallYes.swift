@@ -10,7 +10,8 @@ struct CallYes {
     let account: String?
 
     var agreed: Bool { who.map { kept[Self.key]?[$0].int == CallNotice.version } ?? false }
-    var agreedBefore: Bool { kept.bool(forKey: Self.before) ?? false }
+    /// They said yes to an older notice: what is new is said first.
+    var agreedBefore: Bool { kept.bool(forKey: Self.before) ?? false || who.flatMap { kept[Self.key]?[$0].int }.map { (1..<CallNotice.version).contains($0) } ?? false }
 
     func agree() {
         guard let who else { return }

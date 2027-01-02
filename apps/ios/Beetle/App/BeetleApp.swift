@@ -144,6 +144,7 @@ enum AppHooks {
         // (Also when the sign-in held is for another Beetle than `-beetle_url` names now.)
         if !Beetle.repo.signedIn || Beetle.api.base != Config.baseURL, let sid = UserDefaults.standard.string(forKey: "beetle_sid"), !sid.isEmpty {
             Beetle.repo.adopt(SignIn(base: Config.baseURL, sid: sid, accountId: "c:dev"))
+            Beetle.repo.recall()
         }
         // `-beetle_call_consent 0|old|1` (Calls): now that somebody is signed in, whose yes it is, and before a link calls.
         if let c = UserDefaults.standard.string(forKey: "beetle_call_consent") {
@@ -158,6 +159,7 @@ enum AppHooks {
     static func foreground() {
         ChatModel.resumeDrafts()
         Beetle.foreground = true
+        Task { await ChatBackfill.shared.update(front: true) }
         leaving?.cancel()
         Working.onForeground()
         guard Beetle.repo.signedIn else { return }
@@ -179,6 +181,7 @@ enum AppHooks {
 
     static func background() {
         Beetle.foreground = false
+        Task { await ChatBackfill.shared.update(front: false) }
         // Nobody sees the chat that is open any more, nor this phone.
         let app = UIApplication.shared
         var hold = UIBackgroundTaskIdentifier.invalid
@@ -298,8 +301,9 @@ enum Links {
             if let key = parts.first {
                 if let item = Beetle.repo.item(key), item.unfinished { nav.openSilicon(key, unfinished: true) } else { nav.openChat(key) }
             }
-        case "usage": nav.go(.usage)
-        case "settings": nav.go(.settings)
+        case "usage", "home": nav.home()
+        // `beetle://settings/<section>`, the same sections everywhere (`?tab=` from before). One this phone has not: Settings itself.
+        case "settings": if let p = SettingsPart.named(parts.first ?? q("tab")) { nav.settings(p) } else { nav.go(.settings) }
         case "phone": nav.go(.phoneTools)
         case "new": nav.go(.newChat)
         case "share": Sharing.shared.opened()
@@ -321,12 +325,11 @@ enum Links {
         // `beetle://open?u=<link>`: as if that link was tapped in a chat; without `u`, Briefcase from the top.
         case "open":
             if let u = q("u").flatMap(URL.init(string:)) { Open.link(u) } else { OpenSheet.show(.browse(pick: false)) }
-        // `beetle://logs/scout`, `beetle://silicon/scout/models|apps|details`, `beetle://home`.
+        // `beetle://logs/scout`, `beetle://silicon/scout/models|apps|details`.
         case "logs":
             if let h = parts.first { nav.go(.logs(h)) }
         case "silicon":
             if let h = parts.first { nav.go(parts.last == "models" ? .siliconModels(h) : parts.last == "apps" ? .siliconApps(h) : .siliconDetails(h)) }
-        case "home": HomePage.open()
         #endif
         default: break
         }

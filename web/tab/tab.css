@@ -192,7 +192,8 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-ctx { min-width: 168px; }
 .bt-react-row { display: flex; gap: 2px; padding: 2px 2px 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .bt-menu .bt-react-pick { flex: 1; justify-content: center; align-items: center; width: auto; min-width: 34px; min-height: 34px; padding: 0; font-size: 19px; line-height: 1; }
-.bt-menu .bt-react-pick[aria-pressed="true"] { background: var(--panel-2); }
+/* The ones they gave: pressed again, it is taken back. */
+.bt-menu .bt-react-pick[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, transparent); }
 .bt-reacts { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 2px 0; }
 .bt-msg.user .bt-reacts { justify-content: flex-end; }
 .bt-group .bt-msg.other .bt-reacts { padding-left: 38px; }
@@ -217,6 +218,13 @@ button.bt-id:active { background: var(--panel-2); }
 @media (hover: hover) and (pointer: fine) { .bt-react:hover { background: var(--panel-2); } }
 .bt-ctx button { align-items: center; justify-content: flex-start; gap: 10px; }
 .bt-ctx .ph { font-size: 17px; color: var(--muted); }
+/* What can be added to a message: each with its own colour, and a few words about it. */
+.bt-add { width: 264px; padding: 6px; }
+.bt-menu.bt-add button { align-items: center; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 6px 8px; }
+.bt-add-icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--who-tint); color: var(--who-ink); }
+.bt-add-icon .ph-fill { font-size: 19px; color: inherit; }
+.bt-add-words { display: flex; flex-direction: column; min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.3; }
+.bt-add-words small { color: var(--muted); font-size: 12px; line-height: 1.3; }
 .bt-menu hr { height: 1px; margin: 4px 6px; border: 0; background: var(--line); }
 .bt-menu button.danger, .bt-menu button.danger .ph { color: var(--danger); }
 /* "Info" on a message: a few facts to read, nothing to press. */
@@ -224,8 +232,6 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-info:focus { outline: none; }
 .bt-info-row { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; padding: 3px 0; }
 .bt-info-row span { color: var(--muted); }
-.bt-info-all { display: block; margin: 6px -4px 0; padding: 4px; border: 0; border-radius: 6px; background: none; color: var(--accent); font: inherit; cursor: pointer; }
-.bt-info-all:hover, .bt-info-all:focus-visible { background: var(--surface-muted); outline: none; }
 .bt-info-row b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 /* "Edited" under a message, and what it said before. */
 .bt-edited { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
@@ -239,7 +245,7 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-edit-row:not(:first-child) .bt-edit-text { color: var(--muted); }
 
 /* ---------- the body ---------- */
-.bt-body { flex: 1; display: flex; min-height: 0; }
+.bt-body { position: relative; flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .bt-main { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .bt-view { flex: 1; width: 100%; min-height: 0; border: 0; }
 .bt-view ~ .bt-viewport { flex: 0 1 auto; max-height: 40%; }
@@ -250,6 +256,23 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-thread-only .bt-compose-wrap > [data-slot]:not(:empty), .bt-thread-only .bt-selbar { margin: 6px 12px; }
 .bt-sidebar { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
 .bt-sidebar:empty { display: none; }
+/* It is made wider and narrower at its edge, and put away over the side of the window. */
+.bt-sidebar[data-away] { visibility: hidden; }
+.bt-sidebar.moving { transition: margin-right 200ms var(--ease-standard); }
+.bt-sidebar.moving[data-away] { transition: margin-right 200ms var(--ease-standard), visibility 0s 200ms; }
+.bt-side-grip { position: relative; z-index: 4; flex: none; width: 0; cursor: col-resize; touch-action: none; outline: 0; }
+.bt-side-grip::before { content: ""; position: absolute; inset: 0 -5px; }
+.bt-side-grip::after { content: ""; position: absolute; inset: 0 -2px 0 -1px; border-radius: 2px; }
+@media (hover: hover) and (pointer: fine) { .bt-side-grip:hover::after { background: var(--line-strong); } }
+.sizing > .bt-side-grip::after, .bt-side-grip:focus-visible::after { background: var(--accent); }
+.bt-body.sizing { cursor: col-resize; user-select: none; }
+.bt-body.sizing iframe { pointer-events: none; }
+.bt-side-btn .ph { transform: scaleX(-1); }
+.bt-side-btn[aria-expanded="true"]:not(:hover, :active) { background: none; color: inherit; }
+.bt-side-tab { position: relative; z-index: 4; flex: none; align-self: flex-start; display: grid; width: 18px; height: 40px; margin: 72px 0 0 -18px; place-items: center; padding: 0; border: 1px solid var(--line); border-right: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); background: var(--bg); color: var(--faint); }
+.bt-side-tab .ph { font-size: 12px; transition: transform var(--duration-standard) var(--ease-standard); }
+.bt-side-tab[aria-expanded="false"] .ph { transform: scaleX(-1); }
+@media (hover: hover) and (pointer: fine) { .bt-side-tab:hover { background: var(--panel-2); color: var(--text); } }
 .bt-block { min-width: 0; }
 .bt-sidebar .bt-block { padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); font-size: 14px; }
 .bt-block > :first-child { margin-top: 0; }
@@ -314,7 +337,7 @@ button.bt-id:active { background: var(--panel-2); }
   border-radius: var(--bubble-r);
   background: var(--b);
   color: var(--b-ink);
-  font-size: 15px;
+  font-size: var(--chat-text, 15px);
   line-height: 1.35;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -438,9 +461,12 @@ button.bt-id:active { background: var(--panel-2); }
 .bt-work-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bt-chev { display: grid; flex: none; transition: transform var(--duration-fast) var(--ease-standard); }
 .bt-chev .ph { font-size: 11px; }
-.bt-work[open-state="open"] .bt-chev { transform: rotate(90deg); }
+.bt-work[open-state="open"] > .bt-work-head .bt-chev { transform: rotate(90deg); }
 .bt-steps { display: none; flex-direction: column; max-width: 100%; min-width: 0; margin: 4px 0 4px; padding: 4px 12px; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--panel); color: var(--text); font-size: 13px; }
-.bt-work[open-state="open"] .bt-steps { display: flex; }
+.bt-work[open-state="open"] > .bt-steps { display: flex; }
+/* Turns that go together: under the one line of them all, each a line of its own. */
+.bt-run > .bt-steps { align-items: flex-start; margin: 0 0 4px 9px; padding: 0 0 0 5px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: 12px; }
+.bt-run .bt-work { margin: 0; }
 .bt-step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: start; padding: 4px 0; }
 .bt-step > .ph { margin-top: 2px; font-size: 15px; color: var(--faint); }
 .bt-step.active > .ph { color: var(--accent); }
@@ -498,6 +524,16 @@ body > .bt-msg.bt-stuck-out { position: fixed; left: 12px; right: 12px; bottom: 
 .bt-att-img.unshown { cursor: default; }
 .bt-att-img.unshown > *, .bt-att-video.playing > :not(video) { position: absolute; inset: 0; margin: auto; height: fit-content; max-height: 100%; }
 .bt-gallery.many .bt-att-img.unshown .bt-chip-icon { display: none; }
+/* A file that can't be opened says why in its place (sent before they joined, deleted, not shared any more). */
+.bt-shut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; line-height: 1.35; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+button.bt-shut { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { button.bt-shut:hover { color: var(--text); } }
+.bt-shut-ic { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: color-mix(in oklab, var(--text) 7%, transparent); font-size: 16px; }
+.bt-shut-text b { display: block; max-width: 30ch; margin-inline: auto; overflow: hidden; color: var(--text); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.bt-gallery.many .bt-shut { gap: 4px; padding: 8px; font-size: 11.5px; }
+.bt-gallery.many .bt-shut-ic, .bt-gallery.many .bt-shut-text b { display: none; }
+.bt-att-video.shut { background: var(--panel-2); color: var(--muted); }
+.bt-audio-no { margin-top: 6px; padding: 6px 0 0 4px; border-top: 1px solid color-mix(in oklab, var(--b-ink) 16%, transparent); font-size: 12.5px; line-height: 1.35; white-space: normal; opacity: .85; }
 /* A sticker is art with a clear background: small, with nothing behind or around it. */
 .bt-att-img.sticker { width: 144px; aspect-ratio: 1; outline: 0; background: none; }
 .bt-gallery.many .bt-att-img { width: 100%; aspect-ratio: 1; }
@@ -595,11 +631,11 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 @media (hover: hover) and (pointer: fine) { .bt-jump:hover { background: var(--panel); color: var(--text); } }
 .bt-jump:active { background: var(--panel); color: var(--text); }
 @keyframes bt-rise { from { opacity: 0; transform: translateY(6px); } }
-/* Reply and copy, beside the message under the pointer. A squircle box, and each button lights up as
-   a smaller squircle inside it: its corners sit the box's padding and border in from the box's. */
-.bt-acts { position: absolute; z-index: 5; display: flex; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-raised); transform: translateY(-50%); }
+/* A reaction, a reply and the rest, beside the message under the pointer. A squircle box, and each button lights up as
+   a smaller squircle inside it, with as much room on every side: its corners sit the box's padding and border in from the box's. */
+.bt-acts { position: absolute; z-index: 5; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); box-shadow: var(--shadow-raised); transform: translateY(-50%); }
 .bt-acts[data-side="left"] { transform: translate(-100%, -50%); }
-.bt-act { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-container) - 3px); background: none; color: var(--muted); }
+.bt-act { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: calc(var(--radius-container) - 4px); background: none; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) { .bt-act:hover { background: var(--panel-2); color: var(--text); } }
 .bt-act:active { background: var(--panel-2); color: var(--text); }
 .bt-act .ph { font-size: 16px; }
@@ -629,7 +665,7 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 .bt-field { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--bg); transition: border-color var(--duration-fast) var(--ease-standard); }
 .bt-field:focus-within { border-color: var(--line-strong); }
 .bt-input { display: flex; align-items: flex-end; min-height: 36px; padding: 0 3px 0 14px; }
-.bt-input textarea { flex: 1; min-width: 0; display: block; min-height: 36px; max-height: 176px; margin: 0; padding: 8px 0; overflow-y: auto; border: 0; outline: 0; background: none; resize: none; font-size: 15px; line-height: 20px; field-sizing: content; }
+.bt-input textarea { flex: 1; min-width: 0; display: block; min-height: 36px; max-height: 176px; margin: 0; padding: 8px 0; overflow-y: auto; border: 0; outline: 0; background: none; resize: none; font-size: var(--chat-text, 15px); line-height: max(20px, 1.3em); field-sizing: content; }
 .bt-input textarea::placeholder { color: var(--fainter); }
 .bt-input [data-slot="composer-actions"] { display: flex; align-items: center; gap: 2px; height: 36px; }
 .bt-input .bt-tool { width: 30px; height: 30px; margin: 3px 0; }
@@ -737,7 +773,13 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 .bt-suggest-item { display: flex; align-items: center; gap: 10px; flex: none; padding: 5px 10px; border: 0; border-radius: var(--radius-control); background: none; font-size: 13.5px; text-align: left; }
 .bt-suggest-item[aria-selected="true"], .bt-suggest-item:active { background: var(--panel-2); }
 @media (hover: hover) and (pointer: fine) { .bt-suggest-item:hover { background: var(--panel-2); } }
-.bt-suggest-emoji { width: 24px; font-size: 20px; line-height: 1; text-align: center; }
+/* Emoji: one row above the field, as wide as it is, that scrolls sideways; the chosen one's name under it. */
+.bt-pop[data-kind="suggest"]:has(> .bt-suggest[data-of="emoji"]) { width: 100%; }
+.bt-suggest[data-of="emoji"] { flex-direction: row; gap: 2px; overflow-x: auto; overflow-y: hidden; padding: 4px 4px 0; scrollbar-width: none; }
+.bt-suggest[data-of="emoji"]::-webkit-scrollbar { display: none; }
+.bt-suggest[data-of="emoji"] .bt-suggest-item { justify-content: center; width: 38px; height: 38px; padding: 0; font-size: 23px; line-height: 1; }
+.bt-suggest-of { height: 20px; padding: 1px 12px 0; overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 11.5px; letter-spacing: 0; white-space: nowrap; text-overflow: ellipsis; }
+@media (pointer: coarse) { .bt-suggest[data-of="emoji"] .bt-suggest-item { width: 44px; height: 44px; font-size: 26px; } }
 .bt-suggest-name { overflow: hidden; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0; white-space: nowrap; text-overflow: ellipsis; }
 .bt-suggest .bt-face { width: 24px; height: 24px; font-size: 10px; }
 .bt-suggest-icon { width: 24px; display: grid; place-items: center; flex: none; color: var(--muted); }
@@ -775,6 +817,8 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 .bt-sticker-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); align-content: start; gap: 4px; overflow-y: auto; padding: 8px; }
 .bt-pack, .bt-sticker { display: grid; place-items: center; font-size: 20px; line-height: 1; }
 .bt-sticker { aspect-ratio: 1; padding: 6px; font-size: 36px; border: 0; border-radius: var(--radius-container); background: none; }
+.bt-sticker-do { align-content: center; gap: 4px; color: var(--muted); font-size: 20px; }
+.bt-sticker-do small { font-size: 11.5px; line-height: 1.2; }
 .bt-pack img, .bt-sticker img { display: block; width: 100%; height: 100%; object-fit: contain; }
 @media (hover: hover) and (pointer: fine) { .bt-pack:hover, .bt-sticker:hover { background: var(--panel-2); } }
 .bt-pack:focus-visible, .bt-sticker:focus-visible, .bt-sticker:active { background: var(--panel-2); outline: none; }
@@ -808,6 +852,8 @@ button.bt-file:active { background: var(--panel); color: var(--text); }
 @media (max-width: 860px) {
   .bt-sidebar { display: none; }
 }
+/* A block that is one card is that card, not a box around it. */
+.bt-sidebar .bt-block:has(> sx-card):not(:has(> :not(sx-card, style, script))) { padding: 0; border: 0; background: none; }
 @media (max-width: 640px) {
   .bt-header { gap: 8px; padding: 6px 6px 6px 10px; }
   .bt-msg { padding-left: 10px; padding-right: 10px; }

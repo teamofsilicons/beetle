@@ -180,11 +180,11 @@ class Repo(
         }
     }
 
-    suspend fun loadHome(): HomeView? = try {
-        api.get("/api/home", HomeView.serializer()).also { _home.value = it; kept.write("home", HomeView.serializer(), it) }
-    } catch (e: ApiError) {
-        null
-    }
+    /** The Home as it is now; with [refresh], every limit is asked for again. */
+    suspend fun readHome(refresh: Boolean = false): HomeView =
+        api.get("/api/home" + if (refresh) "?refresh=1" else "", HomeView.serializer()).also { _home.value = it; kept.write("home", HomeView.serializer(), it) }
+
+    suspend fun loadHome(): HomeView? = try { readHome() } catch (e: ApiError) { null }
 
     suspend fun loadSilicons() {
         runCatching {
@@ -240,6 +240,7 @@ class Repo(
             "hello" -> {
                 com.teamofsilicons.beetle.Beetle.here.hello()
                 if (onScreen != null) scope.launch { focusNow() }
+                SiliconAsks.load()
                 val before = said.value
                 loadRail()
                 if (opened > 1) caughtUp(before)
@@ -248,6 +249,8 @@ class Repo(
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }
+            // A silicon asked for a new silicon, or one of those was answered.
+            "silicon-requests" -> SiliconAsks.load()
             // Something changed in what silicons do on the carbon's computers.
             "computer" -> com.teamofsilicons.beetle.Beetle.computers.changed()
             "rail" -> ev.obj("item")?.let { runCatching { it.decode<RailItem>() }.getOrNull() }?.let { next ->
@@ -420,6 +423,7 @@ class Repo(
         atWork.forget()
         People.clear()
         _invitations.value = emptyList()
+        SiliconAsks.forget()
         _inboxRead.value = false
         com.teamofsilicons.beetle.open.Apps.forget()
         _home.value = null

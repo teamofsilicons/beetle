@@ -96,6 +96,7 @@ class ReadReceiver : BroadcastReceiver() {
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         if (!Beetle.repo.signedIn || Beetle.foreground) return Result.success()
+        Arrivals.again()
         if (Outbox.waiting() || Changes.all.value.any { it.waiting }) Outbox.later(applicationContext)
         runCatching { Beetle.phone.sync() }
         // Ring's app may have been put here, or signed in or out, with Beetle closed.

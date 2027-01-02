@@ -5,7 +5,7 @@ import Foundation
 // draws: it is the part that can be tried without a phone.
 
 /// What a message's menu offers, in its order.
-enum ChatAct: Hashable { case reply, copy, forward, edit, pin, unpin, select, info, inspect, delete, reactions, react, edits }
+enum ChatAct: Hashable { case reply, copy, forward, edit, pin, unpin, select, info, inspect, delete, reactions, react, edits, pack }
 
 /// An emoji given to a message, beside any the carbon gave it before, or (`remove`) that one taken
 /// back. `image`: a custom emoji's picture, sent with it so it is given as that picture.
@@ -111,6 +111,7 @@ enum ChatActs {
             out.append(ChatActItem(id: "Save", title: "Save \(a.name.isBlank ? "file" : a.name)", icon: Ph.downloadSimple, save: a))
         }
         if !acts.isEmpty, !e.reactions.isEmpty { out.append(ChatActItem(id: "Reactions", title: "Reactions", icon: Ph.smiley, act: .reactions)) }
+        add(.pack, "Sticker pack", Ph.sticker)
         if !acts.isEmpty { out += extra }
         add(.info, "Info", Ph.info)
         add(.inspect, "Inspect", Ph.code)
@@ -118,15 +119,33 @@ enum ChatActs {
         return out
     }
 
-    static func acts(for e: Entry, dm: Bool, pins: Bool = false) -> [ChatAct] {
+    /// The same in groups, as a menu on a desktop has them: what is done with the message; what else there is, with what a
+    /// silicon added; what is known of it; and deleting, by itself. (web/tab/tab.js messageItems, Talk/Bubble.cs on Windows)
+    static func groups(_ items: [ChatActItem]) -> [[ChatActItem]] {
+        var out: [[ChatActItem]] = [[], [], [], []]
+        for i in items {
+            switch i.act {
+            case .reply, .copy, .forward, .edit, .pin, .unpin: out[0].append(i)
+            case .info, .edits, .inspect: out[2].append(i)
+            case .delete: out[3].append(i)
+            default: out[1].append(i)
+            }
+        }
+        return out.filter { !$0.isEmpty }
+    }
+
+    static func acts(for e: Entry, dm: Bool, pins: Bool = false, packs: Bool = false) -> [ChatAct] {
         guard e.bubbly else { return [] }
         var out: [ChatAct] = [.reply]
-        if !copyable(e).isEmpty { out.append(.copy) }
+        // (Asked of every message each time the thread is drawn: whether there are words, not what they are.)
+        if !e.text.isBlank { out.append(.copy) }
         if held(e, dm: dm) { out.append(.forward) }
         if held(e, dm: dm) && e.mine && !e.text.isBlank { out.append(.edit) }
         // Anyone in the chat pins, for everyone in it.
         if pins && held(e, dm: dm) { out.append(e.pinned == nil ? .pin : .unpin) }
         out.append(contentsOf: [.select, .info, .inspect])
+        // A sticker brings its pack.
+        if packs, e.attachments.first?.sticker?.pack.isEmpty == false { out.append(.pack) }
         if held(e, dm: dm) && e.deletable { out.append(.delete) }
         return out
     }
@@ -345,7 +364,7 @@ extension Entry {
             "from": from?.json,
             "attachments": attachments.isEmpty ? nil : JSON.array(attachments.map(\.json)),
             "edited": edited ? true : nil, "reply": reply?.chatJSON, "status": status, "nonce": nonce, "ms": ms,
-            "error": error.isNull ? nil : error,
+            "error": error.isNull ? nil : error, "stopReason": stopped ? "cancelled" : nil,
             "deletable": deletable ? true : nil,
             "forwarded": forwarded ? JSON.of(["silicon": forwardedSilicon]) : nil,
             "edited_at": editedAt, "delivered_at": deliveredAt, "read_at": readAt,

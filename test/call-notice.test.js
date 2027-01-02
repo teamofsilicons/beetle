@@ -33,6 +33,12 @@ test('a yes to the older notice is none: they are asked again and told what chan
   assert.equal(b.kept.get('beetle:ring-notice'), '1');
 });
 
+test('so is a yes to the notice that said nothing of a shared screen', () => {
+  const b = browser({ 'beetle:call-notice:c:ana': '2' });
+  const n = b.page('c:ana');
+  assert.deepEqual([n.agreed(), n.before(), n.word(), b.page('c:bo').before()], [false, true, {}, false]);
+});
+
 test('another account is asked itself, and a page left open from the one before says nothing more', () => {
   const b = browser();
   const ana = b.page('c:ana');
@@ -68,19 +74,19 @@ test('a page that doesn’t know whose it is, and one that can keep nothing, nev
 });
 
 test('a yes to another notice than today’s, older or newer, is not one to this', () => {
-  for (const kept of ['1', '3', 'true', '']) assert.deepEqual(browser({ 'beetle:call-notice:c:ana': kept }).page('c:ana').word(), {});
+  for (const kept of ['1', '2', '4', 'true', '']) assert.deepEqual(browser({ 'beetle:call-notice:c:ana': kept }).page('c:ana').word(), {});
 });
 
 test('it says what happens to the sound and the video, and every request that brings a grant goes by it', () => {
   assert.deepEqual([...TEXT, CHANGED], [
     'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.',
-    'Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on.',
-    'This has changed: silicons can now see video on calls.',
+    'Deepgram transcribes what is said. When a silicon is on the call, OpenAI hears it, and sees your video while your camera is on, or the screen you share.',
+    'This has changed: silicons can now see video and shared screens on calls.',
   ]);
   // The page's own code: the word comes from the kept yes alone, with each of the requests a grant comes back from.
   const page = fs.readFileSync(new URL('../web/tabhost.js', import.meta.url), 'utf8');
   const asks = page.split('\n').filter((l) => /method: 'POST', body: oncall\.mine\(/.test(l));
-  assert.equal(asks.length, 4, 'joined again, moved here, answered, placed');
+  assert.equal(asks.length, 5, 'joined again, moved here, answered, a group’s call joined, placed');
   for (const l of asks) assert.match(l, /notice\.word\(\)/);
   assert.doesNotMatch(page, /silicon_video\s*:/, 'and is written nowhere else');
 });

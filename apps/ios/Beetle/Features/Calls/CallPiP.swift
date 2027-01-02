@@ -39,11 +39,13 @@ final class CallPiP: NSObject {
     }
     fileprivate func gone(_ v: UIView) { if place === v { place = nil; if !shows { controller = nil } } }
 
-    /// Whose picture: the first camera that is on. None: the window goes.
+    /// Whose picture: a screen that is shown, else the first camera that is on. None: the window goes.
     func follow(_ calls: Calls) {
-        let next = calls.busy ? calls.faces.lazy.compactMap { calls.feed(of: $0)?.track }.first : nil
+        let feed = calls.busy ? calls.seen.flatMap { calls.feed(of: $0) } ?? calls.faces.lazy.compactMap { calls.feed(of: $0) }.first { $0.track != nil } : nil
+        let next = feed?.track
         guard next !== track else { return }
         track = next
+        picture.layoutMode = feed?.screen == true ? .fit : .fill
         if shows { picture.track = next }
         if next == nil { controller?.stopPictureInPicture(); if !shows { controller = nil } } else { ready() }
     }

@@ -1,0 +1,101 @@
+/* A group's page (group.js), and the picture dialog it opens. Uses the tokens in styles.css. */
+
+.page-in.group { max-width: 620px; padding-top: 24px; }
+html.narrow .main[data-showing="pages"]:has(> .pages .group-page) > .page-bar { display: none; }
+.group-back { margin-left: -10px; padding: 0 12px 0 6px; gap: 4px; color: var(--text-muted); }
+html.narrow .group-back { color: var(--accent); }
+.group-none { display: grid; justify-items: center; gap: 14px; padding: 80px 0; color: var(--text-secondary); }
+
+/* Who it is: the picture, its name, what it is about, how many are in it, and what can be done. */
+.group-head { display: flex; flex-direction: column; align-items: center; padding: 8px 0 4px; text-align: center; }
+.avatar.group-pic { width: 112px; height: 112px; font-size: 38px; }
+.avatar.group-pic .ic { font-size: 46px; }
+.group-pic-btn { position: relative; display: block; padding: 0; border: 0; border-radius: var(--radius-full); background: none; transition: scale var(--duration-spring) var(--ease-spring); }
+.group-pic-btn:active { scale: .97; }
+.group-pic-btn:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 3px; }
+.group-pic-edit { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; corner-shape: round; background: var(--primary); color: var(--primary-foreground); box-shadow: 0 0 0 3px var(--background); font-size: 16px; }
+.group-name { max-width: 100%; margin-top: 13px; font-size: 26px; line-height: 1.15; font-weight: 500; overflow-wrap: anywhere; }
+.group-about { max-width: 56ch; margin-top: 2px; color: var(--text-secondary); font-size: 14.5px; white-space: pre-line; overflow-wrap: anywhere; }
+.group-edit { max-width: 100%; padding: 3px 10px; border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: center; white-space: inherit; overflow-wrap: inherit; cursor: text; }
+.group-edit .ic { display: inline-block; margin-left: 7px; color: var(--text-faint); font-size: .72em; vertical-align: .06em; }
+.group-about .group-edit .ic { font-size: 13px; }
+.group-edit.empty { color: var(--text-muted); }
+@media (hover: hover) and (pointer: fine) { .group-edit:hover { background: var(--surface-muted); } .group-edit:hover .ic { color: var(--foreground); } }
+.group-edit:focus-visible { outline: 2px solid var(--focus-outline); }
+.group-name .input { width: min(380px, 78vw); height: 44px; font-size: 20px; text-align: center; }
+.group-about .textarea { width: min(460px, 84vw); }
+.group-count { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 6px; color: var(--text-muted); font-size: 14px; }
+.group-now { display: inline-flex; align-items: center; gap: 6px; color: var(--success); }
+.group-now i, .group-dot { width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--tone-green); }
+.group-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: min(440px, 100%); margin-top: 20px; }
+.group-act { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 11px 4px 9px; border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); color: var(--foreground); font-size: 13px; font-weight: 500; transition: background-color var(--duration-fast) var(--ease-standard), scale var(--duration-spring) var(--ease-spring); }
+.group-act .ic { color: var(--accent); font-size: 21px; }
+@media (hover: hover) and (pointer: fine) { .group-act:hover { background: var(--surface-muted); } }
+.group-act:active { background: var(--surface-pressed); scale: .97; }
+.group-act:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
+
+/* Its parts. */
+.group-part { margin-top: 28px; }
+.group-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 2px 9px; }
+.group-label h2 { font-size: 15px; font-weight: 500; letter-spacing: var(--tracking-body); }
+.group-search { margin-bottom: 9px; }
+.group-row { width: 100%; min-height: 54px; border-width: 1px 0 0; border-style: solid; border-color: var(--border-subtle); background: none; color: var(--foreground); text-align: left; }
+.group .item { min-height: 56px; }
+.group .item b { font-size: 14.5px; }
+.group .item p { margin-top: 1px; overflow: hidden; color: var(--text-muted); font-size: 13px; text-overflow: ellipsis; }
+.group .item p.mono { font-size: 12px; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { button.group-row:hover { background: var(--surface-muted); } }
+button.group-row:active { background: var(--surface-pressed); }
+button.group-row:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: -2px; }
+.group-row.danger, .group-row.danger .group-ic { color: var(--danger); }
+.group-row.more { min-height: 44px !important; color: var(--accent); }
+.group-row.more .ic { color: inherit; }
+.group-ic { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-secondary); font-size: 18px; }
+.group-ic[data-tone="blue"] { background: var(--accent-subtle); color: var(--accent); }
+.group-row.danger .group-ic { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
+.group-go { flex: none; color: var(--text-faint); font-size: 14px; }
+.group-face { position: relative; flex: none; }
+.group-dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border: 2px solid var(--surface); }
+.group-you { color: var(--text-muted); font-weight: 400; }
+.group .item p.group-doing { color: var(--accent); white-space: nowrap; }
+.group .note-row { color: var(--text-muted); font-size: 14px; }
+.group-link { min-width: 0; flex: 1; color: var(--text-secondary); }
+.group-rule { cursor: pointer; }
+.select.group-who { width: 124px; flex: none; }
+.group-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 9px; }
+.group-strip button { aspect-ratio: 1; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-control); background: var(--surface-muted); }
+.group-strip img { width: 100%; height: 100%; object-fit: cover; }
+.group-end { margin-top: 36px; }
+.group-add .list .item { border: 0; }
+.group-heirs { max-height: 46vh; overflow-y: auto; }
+.group-heirs .item { cursor: pointer; }
+
+/* The picture: a photo, an emoji on a colour, or a creature. */
+.group-look { display: grid; place-items: center; }
+.group-picture .finds-pills { justify-content: center; }
+.group-pane { display: flex; flex-direction: column; align-items: center; gap: 14px; min-height: 196px; }
+.group-drop { display: grid; place-items: center; align-content: center; gap: 4px; width: 100%; min-height: 150px; border: 1px dashed var(--border-strong); border-radius: var(--radius-container); background: var(--canvas); color: var(--foreground); font-size: 14px; font-weight: 500; }
+.group-drop .ic { color: var(--text-muted); font-size: 26px; }
+.group-drop small { color: var(--text-muted); font-weight: 400; }
+.group-drop.over { border-color: var(--accent); background: var(--accent-subtle); }
+@media (hover: hover) and (pointer: fine) { .group-drop:hover { border-color: var(--text-faint); } }
+.group-emoji { font-size: 60px; line-height: 1; }
+.group-colours { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.group-colours button { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; corner-shape: round; outline: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent); outline-offset: -1px; }
+.group-colours button[aria-pressed="true"] { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.group-emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; width: 100%; }
+.group-emojis button { aspect-ratio: 1; padding: 0; border: 0; border-radius: var(--radius-control); background: none; font-size: 23px; line-height: 1; }
+.group-emojis button[aria-pressed="true"] { background: var(--surface-pressed); }
+@media (hover: hover) and (pointer: fine) { .group-emojis button:hover:not([aria-pressed="true"]) { background: var(--surface-muted); } }
+.group-made { display: grid; grid-template-columns: repeat(4, auto); gap: 12px 18px; }
+.group-made button { padding: 0; border: 0; border-radius: var(--radius-full); background: none; }
+.group-made .avatar { width: 56px; height: 56px; }
+.group-made button[aria-pressed="true"] { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.modal footer .btn.group-off { margin-right: auto; }
+
+@media (max-width: 760px) {
+  .page-in.group { padding-top: 10px; }
+  .group-strip { grid-template-columns: repeat(4, 1fr); }
+  .group-strip button:nth-child(n + 5) { display: none; }
+}
+@media (pointer: coarse) { .select.group-who { font-size: 16px; } .group-emojis { grid-template-columns: repeat(6, 1fr); } }

@@ -220,7 +220,7 @@ public class SignInAgainTests
         var known = new Connecting(Make.Hub(t, b).Api, new Provider(J.Obj(("id", "claude"), ("plugin", "claude-code"), ("name", "Claude"))), "a1");
         await known.Start();
         var second = b.Heard.Last(h => h.Path == "/api/home/connect").Body;
-        Assert.Equal(["account", "plugin"], second.Fields.Where(f => !f.Value.IsNull).Select(f => f.Key).Order());
+        Assert.Equal(["account", "listens", "plugin"], second.Fields.Where(f => !f.Value.IsNull).Select(f => f.Key).Order());
         Assert.Equal("API key", known.LabelOf(known.Step!.Fields.Single()));
     });
 }

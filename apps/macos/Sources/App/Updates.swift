@@ -17,12 +17,7 @@ struct MacRelease: Hashable, Sendable {
     }
 
     /// Whether it is newer than this Beetle and this Mac can run it.
-    func fits(build: Int, os: OperatingSystemVersion) -> Bool {
-        guard code > build else { return false }
-        guard let minOS else { return true }
-        let want = minOS.split(separator: ".").map { Int($0) ?? 0 } + [0, 0, 0]
-        return (os.majorVersion, os.minorVersion, os.patchVersion) >= (want[0], want[1], want[2])
-    }
+    func fits(_ here: AppVersion, os: String) -> Bool { here.older(than: AppVersion(name, code)) && AppVersion.fits(os, minOS) }
 }
 
 /// Looks for a newer Beetle now and then, and gets it when asked: the file is checked against what
@@ -33,10 +28,14 @@ final class Updates {
 
     private(set) var release: MacRelease?
     private(set) var stage: Stage = .idle
+    private(set) var looking = false
+    /// When Beetle last answered.
+    private(set) var looked: Date?
     @ObservationIgnored private var timer: Task<Void, Never>?
+    /// The build that was put away: the next one shows again.
     private var later: Int { get { Int(Beetle.prefs.d.double(forKey: "update_later")) } set { Beetle.prefs.d.set(newValue, forKey: "update_later") } }
 
-    /// The one that is worth a banner: newer, and not put off.
+    /// The one that is worth a banner: newer, and not put away. `release` is there all the same, for Settings.
     private(set) var offered: MacRelease?
 
     func start() {
@@ -66,11 +65,16 @@ final class Updates {
     func told(of name: String) { if release?.name != name { Task { await look() } } }
 
     private func look() async {
+        looking = true
+        defer { looking = false }
         // An older Beetle has no word for the Mac app, or none has been published: nothing is offered.
         guard let j = try? await Api.shared.get("/api/get") else { return }
-        let r = MacRelease(j["macos"])
-        release = r.flatMap { $0.fits(build: Config.build, os: ProcessInfo.processInfo.operatingSystemVersion) ? $0 : nil }
-        offered = release.flatMap { $0.code > later ? $0 : nil }
+        looked = Date()
+        let r = MacRelease(j["macos"]).flatMap { $0.fits(.here, os: Device.os) ? $0 : nil }
+        // Another one is out since this was downloaded.
+        if r != release, stage != .idle { if case .getting = stage {} else { stage = .idle } }
+        release = r
+        offered = release.flatMap { $0.code == later ? nil : $0 }
     }
 
     func putOff() { if let release { later = release.code }; offered = nil }
@@ -116,12 +120,12 @@ struct UpdateBanner: View {
             HStack(spacing: 10) {
                 PhIcon(Ph.arrowCircleDown, size: 20, tint: Ui.accent)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title(r)).type(Txt.label).lineLimit(1)
-                    Text(detail(r)).type(Txt.small).lineLimit(2)
+                    Text(up.title(r)).type(Txt.label).lineLimit(1)
+                    Text(up.detail(r)).type(Txt.small).lineLimit(2)
                 }
                 Spacer(minLength: 0)
-                button
-                if !working { IconBtn(Ph.x, "Later", tint: Ui.textMuted, size: 24) { withAnimation { up.putOff() } } }
+                UpdateButton()
+                if !up.getting { IconBtn(Ph.x, "Put away. It stays in Settings", tint: Ui.textMuted, size: 24) { withAnimation { up.putOff() } } }
             }
             .padding(10)
             .background(Ui.raised, in: Shapes.control)
@@ -129,19 +133,26 @@ struct UpdateBanner: View {
             .transition(.opacity)
         }
     }
+}
 
-    private var working: Bool { if case .getting = up.stage { return true }; return false }
-    private func title(_ r: MacRelease) -> String { if case .ready = up.stage { return "Beetle \(r.name) is downloaded" }; return "Beetle \(r.name) is ready" }
-    private func detail(_ r: MacRelease) -> String {
-        switch up.stage {
+extension Updates {
+    var getting: Bool { if case .getting = stage { return true }; return false }
+    func title(_ r: MacRelease) -> String { if case .ready = stage { return "Beetle \(r.name) is downloaded" }; return "Beetle \(r.name) is ready" }
+    func detail(_ r: MacRelease) -> String {
+        switch stage {
         case .idle: return "You have \(Config.version)"
         case .getting(let p): return "\(Int(p * 100))%"
-        case .ready: return "Quit Beetle, then drag it into Applications"
+        case .ready: return "Open the beetle in the window that came up. It moves itself in"
         case .failed(let why): return why
         }
     }
+}
 
-    @ViewBuilder private var button: some View {
+/// What gets the newer one, here and in Settings (UpdatesPart.swift).
+struct UpdateButton: View {
+    private var up: Updates { Beetle.updates }
+
+    var body: some View {
         switch up.stage {
         case .getting: Dots()
         case .ready(let f): Btn("Show", look: .accent) { NSWorkspace.shared.open(f) }

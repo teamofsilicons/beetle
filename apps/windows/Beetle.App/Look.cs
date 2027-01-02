@@ -268,6 +268,13 @@ internal static class Look
             shell.Go("settings");
             await Settle(1200);
             await Shot("settings");
+            foreach (var s in SettingsAt.Sections) { shell.Go("settings/" + s.Id); await Settle(700); await Shot("settings-" + s.Id); }
+            Must(shell.Settings?.At == "help", "every part of Settings opens", log);
+            shell.Settings!.Find();
+            if (Keyboard.FocusedElement is Box find) find.Text = "quiet";
+            await Shot("settings-search");
+            shell.CloseSettings();
+            Must(shell.Settings is null, "and Settings close", log);
             SettingsPage.ShowKeys();
             await Shot("shortcuts");
             shell.CloseSheets();
@@ -374,7 +381,7 @@ internal static class Look
         await Shot("box-one-line");
         Must(Level(), $"plus, words and Send stand on one line, {Talk.Composer.Tall_} tall: {Heights()}", log);
         await Type(" :smil");
-        Must(chat.Suggestions.Count > 1 && Id_("suggestions") is not null, $"“:smil” lists what fits: {string.Join(' ', chat.Suggestions.Select(s => s.Id))}", log);
+        Must(chat.Suggestions.Count > 1 && Id_("emoji-strip") is not null, $"“:smil” lists what fits: {string.Join(' ', chat.Suggestions.Select(s => s.Id))}", log);
         await Shot("box-names");
         await Key_(0x28);
         await Key_(0x26);
@@ -411,8 +418,8 @@ internal static class Look
             Must(await Until(() => Under(shell).OfType<TextBlock>().Any(t => t.IsVisible && WordsOf(t).Contains("camera", StringComparison.OrdinalIgnoreCase)) || Named("Take photo") is not null, 12_000), "plus → Camera opens it, or says that there is none" + with, log);
             shell.CloseSheets();
             await Settle();
-            await Line_("From Briefcase");
-            Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → From Briefcase opens it" + with, log);
+            await Line_("Briefcase");
+            Must(await Until(() => All_().OfType<Box>().Any(b => b.Hint == "Search Briefcase"), 6000), "plus → Briefcase opens it" + with, log);
             shell.CloseSheets();
             await Settle();
             await Line_("GIF");

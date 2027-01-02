@@ -298,15 +298,6 @@ export async function gifs(session, q) {
     .map((g) => ({ provider_id: String(g.provider_id), url: g.url, preview_url: webLink(g.preview_url) ? g.preview_url : g.url, title: g.title || '', ...sizeOf(g) }));
 }
 
-// The sticker packs the carbon has on Silicon DM, each with its stickers.
-export async function stickers(session) {
-  const got = await dm(session, 'GET', '/stickers');
-  return (got.items || []).map((p) => ({
-    id: String(p.id), name: String(p.name || ''),
-    stickers: (p.stickers || []).filter((s) => s?.id && webLink(s.image_url)).map((s) => ({ id: String(s.id), url: s.image_url, emoji: s.emoji || '' })),
-  })).filter((p) => p.stickers.length);
-}
-
 // ---------- speech ----------
 
 // What was said in a recording. Answers an empty transcript when it could not be found out: a

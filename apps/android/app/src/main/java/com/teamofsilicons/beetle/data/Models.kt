@@ -45,6 +45,7 @@ data class Who(
     val owner: Boolean = false,
     val pending: Boolean = false,
     val deleted: Boolean = false,
+    val legacy: Boolean = false,
 ) {
     val isSilicon: Boolean get() = kind == "silicon" || id.startsWith("si:")
     val label: String get() = name.ifBlank { id }
@@ -64,6 +65,8 @@ data class Last(
     val from: Who? = null,
     val mine: Boolean = false,
     val status: String? = null,
+    /** It is no message but a call they missed (server/calllog.js). */
+    val call: CallCard? = null,
 )
 
 /** One chat in the list: `s:<handle>` for a silicon on this Beetle, `c:<conversation>` for any other. */
@@ -224,6 +227,8 @@ data class Entry(
     val nonce: String? = null,
     val ms: Long? = null,
     val error: JsonElement? = null,
+    /** How the turn ended: "cancelled" when it was stopped before it was done. */
+    val stopReason: String? = null,
     val changed: Boolean = false,
     /** The carbon may delete it for everyone: their own, or one of a silicon they look after. */
     val deletable: Boolean = false,
@@ -331,6 +336,8 @@ data class SiliconSpec(
     val genes: List<Gene> = emptyList(),
     val apps: List<String> = emptyList(),
     val baseApps: List<String> = emptyList(),
+    /** Its apps were chosen for it; until then one that never ran is to get the usual ones. */
+    val appsPicked: Boolean = false,
     val coreApps: List<String> = emptyList(),
     val createdAt: String? = null,
     val deployedAt: String? = null,
@@ -351,12 +358,21 @@ data class ChatInfo(
     val pfp: String? = null,
     val members: List<Who> = emptyList(),
     val canManage: Boolean = false,
+    /** What a newer Beetle says of a group (data/Groups.kt): how many are in it, who is invited, who may do what. */
+    val count: GroupCount? = null,
+    val invited: List<GroupGuest>? = null,
+    val may: GroupMay? = null,
+    val permissions: Map<String, String>? = null,
 )
 
 @Serializable
 data class Features(val dm: Boolean = false, val gifs: Boolean = false, val transcripts: Boolean = false, val people: Boolean = false, val maxBytes: Long = 25L * 1024 * 1024,
     /** What this Beetle can do beyond that; one it doesn't name is not there yet, and is not shown. */
-    val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val briefcase: Boolean = false)
+    val pins: Boolean = false, val shared: Boolean = false, val search: Boolean = false, val contacts: Boolean = false, val stickers: Boolean = false, val stickerPacks: Boolean = false, val briefcase: Boolean = false,
+    /** What can be done with a call that is on: others added to it or taken off it, one of a group joined later, a screen shown. */
+    val addToCall: Boolean = false, val removeFromCall: Boolean = false, val joinCall: Boolean = false, val shareScreen: Boolean = false,
+    /** The calls of a chat among its messages (data/CallLog.kt). */
+    val callLog: Boolean = false)
 
 @Serializable
 data class PeopleFound(val items: List<Who> = emptyList(), val stale: Boolean = false)
@@ -373,6 +389,8 @@ data class Meter(
     val remaining: Double? = null,
     val unit: String? = null,
     val resetAt: String? = null,
+    /** How long this limit's window is; the shorter one is drawn inside (home/HomeWords.kt). */
+    val windowSecs: Double? = null,
 ) {
     val leftPct: Int? get() = used?.let { Math.round((1 - it) * 100).toInt() }
 }
@@ -386,6 +404,8 @@ data class HomeAccount(
     val meters: List<Meter> = emptyList(),
     val error: JsonElement? = null,
     val name: String = "",
+    /** The person gave it a name of their own. */
+    val named: Boolean = false,
 )
 
 @Serializable
@@ -399,10 +419,16 @@ data class Provider(
     val about: String = "",
     val message: String = "",
     val accounts: List<HomeAccount> = emptyList(),
+    /** What its accounts did in the last day, and the ways it can be connected (home/HomeWords.kt). */
+    val usage: com.teamofsilicons.beetle.home.ProviderUsage? = null,
+    val ways: List<com.teamofsilicons.beetle.home.ConnectWay> = emptyList(),
 )
 
 @Serializable
-data class HomeView(val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList())
+data class HomeView(
+    val ready: Boolean = false, val standIn: Boolean = false, val providers: List<Provider> = emptyList(),
+    val live: Boolean = true, val omni: Boolean = true, val limitsAvailable: Boolean = true, val checkedAt: String? = null,
+)
 
 // ---------- calls ----------
 
@@ -427,6 +453,9 @@ data class RingAccount(
     @SerialName("pfp_url") val pfpUrl: String? = null,
 ) {
     val name: String get() = displayName?.takeIf { it.isNotBlank() } ?: id
+    /** Who it is, however they are called now. */
+    val key: String get() = uuid?.ifBlank { null } ?: id
+    val who: Who get() = Who(id = id, name = name, pfp = pfpUrl, uuid = uuid, kind = kind)
 }
 
 @Serializable
@@ -434,6 +463,8 @@ data class RingParticipant(
     val account: RingAccount = RingAccount(), val state: String = "", val representative: JsonElement? = null,
     /** Who this is in the call's room: whose camera a picture comes from. */
     @SerialName("media_identity") val mediaIdentity: String? = null,
+    /** Somebody took them off the call: they did not hang up. */
+    val removed: Boolean = false,
 )
 
 @Serializable
@@ -461,22 +492,32 @@ data class RingCall(
 
 @Serializable
 data class PlacedCall(
-    val call: RingCall = RingCall(), val invitation: RingInvitation? = null, val media: MediaGrant? = null, val notRung: List<Who> = emptyList(),
+    val call: RingCall = RingCall(), val invitation: RingInvitation? = null, val media: MediaGrant? = null, val notRung: List<NotRung> = emptyList(),
     val handoff: Handoff? = null,
 )
+
+/** Somebody who could not be rung, and why. */
+@Serializable
+data class NotRung(val id: String = "", val name: String = "", val code: String? = null, val message: String? = null) {
+    val label: String get() = name.ifBlank { id }
+}
+
+/** What Beetle answers when people are added to a call: the call as it is now, and who was not rung. */
+@Serializable
+data class CallAdded(val call: RingCall = RingCall(), val notRung: List<NotRung> = emptyList())
+
+/** A call that goes on in a group without the carbon, as the feed says it (`open`, server/ringing.js): they can join it. [cid]: the group's chat here. */
+@Serializable
+data class GroupCall(val ringid: String = "", val cid: String = "", val count: Int = 0, val on: List<Who> = emptyList(), val video: Boolean? = null) {
+    val key: String get() = "c:$cid"
+}
 
 /** How the call was on the device it came from: it goes on here the same way. */
 @Serializable
 data class Handoff(val from: OnDevice? = null, val muted: Boolean = false, val camera: Boolean = false)
 
 @Serializable
-data class TranscriptEntry(val seq: Long = 0, val kind: String = "", val text: String = "", val actor: RingAccount? = null)
-
-@Serializable
-data class CallRead(val call: RingCall = RingCall(), val transcript: TranscriptPage? = null)
-
-@Serializable
-data class TranscriptPage(val items: List<TranscriptEntry> = emptyList(), @SerialName("next_after_seq") val nextAfterSeq: Long? = null)
+data class CallRead(val call: RingCall = RingCall())
 
 @Serializable
 data class MediaAgain(val media: MediaGrant? = null)

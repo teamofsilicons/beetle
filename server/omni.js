@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import * as records from './records.js';
 import * as sandbox from './sandbox.js';
 import { HttpError, api, run, tryJson } from './util.js';
+import { listenFor } from './listen.js';
 
 // The three everyone is offered first. Anything else omni has a plugin for is listed under "more".
 export const PROVIDERS = [
@@ -312,8 +313,9 @@ export async function authMethods(plugin, omniHome) {
 }
 
 const FIELD = /^[A-Za-z_]\w{0,40}$/;
-// What a step looks like to the browser. Only what it needs: no local callback addresses.
-function step(account, s) {
+// What a step looks like to the browser. Only what it needs. Where a provider sends the browser on their own computer is
+// said only to an app that listens there (`listens`).
+function step(account, s, listens = false) {
   if (s.kind === 'done') return { account, kind: 'done', status: s.status, message: s.message || '' };
   if (s.kind === 'form') {
     return {
@@ -325,12 +327,13 @@ function step(account, s) {
     account, kind: s.kind, id: s.step_id, title: s.title || '', description: s.description || '',
     url: s.authorize_url || s.verification_uri || null, userCode: s.user_code || null,
     paste: s.kind === 'oauth', codeOnly: s.callback?.mode === 'paste_code', prompt: s.callback?.paste_prompt || s.callback?.prompt || '', every: s.poll_interval_ms || 2000,
+    listen: (listens && listenFor(s)) || undefined,
   };
 }
 
 // Starts signing one account in. `method` is one of the plugin's own; with none given it is the
 // browser sign-in the provider is known for, or the first one the plugin lists.
-export async function signIn(account, { plugin, method, slot, omniHome } = {}) {
+export async function signIn(account, { plugin, method, slot, omniHome, listens } = {}) {
   if (!ACCOUNT.test(String(account || ''))) throw new HttpError(400, 'invalid_input', 'No such account.');
   await ensureDaemon(omniHome);
   const known = PROVIDERS.find((p) => p.plugin === plugin);
@@ -343,7 +346,7 @@ export async function signIn(account, { plugin, method, slot, omniHome } = {}) {
     want = first.method;
     if (first.slot) args.push('--slot', first.slot);
   } else if (slot && /^[a-z0-9_-]{1,30}$/.test(slot)) args.push('--slot', slot);
-  return step(account, await json([...args, '--method', want], { omniHome, timeout: 45000 }));
+  return step(account, await json([...args, '--method', want], { omniHome, timeout: 45000 }), listens);
 }
 
 const ACCOUNT = /^[A-Za-z0-9][\w.-]{0,63}$/;

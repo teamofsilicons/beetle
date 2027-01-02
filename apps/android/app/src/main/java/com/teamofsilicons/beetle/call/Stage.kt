@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,6 +78,23 @@ val Shade = Color(0xFF101010).copy(alpha = 0.55f)
 fun Stage(people: List<Seen>, modifier: Modifier = Modifier) {
     if (people.size == 1) { Tile(people[0], modifier, alone = true); return }
     val gap = 6.dp
+    // A screen has the room; the others are a row above it, or beside it on a phone on its side.
+    val shower = people.firstOrNull { it.feed?.screen == true }
+    if (shower != null) {
+        BoxWithConstraints(modifier.padding(gap)) {
+            val others = people.filter { it.key != shower.key }
+            val aside = maxWidth > maxHeight && maxHeight < 420.dp
+            val small = if (aside) min(84.dp, maxWidth * 0.16f) else min(if (maxWidth > 700.dp) 110.dp else 84.dp, maxHeight * 0.2f)
+            if (aside) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(gap)) { items(others, key = { it.key }) { Tile(it, Modifier.size(small), small = true) } }
+                Tile(shower, Modifier.weight(1f).fillMaxHeight())
+            } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(gap)) { items(others, key = { it.key }) { Tile(it, Modifier.size(small), small = true) } }
+                Tile(shower, Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+        return
+    }
     BoxWithConstraints(modifier.padding(gap)) {
         val grid = gridOf(people.size, maxWidth.value, maxHeight.value, gap.value)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -87,16 +108,20 @@ fun Stage(people: List<Seen>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Tile(p: Seen, modifier: Modifier, alone: Boolean = false) {
+private fun Tile(p: Seen, modifier: Modifier, alone: Boolean = false, small: Boolean = false) {
     val shape = if (alone) null else Shapes.overlay
     val track = p.feed?.track
-    BoxWithConstraints(modifier.then(if (shape != null) Modifier.clip(shape) else Modifier).background(if (alone) Night else Color(0xFF242424)), contentAlignment = Alignment.Center) {
+    val ground = if (alone) Night else Color(0xFF242424)
+    BoxWithConstraints(modifier.then(if (shape != null) Modifier.clip(shape) else Modifier).background(ground), contentAlignment = Alignment.Center) {
         // Under the picture too: until its first one comes, and again for a moment after Beetle comes back to the front.
-        Avatar(p.who, size = min(min(maxWidth, maxHeight) * 0.4f, 120.dp))
-        if (track != null && p.feed?.paused != true) Picture(track, mirrored = false, Modifier.fillMaxSize())
+        val face = min(min(maxWidth, maxHeight) * 0.4f, 120.dp)
+        Avatar(p.who, size = face)
+        if (track != null) Picture(track, mirrored = false, Modifier.fillMaxSize(), whole = p.feed?.screen == true)
+        if (p.feed?.covered == true) Cover(ground) { Avatar(p.who, size = face) }
+        // (At the top: what there is to say of the call comes and goes over the bottom.)
         if (!alone) Text(
-            p.who.label, style = Type.tiny.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).clip(Shapes.control).background(Shade).padding(horizontal = 8.dp, vertical = 4.dp),
+            if (p.feed?.screen == true) "${p.who.label}’s screen" else p.who.label, style = Type.tiny.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(if (small) Alignment.BottomStart else Alignment.TopStart).padding(if (small) 4.dp else 8.dp).clip(Shapes.control).background(Shade).padding(horizontal = if (small) 6.dp else 8.dp, vertical = if (small) 2.dp else 4.dp),
         )
         if (shape != null && p.speaking) Box(Modifier.fillMaxSize().border(2.dp, Ui.green.fill, shape))
     }
@@ -107,9 +132,17 @@ private fun Tile(p: Seen, modifier: Modifier, alone: Boolean = false) {
 fun SmallStage(ui: CallUi, sight: Sight, heard: String?) {
     val one = smallOne(sight.people, heard)
     BoxWithConstraints(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
-        Avatar(one?.who ?: ui.who, size = min(maxWidth, maxHeight) * 0.45f, group = one == null && ui.group)
-        one?.feed?.track?.takeIf { one.feed.paused != true }?.let { Picture(it, mirrored = false, Modifier.fillMaxSize()) }
+        val face = min(maxWidth, maxHeight) * 0.45f
+        Avatar(one?.who ?: ui.who, size = face, group = one == null && ui.group)
+        one?.feed?.track?.let { Picture(it, mirrored = false, Modifier.fillMaxSize(), whole = one.feed.screen) }
+        if (one?.feed?.covered == true) Cover(Night) { Avatar(one.who, size = face) }
     }
+}
+
+/** Over a picture that stands still. It is laid over and the picture kept: LiveKit sends a picture only to a view that shows it, so without one it would stay paused for good. */
+@Composable
+private fun Cover(ground: Color, face: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(ground), contentAlignment = Alignment.Center) { face() }
 }
 
 /** Their own camera, in a corner: dragged to another one. Mirrored when it looks at them, for them alone. */
@@ -182,12 +215,12 @@ fun BoxWithConstraintsScope.OwnPicture(camera: OwnCamera, top: Dp, bottom: Dp, f
     }
 }
 
-/** Draws [track], cut no further than WebRTC's balanced scaling goes, so a wide picture on a tall screen can still be made out. [onAspect]: its shape, from the first picture on. */
+/** Draws [track], [whole] when it is a screen, else cut no further than WebRTC's balanced scaling goes, so a wide picture on a tall screen can still be made out. [onAspect]: its shape, from the first picture on. */
 @Composable
-private fun Picture(track: VideoTrack, mirrored: Boolean, modifier: Modifier, onAspect: (Float) -> Unit = {}) {
+private fun Picture(track: VideoTrack, mirrored: Boolean, modifier: Modifier, whole: Boolean = false, onAspect: (Float) -> Unit = {}) {
     BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         var aspect by remember(track) { mutableStateOf<Float?>(null) }
-        val size = aspect?.let { RendererCommon.getDisplaySize(RendererCommon.ScalingType.SCALE_ASPECT_BALANCED, it, constraints.maxWidth, constraints.maxHeight) }
+        val size = aspect?.let { RendererCommon.getDisplaySize(if (whole) RendererCommon.ScalingType.SCALE_ASPECT_FIT else RendererCommon.ScalingType.SCALE_ASPECT_BALANCED, it, constraints.maxWidth, constraints.maxHeight) }
         val fit = if (size == null) Modifier.fillMaxSize() else with(LocalDensity.current) { Modifier.size(size.x.toDp(), size.y.toDp()) }
         key(track) {
             AndroidView(

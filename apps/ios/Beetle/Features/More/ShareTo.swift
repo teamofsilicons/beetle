@@ -54,6 +54,7 @@ struct ShareToScreen: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search")
+                .autocorrectionDisabled()
             } else {
                 Empty(Ph.shareNetwork, "Nothing to send", "Share something to Beetle from another app.").padding(.top, 40).frame(maxHeight: .infinity, alignment: .top)
             }

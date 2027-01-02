@@ -11,9 +11,15 @@ import { cameraDialog } from './camera.js';
 import { everyone, namedNow, onPeople } from './people.js';
 import * as oncall from './oncall.js';
 import { callVideo } from './call-video.js';
+import { openPast } from './call-past.js';
 import { canFilm } from './call-camera.js';
+import { company, withWhom, renamed, ringsOf, whatBecame, mayRemove, wasRemoved } from './call-people.js';
+import { addToCallDialog } from './social.js';
 import { notice, TEXT, CHANGED } from './call-notice.js';
 import { mayRing } from './notify.js';
+import { EmojiFinder, nameFor } from './emoji-find.js';
+import { packDialog, stickerDialog } from './stickers.js';
+import * as prefs from './prefs.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -70,15 +76,14 @@ function ownPhoto(url) {
 
 
 // ---------- emoji: the list, and search by meaning ----------
-// The list is GitHub's (gemoji). Each emoji has a vector made from its name and tags; what the
-// carbon types after ":" is turned into a vector on this device by ternlight, and the nearest
-// emoji win. Until ternlight has loaded, and if it can't, the words alone are matched.
-const emoji = { db: null, engine: null, embed: null, vectors: new Map(), told: new Set() };
+// The list is GitHub's (gemoji). What is typed after ":" and in the picker is found by emoji-find.js, on
+// this device: names first, then what means nearly the same.
+const emoji = { db: null };
 
-// Large files that never change are kept by the browser, so they are fetched once.
+// Files that never change are kept by the browser, so they are fetched once. Another name when they do.
 async function kept(path) {
   try {
-    const cache = await caches.open('beetle-emoji-1');
+    const cache = await caches.open('beetle-emoji-2');
     const hit = await cache.match(path);
     if (hit) return hit;
     const res = await fetch(path);
@@ -89,67 +94,27 @@ async function kept(path) {
   }
 }
 function emojiDb() {
-  emoji.db ||= Promise.all([kept('/vendor/emoji/emoji.json').then((r) => r.json()), kept('/vendor/emoji/emoji.vec').then((r) => r.arrayBuffer())])
-    .then(([data, buf]) => ({
-      dim: data.dim, categories: data.categories, items: data.items, vec: new Int8Array(buf),
-      words: data.items.map(([, about, names, , tags]) => ({ names: names.map((n) => n.replace(/_/g, ' ')), tags: tags || [], about: ` ${about} ` })),
-    }))
+  emoji.db ||= Promise.all([kept('/vendor/emoji/emoji.json').then((r) => r.json()), kept('/vendor/emoji/emoji.find').then((r) => r.arrayBuffer())])
+    .then(([data, buf]) => ({ categories: data.categories, items: data.items, finder: new EmojiFinder(buf) }))
     .catch((e) => { emoji.db = null; throw e; });
   return emoji.db;
 }
-function emojiEngine() {
-  emoji.engine ||= (async () => {
-    const mod = await import('/vendor/ternlight/tern_engine.js');
-    const bytes = await (await kept('/vendor/ternlight/tern_engine_bg.wasm')).arrayBuffer();
-    await mod.default({ module_or_path: bytes });
-    emoji.embed = mod.embed;
-    for (const tell of emoji.told) tell();
-  })().catch((e) => { console.warn('Emoji search by meaning is off:', e?.message || e); });
-  return emoji.engine;
-}
-// The engine is a few megabytes the first time. It is fetched once a chat is open and the page
-// is quiet, so the first ":" somebody types already searches by meaning.
+// It is a megabyte the first time. It is fetched once a chat is open and the page is quiet, so the
+// first ":" somebody types is answered at once.
 let warmed = false;
 function warmEmoji() {
   if (warmed) return;
   warmed = true;
-  const go = () => { emojiDb().catch(() => {}); emojiEngine(); };
+  const go = () => { emojiDb().catch(() => {}); globalThis.caches?.delete('beetle-emoji-1').catch(() => {}); };
   if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
 }
-function wordScore(w, q) {
-  let best = 0;
-  for (const n of w.names) best = Math.max(best, n === q ? 1.3 : n.startsWith(q) ? 0.75 + 0.5 * (q.length / n.length) : n.includes(q) ? 0.4 : 0); // ":smi": smile before smiley_cat
-  for (const t of w.tags) best = Math.max(best, t === q ? 1 : t.startsWith(q) ? 0.55 : 0);
-  if (!best && w.about.includes(` ${q}`)) best = 0.3;
-  return best;
-}
-async function emojiSearch(query, count = 8) {
-  const q = String(query || '').toLowerCase().replace(/[_-]+/g, ' ').trim().slice(0, 60);
-  if (!q) return [];
-  const db = await emojiDb();
-  emojiEngine();
-  let v = null;
-  if (emoji.embed) {
-    v = emoji.vectors.get(q);
-    if (!v) {
-      try { v = emoji.embed(q); emoji.vectors.set(q, v); if (emoji.vectors.size > 400) emoji.vectors.delete(emoji.vectors.keys().next().value); } catch { v = null; }
-    }
-  }
-  const { dim, vec, items, words } = db;
-  const scored = [];
-  for (let i = 0; i < items.length; i += 1) {
-    const byWord = wordScore(words[i], q);
-    let byMeaning = 0;
-    if (v) {
-      const at = i * dim;
-      for (let k = 0; k < dim; k += 1) byMeaning += v[k] * vec[at + k];
-      byMeaning /= 127;
-    }
-    // Below a half, two meanings are no closer than any two words are.
-    if (byWord > 0 || byMeaning >= 0.5) scored.push([byWord + byMeaning, i]);
-  }
-  scored.sort((a, b) => b[0] - a[0]);
-  return scored.slice(0, Math.max(1, Math.min(80, Number(count) || 8))).map(([, i]) => ({ emoji: items[i][0], name: items[i][2][0] }));
+// `typing`: it is being typed in a message. Words after a space then belong to it only while they
+// may be a name or a phrase (":ship it"); past that it is a sentence, and nothing is offered.
+async function emojiSearch(query, count = 8, typing = false) {
+  const q = String(query || '').slice(0, 60);
+  const { items, finder } = await emojiDb();
+  if (typing && q.includes(' ') && !finder.begins(q)) return [];
+  return finder.find(q, Math.max(1, Math.min(80, Number(count) || 8))).map((i) => ({ emoji: items[i][0], name: nameFor(items[i], q) }));
 }
 
 // ---------- a voice note being recorded ----------
@@ -377,7 +342,7 @@ const MAX_INLINE = 100e6;                       // larger recordings stream in t
 async function mediaBlob(url) {
   if (!ownMedia(url)) throw new Error('Beetle can’t open that.');
   const res = await fetch(url, { credentials: 'same-origin' });
-  if (!res.ok) throw new Error('That file could not be loaded.');
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null)) || { error: { message: 'That file could not be loaded.' } });
   if (Number(res.headers.get('content-length')) > MAX_INLINE) {
     res.body?.cancel();
     throw new Error('That file is too big to show here. Download it instead.');
@@ -456,11 +421,16 @@ export function draftChanged(item) {
   const d = parsed(read(`beetle:draft:${keptFor}:${item.key}`));
   if ((d?.version || '') !== item.draftVersion) tab.syncDraft();
 }
-function writeDraft(k, rec) {
+// Being typed: kept on this device at every key, and a draft to the list and to Beetle once they stop for a moment.
+const PAUSE = 1000;
+const typed = new Set();
+function writeDraft(k, rec, typing = false) {
   const raw = JSON.stringify(rec);
   memo.set(k, raw);
   seen.set(k, raw);
   if (store(k, raw)) owed.delete(k); else owed.add(k);
+  if (typing) { typed.add(k); return; }
+  typed.delete(k);
   preview(k, rec, true);
 }
 function readDraft(k) {
@@ -496,7 +466,7 @@ function keepDraft(k, d, fromFrame = true) {
     return;
   }
   const previousChange = previous?.attempted ? previous.change : previous?.previousChange;
-  writeDraft(k, { text, reply, files, version: previous?.version || '', change: newId(), previousChange, other });
+  writeDraft(k, { text, reply, files, version: previous?.version || '', change: newId(), previousChange, other }, fromFrame && !changedElsewhere && !!(text || reply || files.length));
   if (changedElsewhere) showDraft(k);
   if (text || reply || files.length) scheduleDraft(k);
   else syncDraft(k);
@@ -513,8 +483,9 @@ const wireDraft = (d) => d.text || d.reply || d.files?.length ? {
 } : null;
 const fromWire = (r) => ({ version: r.version, text: r.draft?.text || '', reply: r.draft?.replyTo || null, files: r.draft?.attachments || [] });
 function scheduleDraft(k) {
-  if (scheduled.has(k) || !k.startsWith('beetle:draft:')) return;
-  scheduled.set(k, setTimeout(() => syncDraft(k), 250));
+  if (!k.startsWith('beetle:draft:')) return;
+  clearTimeout(scheduled.get(k)); // Each key starts the wait again.
+  scheduled.set(k, setTimeout(() => syncDraft(k), PAUSE));
 }
 function showDraft(k) {
   for (const t of tabs.values()) t.stored(k, read(k), true);
@@ -522,6 +493,7 @@ function showDraft(k) {
 function syncDraft(k) {
   clearTimeout(scheduled.get(k));
   scheduled.delete(k);
+  if (typed.delete(k)) preview(k, parsed(read(k)), true);
   if (running.has(k)) { again.add(k); return; }
   running.set(k, exchangeDraft(k).finally(() => {
     running.delete(k);
@@ -802,7 +774,7 @@ function warmChat() {
   if (chatWarmed) return;
   chatWarmed = true;
   featuresOnce ||= api('/api/chat/features').catch(() => { featuresOnce = null; return NO_FEATURES; });
-  Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), lend()]).catch(() => { chatWarmed = false; });
+  Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), asset('/tab/calls.js'), lend()]).catch(() => { chatWarmed = false; });
 }
 
 // `still()` says whether the route that asked for it is still the one on screen.
@@ -854,6 +826,8 @@ export function layout({ narrow: next = false } = {}) {
   narrow = !!next;
   for (const t of tabs.values()) t.tell({ type: 'layout', back: narrow });
 }
+// How they like their chats changed in Settings.
+prefs.onChange(() => { for (const t of tabs.values()) t.tell({ type: 'look', ...prefs.chatLook() }); });
 // Leaving a chat for another place ends a voice note being recorded in it. A call goes on: it is
 // ended only from its own screen.
 export function leaving() {
@@ -969,6 +943,8 @@ function makeTab(shell, box, target) {
   // How much of this chat's top the call banners cover, for the notes it shows up there.
   const inset = () => Math.max(0, ringInset - Math.round(box.getBoundingClientRect().top));
   const nudgeKey = `beetle:nudge:${me.id}:${handle}`;
+  const sideKey = `beetle:chat-side:${me.id}:${key}`;
+  const sideRead = () => { try { return JSON.parse(localStorage.getItem(sideKey)) || {}; } catch { return {}; } };
 
   // What is told before a chat is drawn is kept and handed over once it is. While a new frame is
   // drawn to replace the one on screen, both get it: the new one may have been read before it.
@@ -1249,7 +1225,7 @@ function makeTab(shell, box, target) {
       const [css, js, features, glideJs, states] = await Promise.all([asset('/tab/tab.css'), asset('/tab/tab.js'), featuresOnce, asset('/tab/glide.js').catch(() => ''), shell.appStates?.() || {}]);
       const shared = {
         carbon: { id: me.id, name: me.display_name || me.id }, me: { id: me.id, name: me.display_name || me.id, pfp: /^https:\/\//.test(me.pfp_url || '') ? me.pfp_url : null },
-        features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(),
+        features: { ...features, briefcase: states.briefcase !== 'denied', write: states.write === 'allowed', calc: states.calc === 'allowed', maxInline: MAX_INLINE, share: !!shell.share, chatInfo: !!shell.chatInfo, forward: !!features.dm && !!shell.forward }, back: narrow, inset: inset(), look: prefs.chatLook(),
         muted: !!shell.muted?.(key),                       // muted in the list
       };
       if (chat) {
@@ -1259,7 +1235,7 @@ function makeTab(shell, box, target) {
         missed = p.missed;
         made = p.custom || NO_CUSTOM;
         custom = drawnFrom(made, { chat: true });
-        init = { mode: 'chat', role: 'member', ...p.start, ...shared, status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
+        init = { mode: 'chat', role: 'member', ...p.start, ...shared, side: sideRead(), status, models: { names: [], map: {}, usable: [], default: '' }, model: '', custom, nudge: { open: false } };
       } else {
         // A read ahead that failed is read again. One that worked may be old: a reply it saw being
         // written may be over, so the chat starts without one and the read made below says.
@@ -1278,7 +1254,7 @@ function makeTab(shell, box, target) {
         init = {
           mode: 'silicon', role: s.role || 'custodian', chat: null, ...shared,
           silicon: { id: (siliconId = String(s.id || '')), handle, name: s.displayName, pfp: photo, avatar: look.fallback, colors: look.colors, description: s.description },
-          status, models, model: models.names.includes(picked) ? picked : models.default,
+          side: sideRead(), status, models, model: models.names.includes(picked) ? picked : models.default,
           history: { entries: got?.entries || [], live: early ? null : got?.live || null, older: got?.older ?? null, blocked: stuck !== undefined ? stuck : got?.blocked || null }, custom,
           nudge: { open: !localStorage.getItem(nudgeKey) },
         };
@@ -1292,7 +1268,8 @@ function makeTab(shell, box, target) {
       known = true;
       // A thread that could not be read is read again soon, while the chat is open.
       if (early || (stale && shown)) { stale = false; catchUp(); } else if (init.problem) readAgain();
-      const kit = { css, js, glide: glideJs, voice: voiceTone.toString(), ...await kitFor(custom) };
+      const [callsJs, callsCss] = await Promise.all([asset('/tab/calls.js'), asset('/tab/calls.css')]).catch(() => ['', '']);      // the calls between the messages; none without them
+      const kit = { css: `${css}\n${callsCss}`, js, glide: `${glideJs}\n${callsJs}`, voice: voiceTone.toString(), ...await kitFor(custom) };
       if (closed || mine !== building) return;
       // Only the conversation runs the silicon's code. Build it before adding any composer data.
       const drawnAs = drawChat(kit, init, custom, { chat: !!chat, threadInit: { outbox: outboxOf(threadOut) } });
@@ -1542,8 +1519,11 @@ function makeTab(shell, box, target) {
     media: (url) => mediaBlob(url),
     download: (url, name) => download(url, name),
     stickers: () => api('/api/stickers').then((r) => r.items || []),
+    // Making a sticker, and a pack's page: on Beetle's own page (stickers.js). Both answer the pack.
+    stickerNew: () => { pressedFor('New sticker'); return stickerDialog({ search: emojiSearch }).then((pack) => (pack?.id ? { changed: true, pack } : { changed: false })); },
+    stickerPack: (pack) => { pressedFor('the sticker'); return packDialog(String(pack || ''), { search: emojiSearch }); },
     gifs: (q) => api(`/api/gifs?q=${enc(String(q || '').slice(0, 50))}`).then((r) => r.items || []),
-    emoji: (q, count) => emojiSearch(q, count),
+    emoji: (q, count, typing) => emojiSearch(q, count, !!typing),
     emojiAll: () => emojiDb().then((db) => ({ categories: db.categories, items: db.items.map(([e, about, names, cat]) => [e, names, cat, about]) })),
     async voice(what, ref, meta) {
       // `ref`: the chat's name for a note it shows in its thread already (see `notes` above).
@@ -1791,7 +1771,24 @@ function makeTab(shell, box, target) {
       if (sure === null) throw new Error('Press Call again in a moment.');                 // right after a no: not asked again yet
       if (!sure) return false;                                                             // a no needs no message
       if (!shown || closed) throw new Error('Open this chat to call.');
-      openCall(who, base, !!shell.me?.host?.interface, null, seen);
+      // One is going on in this group: they join it, rather than ring everyone again.
+      const going = chat && oncall.going(chat.id);
+      if (going && !onCall()) joinCall(going, who, me.id, seen).catch(oops);
+      else openCall(who, base, !!shell.me?.host?.interface, null, seen);
+      return true;
+    },
+    // The calls placed in this chat from `since` up to `until`, for the cards between its messages (tab/calls.js).
+    calls: (since, until) => api(`${base}/calls?since=${enc(String(since || '').slice(0, 40))}&until=${enc(String(until || '').slice(0, 40))}`).then((r) => r.calls),
+    // A card pressed: the call it was is opened on Beetle's own page, or the chat is called ('call': back, or onto the one going on).
+    callPast: (what, ringid, video) => {
+      if (!pressedHere()) throw new Error('Press the call.');
+      if (what === 'call') return methods.call(video ? 'video' : '').catch(oops);
+      openPast(String(ringid), { title: chat ? chat.shownTitle || chat.title : s.displayName, callBack: (seen) => {
+        const who = callee();
+        if (!who || !shown || closed) return;
+        const going = chat && oncall.going(chat.id);
+        (going && !onCall() ? joinCall(going, who, me.id, seen) : openCall(who, base, !!shell.me?.host?.interface, null, seen)).catch(oops);
+      } });
       return true;
     },
     // The bar of a chat that listed itself: 'keep' (Continue chat) or 'remove' (Remove from Beetle).
@@ -1855,6 +1852,12 @@ function makeTab(shell, box, target) {
       for (const [k, value] of Object.entries(r.storage || {})) tell({ type: 'storage', key: k, value, ...(r.marks?.[k] != null ? { mark: r.marks[k] } : {}) });
       return r;
     },
+    // How the column its silicons made beside the messages was left (tab/tab.js): `of` is which, for a chat drawn as two frames.
+    side: (of, v) => {
+      if (!['panels', 'blocks'].includes(of)) return false;
+      try { localStorage.setItem(sideKey, JSON.stringify({ ...sideRead(), [of]: { open: v?.open !== false, width: Math.max(0, Math.min(2000, Math.round(Number(v?.width) || 0))) } })); } catch { /* private window */ }
+      return true;
+    },
     ...(chat ? { stop: notHere, fresh: notHere, setModel: notHere, settings: notHere, action: notHere, share: notHere, nudge: notHere } : {
       stop: () => api(`${base}/chat/stop`, { method: 'POST', body: {} }),
       // From the chat's menu it asks first: one press there is easily the wrong one.
@@ -1904,12 +1907,10 @@ function makeTab(shell, box, target) {
       const result = await fn(...(Array.isArray(m.args) ? m.args : []));
       source.postMessage({ beetle: 1, reply: m.id, result }, '*');
     } catch (err) {
-      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}), ...(err.status ? { status: err.status } : {}) }, '*');
+      source.postMessage({ beetle: 1, reply: m.id, error: err.hint ? `${err.message} ${err.hint}` : err.message || String(err), ...(err.quiet ? { quiet: true } : {}), ...(err.status ? { status: err.status } : {}), ...(err.code ? { code: err.code } : {}) }, '*');
     }
   }
   window.addEventListener('message', onMessage);
-  const engineReady = () => tell({ type: 'emoji.ready' });
-  emoji.told.add(engineReady);
   const offPeople = onPeople(() => tell({ type: 'people' }));   // someone saved or renamed: mentions are named again
 
   // A silicon's own stream: its status, and what it is doing while it answers. Messages of chats
@@ -1965,6 +1966,7 @@ function makeTab(shell, box, target) {
       }
       else if (raw == null && k.startsWith(outAt) && NONCE.test(k.slice(outAt.length))) tell({ type: 'outbox.gone', nonce: k.slice(outAt.length) });
     },
+    join: (c) => { const who = callee(); if (who) joinCall(c, who, me.id).catch(oops); },
     // The keyboard comes back to this chat, on screen, from a call or a banner that had it.
     focus: () => focusFrame(),
     update(next) {
@@ -2033,7 +2035,6 @@ function makeTab(shell, box, target) {
       if (tabs.get(key) === self) tabs.delete(key);
       if (onScreen === self) onScreen = null;
       window.removeEventListener('message', onMessage);
-      emoji.told.delete(engineReady);
       offPeople();
       off?.();
       off = null;
@@ -2061,14 +2062,14 @@ let placing = null;                       // a call being asked for: an AbortCon
 export const onCall = () => !!calling && !calling.over();
 
 // Ring asks every Interface to say this, and to go on only with a yes, before a person's first
-// call: placed ('call'), answered ('answer') or moved here ('move'). The yes is kept by call-notice.js.
+// call: placed ('call'), answered ('answer'), joined ('join') or moved here ('move'). The yes is kept by call-notice.js.
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
 function recordingNotice(s, how, gone = null) {
   if (notice.agreed()) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
-    title: how === 'move' ? 'Move the call here' : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
+    title: how === 'move' ? 'Move the call here' : how === 'join' ? `Join the call in ${s.displayName}` : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
       return [notice.before() ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
@@ -2248,7 +2249,7 @@ function giveBack(el, from) {
 // `answer`: { ringid, invitation, opener } of a call coming in, answered here instead of a call being
 // placed (the person agreed to the recording notice already, at the banner). `opener` had the
 // keyboard before the banner took it. `answer.me`: a call they are on already, on another device, moved
-// here instead (oncall.js); `me` is the carbon's id. `withVideo`: they chose to place or answer it with video.
+// here instead (oncall.js); `me` is the carbon's id. With `join` as well, one of their group that goes on without them. `withVideo`: they chose to place or answer it with video.
 async function openCall(s, base, viaInterface, answer = null, withVideo = false) {
   if (answer) {
     // Answering takes over this page, as "End and answer" does on a phone: a call being placed is given
@@ -2308,7 +2309,6 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let lost = false;                                // joining the audio again was given up: the call has none
   let preroll = null;
   let call = null;
-  let seq = 0;
   let timer = null;
   let tone = null;
   let tries = 0;
@@ -2317,26 +2317,28 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   const phase = h('div', { class: 'phase', 'aria-live': 'polite' });
   const time = h('span', { class: 'call-time' });
-  const said = h('div', { class: 'heard' });
-  const note = h('div', { class: 'heard them', role: 'status' });
+  const note = h('div', { class: 'heard', role: 'status' });
   // On a call of several: who else is on it, and who it still rings, a face each, named in its tooltip.
   const people = h('div', { class: 'call-people', role: 'list', 'aria-label': 'On the call' });
   // Each button's word hides when the call is made small; its name stays for screen readers.
   const word = (text) => h('span', { class: 'lbl' }, text);
   const mute = h('button', { class: 'btn lg', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Mute', onclick: () => setMuted(!muted) }, icon('microphone'), word('Mute'));
   const send = h('button', { class: 'btn lg send', type: 'button', hidden: true, onclick: () => (sending ? takeBack() : sendTo()) });
+  const add = h('button', { class: 'btn lg call-add', type: 'button', hidden: true, 'aria-label': 'Add people', onclick: () => addPeople() }, icon('user-plus'), word('Add people'));
   const hang = h('button', { class: 'btn lg hang', type: 'button', 'aria-label': 'Hang up', onclick: () => end() }, icon('phone'), word('Hang up'));
   const shrink = h('button', { class: 'btn icon call-min', type: 'button', title: 'Minimise', 'aria-label': 'Minimise', onclick: () => small(true) }, icon('arrows-in-simple'));
   const grow = h('button', { class: 'btn icon call-grow', type: 'button', title: 'Back to the call', 'aria-label': 'Back to the call', onclick: () => small(false) }, icon('arrows-out-simple'));
   const sink = h('div', { hidden: true });
-  const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf });
+  const video = callVideo({ refresh: () => look(), small: () => small(true), list: listOf, press: (a) => may(a) });
+  const title = h('h2', {}, s.displayName);
+  const large = h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl'));
   const box = tint(h('div', { class: 'call', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Call with ${s.displayName}`, tabindex: '-1' },
     shrink, video.float,
-    h('div', { class: 'call-ring' }, s.group ? groupAvatar(s, 'xl') : avatar(s, 'xl')),
-    h('div', { class: 'call-who' }, h('h2', {}, s.displayName), phase, time, people, said, note),
-    h('div', { class: 'call-actions' }, mute, video.button, send, hang, grow), video.line,
+    large,
+    h('div', { class: 'call-who' }, title, phase, time, people, note),
+    h('div', { class: 'call-actions' }, mute, video.button, video.share, add, send, hang, grow), video.line,
     h('div', { class: 'call-foot' }, h('span', { class: 'rec' }), 'Recorded and transcribed by Silicon Ring', video.more), sink), s);
-  video.mount(box, said);
+  video.mount(box);
   document.body.append(box);
   syncInert();
   mute.focus({ preventScroll: true });
@@ -2477,6 +2479,49 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (reason === 'declined') toast(`Not taken on ${name}.`); else if (reason === 'expired') toast(`No answer on ${name}.`);
   }
 
+  // ---------- more people on it ----------
+  let can = {};                                    // a Beetle from before these says nothing of them
+  api('/api/chat/features').then((f) => { can = f || {}; video.shares(can.shareScreen === true); if (call && !over) { showAdd(); seat(call); } }, () => {});
+  const ended = new AbortController();             // the list to pick from, if it is open, goes with the call
+  const waiting = new Set();                       // the invitations made here that still ring
+  let told = 0;                                    // counts them: a read of the call from before one doesn't know of it
+  // What this page calls the people on it. A call moved here has one name for all of them.
+  const known = new Map(s.group || answer?.me ? [] : [[s.id, { name: s.displayName, pfp: s.pfp, seed: s.seed }]]);
+  function showAdd() { add.hidden = over || can.addToCall !== true || !['ringing', 'active'].includes(call.state); }
+  async function addPeople() {
+    const done = await addToCallDialog({
+      me: own(call)?.id, on: () => company(call, self).map((x) => x.who.id), gone: ended.signal,
+      ring: (people, key) => api(`${callAt(call.ringid)}/invite`, { method: 'POST', body: { to: people.map((p) => p.id), key } }),
+    });
+    if (!done || over) return;
+    const { people, got } = done;
+    told += 1;
+    for (const p of people) known.set(p.id, p);
+    const no = new Set(got.notRung.map((m) => m.id));
+    for (const id of ringsOf(got.call, people.map((p) => p.id).filter((id) => !no.has(id)))) waiting.add(id);
+    if (no.size) toast(no.size > 3 ? `Couldn’t ring ${listOf(got.notRung.map((m) => m.name || m.id))}.` : got.notRung.map((m) => m.message).join(' '));
+    show(got.call);
+  }
+
+  // Taking somebody off it, or no longer ringing them: a menu at their face, where they may.
+  function may(who) {
+    if (over || can.removeFromCall !== true || !call || !mayRemove(call, self, who)) return null;
+    return (at) => {
+      const name = who.display_name || who.id;
+      const on = company(call, self).find((x) => x.who.id === who.id)?.on;
+      menu(at, [{ icon: on ? 'user-minus' : 'phone-x', label: on ? `Remove ${name} from the call` : `Stop ringing ${name}`, danger: true, run: () => takeOff(who, name, on) }]);
+    };
+  }
+  async function takeOff(who, name, on) {
+    try {
+      const got = await api(`${callAt(call.ringid)}/remove`, { method: 'POST', body: { to: who.id } });
+      if (over) return;
+      told += 1;
+      show(got.call);
+      if (!over) toast(on ? `${name} was removed from the call.` : `Stopped ringing ${name}.`);
+    } catch (e) { if (over) return; if (e.code === 'conflict') look(); else oops(e); }      // gone by themselves meanwhile
+  }
+
   const setPhase = (name, text) => { box.dataset.phase = name; if (phase.textContent !== text) phase.textContent = text; };
   setPhase('thinking', answer ? 'Joining…' : 'Calling…');
   // The time on the call, every second while it is on.
@@ -2485,7 +2530,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (!over && joined && !lost && call?.state === 'active' && Number.isFinite(since)) time.textContent = clock(Date.now() - since);
   };
   const tick = setInterval(showTime, 1000);
-  // What is wrong with the audio or the microphone, if anything: under what was heard on the whole
+  // What is wrong with the audio or the microphone, if anything: under the names on the whole
   // screen, and in place of the clock on the small card. `mic`: the microphone's trouble, which goes
   // once it works.
   let micNote = false;
@@ -2571,7 +2616,12 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       // The same person joined from another device: the call went there. Never left from here, as
       // leaving would take them off it there too.
       if (reason === lk.DisconnectReason.DUPLICATE_IDENTITY) { finish('Moved to another device'); return; }
-      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) { const at = oncall.elsewhere(call?.ringid); finish(at ? `Moved to ${at}` : 'Call ended'); return; }
+      if (reason === lk.DisconnectReason.ROOM_DELETED || reason === lk.DisconnectReason.PARTICIPANT_REMOVED) {
+        const at = oncall.elsewhere(call?.ringid);
+        if (!at && reason === lk.DisconnectReason.PARTICIPANT_REMOVED) await look();      // says so, if somebody removed them
+        finish(at ? `Moved to ${at}` : 'Call ended');
+        return;
+      }
       rejoin();
     });
     // A call already on (answered, or joined again) starts the microphone as the room is joined rather
@@ -2648,19 +2698,24 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
   let self = null;                                 // the carbon, as Ring names them on this call
   const faces = new Map();                         // account -> its face
   const own = (c) => { self ||= (answer?.me ? [c.created_by, ...c.invitations.map((i) => i.to)].find((a) => a?.id === answer.me) : answer ? c.invitations.find((i) => i.invitation_id === answer.invitation)?.to : c.created_by) || null; return self; };
-  const more = h('span', { class: 'call-person', role: 'listitem' }, h('span', { class: 'avatar sm', 'aria-hidden': 'true' }));
+  // The title and the large face: whoever it is with now.
+  let largest = s.id;
+  function entitle(whom) {
+    const text = listOf(whom.map((a) => a.display_name || a.id));
+    if (title.textContent !== text) { title.textContent = text; box.setAttribute('aria-label', `Call with ${text}`); }
+    if (whom.some((a) => a.id === largest)) return;
+    largest = whom[0].id;
+    large.replaceChildren(avatar(personOf(whom[0]), 'xl'));
+  }
+  const personOf = (a) => ({ id: a.id, uuid: a.uuid, displayName: a.display_name || a.id, pfp: a.pfp_url || null, seed: a.seed });
+  const more = h('span', { class: 'call-person', role: 'listitem' }, h('button', { type: 'button' }, h('span', { class: 'avatar sm', 'aria-hidden': 'true' })));
   function seat(c) {
-    if (!several(c)) { people.replaceChildren(); faces.clear(); return; }
     own(c);
-    const keyOf = (a) => a?.uuid || a?.id || '';
-    const same = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
-    const now = new Map();
-    for (const a of [c.created_by, ...c.invitations.map((i) => i.to)]) {
-      if (!keyOf(a) || same(a, self) || now.has(keyOf(a))) continue;
-      if ((c.participants || []).some((p) => p.state === 'joined' && same(p.account, a))) now.set(keyOf(a), { who: a, on: true });
-      else if (c.invitations.some((i) => i.state === 'ringing' && same(i.to, a))) now.set(keyOf(a), { who: a, on: false });
-    }
-    const all = [...now].sort(([, x], [, y]) => y.on - x.on);
+    const everybody = company(c, self);
+    if (!s.group && self && everybody.length) entitle(withWhom(everybody).map((x) => x.who));
+    // With one person only, the large face is theirs.
+    if (!several(c) || (!s.group && everybody.length < 2)) { people.replaceChildren(); faces.clear(); return; }
+    const all = everybody.map((x) => [x.key, x]);
     const drawn = new Map(all.length > FACES ? all.slice(0, FACES - 1) : all);
     const rest = all.slice(drawn.size).map(([, x]) => x);
     for (const [k, face] of faces) if (!drawn.has(k)) { face.remove(); faces.delete(k); }
@@ -2669,35 +2724,46 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
       const name = who.display_name || who.id;
       let face = faces.get(k);
       if (!face) {
-        face = h('span', { class: 'call-person', role: 'listitem' }, avatar({ id: who.id, uuid: who.uuid, displayName: name, pfp: who.pfp_url || null }, 'sm'));
+        face = h('span', { class: 'call-person', role: 'listitem' }, h('button', { type: 'button' }, avatar(personOf(who), 'sm')));
         faces.set(k, face);
       }
+      const press = may(who);
       face.dataset.state = on ? 'on' : 'ringing';
       face.title = on ? name : `${name} · Ringing`;
-      face.setAttribute('aria-label', on ? name : `${name}, ringing`);
+      face.firstChild.disabled = !press;
+      face.firstChild.onclick = () => press?.(face.firstChild);
+      face.firstChild.setAttribute('aria-label', on ? name : `${name}, ringing`);
       if (people.children[at] !== face) people.insertBefore(face, people.children[at] || null);
       at += 1;
     }
     if (!rest.length) { more.remove(); return; }
     const names = rest.map(({ who }) => who.display_name || who.id).join(', ');
-    more.firstChild.textContent = `+${rest.length}`;
+    const all2 = rest.filter((x) => may(x.who));
+    more.firstChild.firstChild.textContent = `+${rest.length}`;
+    more.firstChild.disabled = !all2.length;
+    more.firstChild.onclick = () => menu(more.firstChild, all2.map(({ who, on }) => { const name = who.display_name || who.id; return { icon: on ? 'user-minus' : 'phone-x', label: on ? `Remove ${name}` : `Stop ringing ${name}`, danger: true, run: () => takeOff(who, name, on) }; }));
     more.dataset.state = rest.some((x) => x.on) ? 'on' : 'ringing';
     more.title = names;
-    more.setAttribute('aria-label', `${rest.length} more: ${names}`);
+    more.firstChild.setAttribute('aria-label', `${rest.length} more: ${names}`);
     if (people.children[at] !== more) people.insertBefore(more, people.children[at] || null);
   }
 
   function show(next) {
-    call = next;
+    call = renamed(next, known);
     seat(call);
     video.show(call, own(call));
+    showAdd();
+    if (wasRemoved(call, self)) { finish('You were removed from the call'); return; }
+    const became = whatBecame(call, waiting);
+    if (became.length) toast(became.join(' '));
     if (call.state === 'ringing') { setPhase('thinking', 'Ringing…'); ringback(true); return; }
     ringback(false);
     if (call.state === 'active') {
       // Nobody is told they are on the call before they can be heard on it, nor that it is still
       // joining once that was given up.
+      const ringing = company(call, self).filter((x) => !x.on).map((x) => x.who.display_name || x.who.id);
       if (lost) setPhase('error', 'No audio');
-      else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : 'On the call');
+      else if (joined) setPhase('speaking', sending ? `Waiting for ${sending.name}…` : ringing.length ? `Ringing ${listOf(ringing)}…` : 'On the call');
       else setPhase('thinking', 'Joining…');
       showTime();
       if (performance.now() - looked > 20000) findPlaces(); else showSend();
@@ -2726,6 +2792,8 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     const had = box.contains(document.activeElement);
     mute.remove();
     send.remove();
+    add.remove();
+    ended.abort();
     shrink.remove();
     grow.remove();                                 // a call that is over has nothing to go back to
     hang.replaceChildren(icon('x'), word('Close'));
@@ -2741,6 +2809,7 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
     if (closed) return;
     closed = true;
     over = true;
+    ended.abort();
     video.end();
     clearInterval(timer);
     clearInterval(tick);
@@ -2781,15 +2850,11 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   async function look() {
     if (over || !call) return;
+    const asked = told;
     try {
-      const got = await api(`${callAt(call.ringid)}?after=${seq}`);
+      const got = await api(`${callAt(call.ringid)}`);
       if (over) return;
-      for (const entry of got.transcript?.items || []) {
-        seq = Math.max(seq, entry.seq || 0);
-        if (entry.kind === 'speech' && entry.text) said.textContent = `${entry.actor?.display_name || entry.actor?.id || ''}: ${entry.text}`.replace(/^: /, '');
-      }
-      if (got.transcript?.next_after_seq) seq = Math.max(seq, got.transcript.next_after_seq);
-      show(got.call);
+      if (asked === told) show(got.call);
     } catch (e) {
       if (e.status === 404 || e.status === 403) finish('Call ended');
     }
@@ -2797,7 +2862,8 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 
   if (withVideo) video.begin();
   try {
-    const placed = answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true, ...notice.word() }) })
+    const placed = answer?.join ? await api(`${callAt(answer.ringid)}/join`, { method: 'POST', body: oncall.mine(notice.word()) })
+      : answer?.me ? await api(`${callAt(answer.ringid)}/media`, { method: 'POST', body: oncall.mine({ take: true, ...notice.word() }) })
       : answer ? await api(`${callAt(answer.ringid)}/answer`, { method: 'POST', body: oncall.mine({ invitation: answer.invitation || null, ...notice.word() }) })
         : await api(`${base}/call`, { method: 'POST', body: oncall.mine({ key, ...(withVideo ? { video: true } : {}), ...notice.word() }) });
     if (over) { api(`${callAt(placed.call.ringid)}/leave`, { method: 'POST', body: {} }).catch(() => {}); return undefined; }
@@ -3027,19 +3093,34 @@ export function offersNow(list, me) {
   for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
   for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
 }
+async function agreedTo(who, how, gone = null) {
+  if (notice.agreed()) return true;
+  placing?.abort();
+  const asking = new AbortController();            // a call answered meanwhile puts it away, as it does one being placed
+  placing = asking;
+  gone?.addEventListener('abort', () => asking.abort(), { once: true });
+  const agreed = await recordingNotice(who, how, asking.signal);
+  if (placing === asking) placing = null;
+  return agreed && !asking.signal.aborted;
+}
+// A call of a group that goes on without them (`c`, as the feed's `open` has it), joined from its chat.
+async function joinCall(c, who, me, withVideo = false) {
+  const opener = document.activeElement;
+  if (await agreedTo(who, 'join')) openCall(who, null, false, { ringid: c.ringid, me, join: true, opener }, withVideo && c.video !== undefined);
+}
+export const joinHere = (c) => onScreen?.join(c);
+// A group called from its own page (group.js): `g` is { id, title, pfp }. One going on is joined rather than rung again.
+export function callGroup(g, me, seen = false) {
+  const who = { ...g, displayName: g.title, group: true };
+  const going = oncall.going(g.id);
+  if (going && !onCall()) joinCall(going, who, me.account.id, seen).catch(oops);
+  else openCall(who, `/api/chats/${enc(g.id)}`, !!me.host?.interface, null, seen);
+}
 // The call they are on on another device, moved to this page. The recording notice first, the first time: the call stays
 // where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
 export async function moveHere(c, me, opener = document.activeElement, gone = null) {
   const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
-  if (!notice.agreed()) {
-    placing?.abort();
-    const asking = new AbortController();          // a call answered meanwhile puts it away, as it does one being placed
-    placing = asking;
-    gone?.addEventListener('abort', () => asking.abort(), { once: true });
-    const agreed = await recordingNotice(who, 'move', asking.signal);
-    if (placing === asking) placing = null;
-    if (!agreed || asking.signal.aborted) return false;
-  }
+  if (!await agreedTo(who, 'move', gone)) return false;
   openCall(who, null, false, { ringid: c.ringid, me, opener });
   return true;
 }

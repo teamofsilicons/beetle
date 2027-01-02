@@ -92,7 +92,7 @@ fun PhoneToolsScreen(nav: Nav) {
     val hasBluetooth = can.hasBluetooth
 
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar(if (state.devices.isEmpty()) "Devices" else "Android’s settings and places", onBack = { nav.back() })
+        com.teamofsilicons.beetle.settings.SettingsBar("What silicons may do", nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding()) {
             Text(
                 // Not "each asks first": what a phone gives any app without asking is open to them from the start.
@@ -102,6 +102,8 @@ fun PhoneToolsScreen(nav: Nav) {
                 ).joinToString(" "),
                 style = Type.small, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
             )
+            // This phone as the others see it: all of it off with one press, and each part, silicon by silicon.
+            state.devices.firstOrNull { it.here }?.let { d -> Spacer(Modifier.height(14.dp)); DeviceSwitch(d); DeviceParts(d) }
             SectionLabel("What Beetle may do")
             Card {
                 ListRow(

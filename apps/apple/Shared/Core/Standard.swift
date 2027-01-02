@@ -53,10 +53,14 @@ struct StandardPanel: Hashable, Sendable, Identifiable {
     /// sheet, sidebar or banner.
     var place = "sheet"
     var by: String?
+    /// A sidebar can be made wider, and put away, unless its silicon says no.
+    var resize = true
+    var toggle = true
     var layout: StandardPart
     init?(_ j: JSON) {
         guard let id = j.so("id"), ["sheet", "sidebar", "banner"].contains(j.s("place")), let l = StandardPart(j["layout"]) else { return nil }
         self.id = id; title = j.s("title"); icon = j.so("icon"); place = j.s("place"); by = j.so("by"); layout = l
+        resize = j["resize"].boolOrNil ?? true; toggle = j["toggle"].boolOrNil ?? true
     }
 }
 
@@ -178,6 +182,9 @@ struct Standard: Sendable, Equatable {
     func panel(_ id: String?) -> StandardPanel? { panels.first { $0.id == id } }
     var banners: [StandardPanel] { panels.filter { $0.place == "banner" } }
     var sidebars: [StandardPanel] { panels.filter { $0.place == "sidebar" } }
+    /// They are one column, so it stays as it is only when every one of them says so.
+    var sideResizes: Bool { sidebars.contains(where: \.resize) }
+    var sideCloses: Bool { sidebars.contains(where: \.toggle) }
 
     /// The buttons for one place. A sidebar nothing opens gets one in the header, so it is not lost;
     /// `beside`: they stand beside the messages, and need none.
@@ -235,4 +242,16 @@ struct Standard: Sendable, Equatable {
         t.body = body(t.id, ["panel": .string(panel), "part": .string(p.id), "do": "remove", "item": .string(row)])
         return t
     }
+}
+
+/// The sums of the column beside the messages, the same in every app.
+enum StandardSide {
+    static let least: CGFloat = 220, widest: CGFloat = 640
+    /// The room the messages keep.
+    static let messages: CGFloat = 480
+
+    /// `most`: what the messages leave it.
+    static func width(_ asked: CGFloat, most: CGFloat) -> CGFloat { max(least, min(asked.rounded(), widest, most)) }
+    /// Dragged as good as shut.
+    static func shuts(_ asked: CGFloat) -> Bool { asked < least / 2 }
 }

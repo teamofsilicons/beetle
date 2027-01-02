@@ -13,6 +13,8 @@
 // left out (ringsOn). Listeners hear
 //   { type: 'ring', ring }, { type: 'gone', ringid, invitation, reason }
 //   { type: 'on', on }                      the calls they are on
+//   { type: 'open', open }                  the calls of a group of theirs that go on without them, which they can join:
+//        their ring stopped, or they hung up. Each { ringid, cid, since, count, on: [{ id, name, … }], video }
 //   { type: 'moved', ringid, device, to, client, install }   one of those went to another of their devices, `to`:
 //        { id, name, platform, app }, `device` in a word; `client` and `install`: the Beetle it went to, where it is known
 //   { type: 'offer', offer, install }, { type: 'offer.gone', ringid, reason, install }   a call is sent to one of
@@ -21,8 +23,13 @@
 // A call of several rings again, as it is, when who else it rings changes (its banner names them), and any call
 // when it becomes a video call. `video` is in each ring, call and offer as Ring says it, true or false; a Ring
 // without video says nothing of it, and neither does this.
+// And for the calls in the chats (calllog.js): { type: 'log', call }, as Ring has it now; { type: 'log.read', session, again },
+// the calls were read anew, `again`: some of them may have gone unheard; { type: 'log.voicemail', voicemail } and
+// { type: 'log.recording', ringid }, one that was asked back from Ring's archive.
 // `install` is auth.installOf: it stays inside Beetle.
 import * as auth from './auth.js';
+import { mayJoin as joinable } from './calllog.js';
+import * as groupcalls from './groupcalls.js';
 import * as ring from './ring.js';
 import { realPhoto } from './util.js';
 
@@ -67,6 +74,8 @@ export function watch(carbon, sessions, listener) {
 export const now = (carbon, install) => (ringsOn(carbon, install) ? followers.get(carbon)?.rings() || [] : []);
 // Whether Ring rings this Beetle: they can turn that off for each of their devices in Ring, or take one off the list.
 export function ringsOn(carbon, install) { const l = followers.get(carbon)?.links.get(install); return !l || (l.rings && !l.removed); }
+// Whether Ring's socket tells of the carbon's calls now.
+export const hears = (carbon) => !!followers.get(carbon) && [...followers.get(carbon).links.values()].some((l) => l.live);
 // What Ring calls this Beetle's device, once it has said.
 export const deviceOf = (carbon, install) => followers.get(carbon)?.links.get(install)?.device || null;
 // The calls being sent to this Beetle now.
@@ -95,6 +104,9 @@ let holder = () => null;
 let letGo = () => {};
 export const holderIs = (fn, gone) => { holder = fn; letGo = gone; };
 export const ongoing = (carbon) => followers.get(carbon)?.ongoing() || [];
+// The calls they can join. And a call was placed in a group: each of `ids` may be told so.
+export const open = (carbon) => followers.get(carbon)?.open || [];
+export function inGroup(ringid, cid, ids) { groupcalls.placed(ringid, cid, ids); for (const id of ids) followers.get(id)?.tellOpen(); }
 // A Beetle (`by`: { client, name, install }) asks Ring for a call that another has. Ring's word of the move may
 // come before its answer, so it is known by then who that is. Answers what to call once Ring gave it the call.
 export function taking(carbon, ringid, by) { return followers.get(carbon)?.taking(String(ringid || ''), by) || (() => {}); }
@@ -124,6 +136,7 @@ function follower(carbon) {
     moves: new Map(),                     // ringid -> the Beetle taking it now (taking)
     on: false,                            // following (from start() until stop())
     timers: {},
+    open: [],                             // the calls they can join, as the pages were told
     // A read of Ring's REST API is older than a frame that came while it was on its way, and than
     // a read asked for after it that landed first.
     heard: 0,                             // counts the frames that change what rings
@@ -222,6 +235,31 @@ function follower(carbon) {
     onSaid = said;
     tell({ type: 'on', on });
   }
+  const mayJoin = (call) => joinable(call, mine);
+  // Ring goes on telling them of a call after their ring stopped, and lets them onto it until it ends.
+  function openNow() {
+    const rings = new Set([...ringingNow().values()].map((r) => r.ringid));
+    const out = [];
+    for (const call of f.calls.values()) {
+      if (call.state !== 'active' || rings.has(call.ringid)) continue;
+      const cid = mayJoin(call) ? groupcalls.groupOf(call.ringid, carbon) : null;
+      const on = cid ? (call.participants || []).filter((p) => p.state === 'joined') : [];
+      if (!on.length) continue;
+      out.push({ ringid: call.ringid, cid, since: call.answered_at || call.created_at || null, count: on.length, on: on.slice(0, 5).map(({ account: a }) => ({ id: a.id || '', uuid: a.uuid || '', kind: a.kind || '', name: a.display_name || a.id || '', pfp: realPhoto(a.pfp_url) })), ...videoOf(call) });
+    }
+    return out;
+  }
+  function tellOpen() {
+    const say = (open) => {
+      if (JSON.stringify(open) === JSON.stringify(f.open)) return;
+      f.open = open;
+      tell({ type: 'open', open });
+    };
+    const session = openNow().length && (lead() || [...f.links.values()][0])?.session;
+    if (!session) { say([]); return; }
+    // Not every Ring has it. Read again after: the call may be over by then.
+    ring.canJoin(session).then((yes) => { if (f.on) say(yes ? openNow() : []); }, () => {});
+  }
   // What a banner says changes only as a call of several rings someone more, or someone less, or with video.
   const wordsOf = (r) => JSON.stringify([!!r.group, r.count || 0, r.others || [], !!r.video]);
   const sameWords = (a, b) => wordsOf(a) === wordsOf(b);
@@ -240,6 +278,7 @@ function follower(carbon) {
     }
     for (const ringid of [...f.offers.keys()]) if (f.calls.get(ringid)?.state === 'ended') unoffer(ringid, 'ended');
     tellOn();
+    tellOpen();
     // Ring sends nothing when a ring runs out: looked at again when the first one should end.
     clear('expiry');
     const next = Math.min(...[...want.values()].map((r) => r.expires_in_ms ?? Infinity));
@@ -342,8 +381,10 @@ function follower(carbon) {
         seen.add(c.ringid);
         if (!newer(c.ringid)) keep(c);
       }
-      for (const [id, c] of f.calls) if (!seen.has(id) && !newer(id) && c.state !== 'ended') f.calls.set(id, { ...c, state: 'ended' });
+      let gone = false;
+      for (const [id, c] of f.calls) if (!seen.has(id) && !newer(id) && c.state !== 'ended') { f.calls.set(id, { ...c, state: 'ended' }); gone = true; }
       settle();
+      tell({ type: 'log.read', session, again: l.live || gone });
     } finally {
       f.reading -= 1;
       if (!f.reading) f.touched.clear();
@@ -396,6 +437,14 @@ function follower(carbon) {
         touch(d.call?.ringid);
         keep(d.call);
         settle();
+        if (d.call?.ringid) tell({ type: 'log', call: d.call });
+        break;
+      case 'voicemail.received':
+      case 'voicemail.updated':
+        if (d.voicemail?.ringid) tell({ type: 'log.voicemail', voicemail: d.voicemail });
+        break;
+      case 'recording.restored':
+        if (d.ringid) tell({ type: 'log.recording', ringid: String(d.ringid) });
         break;
       case 'call.ringing_stopped':
         touch(d.ringid);
@@ -604,6 +653,7 @@ function follower(carbon) {
     for (const o of f.offers.values()) clearTimeout(o.timer);
     f.offers.clear();
     f.shown.clear();
+    f.open = [];
   };
   f.leave = (install) => { const l = f.links.get(install); if (l) drop(l); };
   f.declined = (ringid, invitation) => {
@@ -614,6 +664,7 @@ function follower(carbon) {
   };
   f.ongoing = onNow;
   f.tellOn = tellOn;
+  f.tellOpen = tellOpen;
   f.offerOf = offerOf;
   f.offersTo = (install) => {
     const id = f.links.get(install)?.device;

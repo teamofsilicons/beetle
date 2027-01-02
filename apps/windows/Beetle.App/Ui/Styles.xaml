@@ -168,6 +168,8 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{x:Static ui:Skin.Primary}" CornerRadius="7" Padding="8,4"><ContentPresenter TextElement.Foreground="White" TextElement.FontSize="12.5" /></Border></ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- A menu is there at once: it doesn't slide or fade in. -->
+  <PopupAnimation x:Key="{x:Static SystemParameters.MenuPopupAnimationKey}">None</PopupAnimation>
   <Style TargetType="ContextMenu">
     <Setter Property="FontFamily" Value="{x:Static ui:Skin.Font}" />
     <Setter Property="FontSize" Value="14" />
@@ -177,7 +179,7 @@
         <ControlTemplate TargetType="ContextMenu">
           <Border Background="White" BorderBrush="{x:Static ui:Skin.Line}" BorderThickness="1" CornerRadius="12" Padding="5" Margin="6">
             <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.12" Direction="270" /></Border.Effect>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="520"><StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="520"><ui:MenuRows IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" /></ScrollViewer>
           </Border>
         </ControlTemplate>
       </Setter.Value>
@@ -207,6 +209,24 @@
             <Trigger Property="HasItems" Value="True"><Setter TargetName="More" Property="Visibility" Value="Visible" /></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Ground" Property="Background" Value="{x:Static ui:Skin.Muted}" /></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Ground" Property="Opacity" Value="0.45" /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- An emoji in the row at the top of a menu (Ui/BeetleMenu.cs). -->
+  <Style TargetType="ui:FaceItem">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ui:FaceItem">
+          <Border x:Name="Ground" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9">
+            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ground" Property="Background" Value="{x:Static ui:Skin.AccentSoft}" /><Setter TargetName="Ground" Property="BorderBrush" Value="{x:Static ui:Skin.AccentLine}" /></Trigger>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Ground" Property="Background" Value="{x:Static ui:Skin.Pressed}" /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

@@ -8,6 +8,7 @@ enum Screen: Hashable {
     case newSilicon(resume: String?)
     /// A silicon's own settings, at one of their parts.
     case silicon(String, SiliconPart)
+    // These lie in Settings, over the window (`SettingsSpot`): going to one opens it there.
     /// The carbon's Home: AI accounts, and which model does what.
     case home
     case usage
@@ -27,17 +28,16 @@ enum Screen: Hashable {
     }
 }
 
-enum SiliconPart: String, Hashable, CaseIterable, Identifiable {
-    case general, dna, models, apps, computer, interface, logs, info
-    var id: String { rawValue }
-}
-
 /// What the column to the right of a chat shows.
 enum Beside: Hashable { case info, pins, files, search }
 
 /// What comes up over the window.
 enum Over: Hashable, Identifiable {
     case newChat, newGroup, requests, hidden, quick
+    /// A group's link, by its token.
+    case join(String)
+    /// What a silicon asked for (SiliconAskMac.swift).
+    case ask(String)
     var id: Self { self }
 }
 
@@ -59,6 +59,8 @@ final class Nav {
 
     func go(_ s: Screen) {
         over = nil
+        if let spot = SettingsSpot(screen: s) { SettingsPlace.shared.show(spot); return }
+        SettingsPlace.shared.close()
         guard s != page else { return }
         if let page { before.append(page); if before.count > 60 { before.removeFirst() } }
         after = []
@@ -66,7 +68,7 @@ final class Nav {
     }
 
     /// Another part of the page that is open: the way back leads to what was before it, not through each part.
-    func swap(_ s: Screen) { set(s) }
+    func swap(_ s: Screen) { if let spot = SettingsSpot(screen: s) { SettingsPlace.shared.swap(spot) } else { set(s) } }
 
     func openChat(_ key: String) { go(.chat(key)) }
 
@@ -110,9 +112,10 @@ final class Nav {
         before.removeAll { $0.chatKey == key }
         after.removeAll { $0.chatKey == key }
         if page?.chatKey == key { page = nil }
+        if key.hasPrefix("s:") { SettingsPlace.shared.gone(String(key.dropFirst(2))) }
     }
 
-    func reset() { page = nil; before = []; after = []; over = nil; beside = nil }
+    func reset() { SettingsPlace.shared.close(); page = nil; before = []; after = []; over = nil; beside = nil }
 
     private func set(_ s: Screen) { page = s }
 

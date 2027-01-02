@@ -18,7 +18,7 @@ struct LogsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Field($filter, "Filter", icon: Ph.magnifyingGlass, submit: .search)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
                 .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 8)
             Ui.border.frame(height: 1)
             ZStack(alignment: .bottom) {

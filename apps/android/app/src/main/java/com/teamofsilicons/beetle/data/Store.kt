@@ -9,6 +9,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.teamofsilicons.beetle.notify.Sealed
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
@@ -55,18 +56,49 @@ class SessionStore(context: Context) {
         _signIn.value = value
     }
 
+    @Synchronized
     fun clear() {
         prefs.edit(commit = true) { clear() }
+        wordsKey = null
         _signIn.value = null
     }
 
+    /**
+     * What Beetle seals the words of this carbon's pushes with (notify/Sealed.kt), kept as the sign-in is. Made when
+     * there is none for them yet; it goes with the sign-in.
+     */
+    @Synchronized
+    fun wordsKey(): String? {
+        val owner = current?.accountId?.takeIf { it.isNotBlank() } ?: return null
+        wordsKey?.let { (whose, key) -> if (whose == owner) return key }
+        val kept = if (prefs.getString("words_for", null) == owner) runCatching { opened("words_iv", "words") }.getOrNull() else null
+        val made = kept ?: Sealed.key().also { new ->
+            runCatching {
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.ENCRYPT_MODE, key())
+                val sealed = cipher.doFinal(new.toByteArray())
+                prefs.edit(commit = true) {
+                    putString("words_for", owner)
+                    putString("words_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                    putString("words", Base64.encodeToString(sealed, Base64.NO_WRAP))
+                }
+            }.onFailure { Log.w("BeetleSession", "The key for pushes could not be kept", it); return null }
+        }
+        wordsKey = owner to made
+        return made
+    }
+    private var wordsKey: Pair<String, String>? = null
+
+    private fun opened(iv: String, name: String): String? {
+        val sealed = prefs.getString(name, null) ?: return null
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(prefs.getString(iv, null) ?: return null, Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP)))
+    }
+
     private fun load(): SignIn? {
-        val sealed = prefs.getString("session", null) ?: return null
-        val iv = prefs.getString("iv", null) ?: return null
         return try {
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-            BeetleJson.decodeFromString(SignIn.serializer(), String(cipher.doFinal(Base64.decode(sealed, Base64.NO_WRAP))))
+            BeetleJson.decodeFromString(SignIn.serializer(), opened("iv", "session") ?: return null)
         } catch (e: Exception) {
             // A lost Keystore key (after a restore, say) leaves a blob nobody can read: start over.
             Log.w("BeetleSession", "The stored sign-in could not be opened", e)
@@ -115,6 +147,11 @@ class Prefs(context: Context) : Agreements {
     var notifyAsked: Boolean
         get() = p.getBoolean("notify_asked", false)
         set(v) = p.edit { putBoolean("notify_asked", v) }
+
+    /** The build of Beetle whose banner was put away. */
+    var updateAway: Long
+        get() = p.getLong("update_away", 0)
+        set(v) = p.edit { putLong("update_away", v) }
 
     /** The carbon talked to a silicon and it answered: the moment to offer notifications. */
     var talkedToSilicon: Boolean

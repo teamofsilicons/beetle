@@ -56,6 +56,8 @@ final class ChatTextView: NSTextView {
                 return
             }
         case 53 where mods.isEmpty: if onEscape() { return }
+        case 123 where mods.isEmpty: if onList(.left) { return }
+        case 124 where mods.isEmpty: if onList(.right) { return }
         case 125 where mods.isEmpty: if onList(.down) { return }
         case 126 where mods.isEmpty:
             if onList(.up) { return }
@@ -133,6 +135,7 @@ private struct ChatInput: NSViewRepresentable {
         // What is written to a silicon is often a command or a path: quotes and dashes stay as typed.
         v.isAutomaticQuoteSubstitutionEnabled = false
         v.isAutomaticDashSubstitutionEnabled = false
+        v.isAutomaticSpellingCorrectionEnabled = false
         v.isContinuousSpellCheckingEnabled = true
         v.setAccessibilityLabel(label)
         v.onWindow = { [weak focus] in focus?.arrived() }
@@ -249,7 +252,8 @@ struct ChatComposer: View {
     @Bindable var page: ChatPage
     var m: ChatModel
 
-    /// Which line of the "/", "@" or ":" list is marked.
+    /// What can be added, from the plus.
+    @State private var adding = false
 
     var body: some View {
         let recorder = page.recorder
@@ -293,7 +297,10 @@ struct ChatComposer: View {
             // Over the thread, not pushing it: what "@", "/" or ":" offers, right above the box.
             Color.clear.frame(height: 0).overlay(alignment: .bottom) {
                 if !m.suggestions.isEmpty && !recorder.recording {
-                    ChatSuggestionList(m: m).padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
+                    Group {
+                        if m.suggestions.first?.kind == "emoji" { ChatEmojiStrip(m: m).padding(.horizontal, 12) } else { ChatSuggestionList(m: m) }
+                    }
+                    .padding(.bottom, 4).transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
         }
@@ -331,28 +338,15 @@ struct ChatComposer: View {
     private func send() { if canSend { m.send() } }
 
     private var plus: some View {
-        Menu {
-            Button { page.files() } label: { Label { Text("File or Photo…") } icon: { ChatGlyph.image(Ph.paperclip) } }
-            Button { page.sheet = .camera } label: { Label { Text("Camera…") } icon: { ChatGlyph.image(Ph.camera) } }
-            if !m.guest && Access.shared.offers("briefcase") { Button { page.briefcase() } label: { Label { Text("Briefcase…") } icon: { ChatGlyph.image(Ph.briefcase) } } }
-            let kinds = ChatKind.offered(in: m)
-            if kinds.contains(.gif) { Button { page.add(.gif) } label: { Label { Text("GIF…") } icon: { ChatGlyph.image(Ph.gif) } } }
-            if kinds.contains(.sticker) { Button { page.add(.sticker) } label: { Label { Text("Sticker…") } icon: { ChatGlyph.image(Ph.sticker) } } }
-            if !m.standard.hides("voice") { Button { page.record() } label: { Label { Text("Voice Note") } icon: { ChatGlyph.image(Ph.microphone) } } }
-            let ms = m.models()
-            if m.silicon && !m.guest && ms.names.count > 1 && !m.standard.hides("model") {
-                Divider()
-                Menu {
-                    ForEach(ms.names, id: \.self) { n in
-                        Toggle(isOn: Binding(get: { n == (m.model ?? ms.def) }, set: { _ in m.model = n })) { Text(verbatim: n == ms.def ? "\(n) (default)" : n) }
-                    }
-                } label: { Label { Text(verbatim: "Model: \(m.model ?? ms.def ?? "default")") } icon: { ChatGlyph.image(Ph.brain) } }
-            }
-        } label: {
-            PhIcon(Ph.plus, size: ChatBox.icon, tint: Ui.secondary).frame(width: ChatBox.side, height: ChatBox.side).aloneInMenu()
+        Button { adding.toggle() } label: {
+            PhIcon(Ph.plus, size: ChatBox.icon, tint: Ui.secondary).frame(width: ChatBox.side, height: ChatBox.side)
+                .rotationEffect(.degrees(adding ? 45 : 0)).animation(.snappy(duration: 0.2), value: adding)
         }
-        .menuStyle(.button).buttonStyle(RoundPress(shape: ChatBox.shape)).menuIndicator(.hidden).fixedSize()
+        .buttonStyle(RoundPress(shape: ChatBox.shape))
         .help("Attach").accessibilityLabel("Attach")
+        .popover(isPresented: $adding, arrowEdge: .top) {
+            ChatPlusPanel(page: page) { then in adding = false; DispatchQueue.main.async(execute: then) }
+        }
     }
 
     private var box: some View {
@@ -380,7 +374,7 @@ struct ChatComposer: View {
             .overlay(alignment: .bottomTrailing) {
                 Color.clear.frame(width: 26, height: 26).padding(4).allowsHitTesting(false)
                     .popover(isPresented: Binding(get: { page.pop != nil }, set: { if !$0 { page.pop = nil } }), arrowEdge: .top) {
-                        ChatAddPicker(m: m, start: page.pop?.kind, words: page.pop?.words ?? "") { page.pop = nil; page.focus.focus() }
+                        ChatAddPicker(m: m, start: page.pop?.kind, words: page.pop?.words ?? "", sticker: { page.pop = nil; page.sheet = .sticker($0) }) { page.pop = nil; page.focus.focus() }
                     }
             }
             .contentShape(Rectangle())
@@ -422,7 +416,7 @@ struct ChatComposer: View {
     }
 }
 
-/// What "@", "/" or ":" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
+/// What "@" or "/" offers, right above the box: the arrow keys mark one, Return or Tab takes it.
 private struct ChatSuggestionList: View {
     var m: ChatModel
     /// Where the pointer was last seen: one that only rests where the list opens marks nothing.
@@ -436,11 +430,7 @@ private struct ChatSuggestionList: View {
                     ForEach(list) { s in
                         Button { m.pick(s) } label: {
                             HStack(spacing: 10) {
-                                if let who = s.who { Avatar(who, size: 24) } else if s.kind == "emoji" {
-                                    if let image = s.image { RemoteImage(image, pixels: 72, fit: true) { Color.clear }.frame(width: 20, height: 20).frame(width: 24, height: 24) } else {
-                                        Text(verbatim: s.id).font(.system(size: 18)).frame(width: 24, height: 24)
-                                    }
-                                } else { PhIcon(s.icon ?? Ph.caretRight, size: 17, tint: Ui.secondary).frame(width: 24, height: 24) }
+                                if let who = s.who { Avatar(who, size: 24) } else { PhIcon(s.icon ?? Ph.caretRight, size: 17, tint: Ui.secondary).frame(width: 24, height: 24) }
                                 Text(verbatim: s.title).type(Txt.label).lineLimit(1)
                                 Text(verbatim: s.detail).type(Txt.small).lineLimit(1)
                                 Spacer(minLength: 0)
@@ -469,7 +459,7 @@ private struct ChatSuggestionList: View {
         .overlay { Shapes.container.strokeBorder(Ui.border, lineWidth: 1) }
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(list.first.map { ["command": "Commands", "emoji": "Emoji"][$0.kind] ?? "People" } ?? "")
+        .accessibilityLabel(list.first.map { $0.kind == "command" ? "Commands" : "People" } ?? "")
     }
 }
 

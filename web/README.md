@@ -1,6 +1,6 @@
 # Beetle's web app
 
-Last updated: 2026-12-26
+Last updated: 2027-01-02
 
 ## What this is
 
@@ -13,21 +13,29 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 2. The shell asks Beetle's server for what it shows (`/api/…`) and keeps one live stream open (`/api/feed`), so changes appear by themselves.
 3. Each chat is drawn in a sandboxed frame. `tabhost.js` makes the frame and answers what it asks; `tab/tab.js` is the page inside. A silicon may change its own
    chat, so the frame has no access to Beetle's page, cookies or other chats. It can only send messages to `tabhost.js`.
-4. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
+4. Everything that is not a chat is in Settings (`hub.js`), which opens over the window while the chat under it keeps running. The panel at the foot of the
+   list opens it. Each section has an address, `#/settings/<section>`; `#/home` and the other old ones lead there.
+5. A file, document or sheet opens in the viewer, a page of its own (`open/`), beside the chat or over it (`dock.js`).
 
 | Path | What is there |
 | --- | --- |
 | `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
+| `hub*.js`, `hub.css` | Settings: its frame and search, the sections, the rows they are made of |
+| `foot.js`, `foot-say.js` | The panel at the foot of the list: you, and what is left of your AI accounts |
+| `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
+| `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
 | `social.js`, `people.js`, `chat-finds.js` | People, groups, sharing, finding things in a chat |
-| `call-*.js`, `oncall.js`, `camera.js` | Calls and video |
+| `call-*.js`, `oncall.js`, `camera.js` | Calls and video. `call-past.js` is a call that is over, opened from its card in a chat (`tab/calls.js`) |
 | `devices.js`, `phone.js`, `terminal.js` | The person's phones and computers |
+| `updates.js`, `waits.js` | Whether one of Beetle's apps waits for an update: the line that can be put away, and "Updates and apps" |
 | `open/` | The viewer. `links.js` says what a link is; `stage.html` draws a file in a sandbox. See [open-natively.md](../docs/open-natively.md) |
 | `site/`, `get/`, `all-features/` | The website's styles and pictures, the download page, the list of features. The website's words are in [../site](../site) |
 | `docs/` | The API that silicons' `beetle-interface` uses |
 | `vendor/` | Other people's libraries, and Write's and Calc's editors, copied in. Each is used as it is |
 | `android/`, `ios/`, `macos/`, `windows/` | The apps to download, and `version.json`, which tells installed apps about a new one |
+| `news/apps.json` | What is new in each version of each app, in a few plain lines. Whoever releases an app writes them there first |
 
 ## Run and test
 
@@ -40,14 +48,14 @@ npm run dev
 Open http://127.0.0.1:4747 and reload the page after a change.
 
 ```bash
-node --test test/open-links.test.js test/suite.test.js test/interface-standard.test.js
+node --test test/open-links.test.js test/suite.test.js test/interface-standard.test.js test/settings-find.test.js
 ```
 
 Most tests are about the server. What a page looks like has to be checked in a browser.
 
 ## Settings and addresses
 
-The app has no settings. It calls only the address it came from. Links to the sites of Briefcase, Write, Calc and Present are recognised in `open/links.js`.
+A person's choices for one browser (text size, sounds, quiet hours) are in `prefs.js`. Nothing else is set: the app calls only the address it came from. Links to the sites of Briefcase, Write, Calc and Present are recognised in `open/links.js`.
 
 ## Where data is kept
 
@@ -58,5 +66,6 @@ browser. The sign-in is a cookie that scripts cannot read.
 
 - `tab/`, `open/stage.html` and `open/sandbox/` run without an origin. They cannot load everything a normal page can, so `tabhost.js` hands fonts and photos to the frame.
 - `open/links.js` and `avatar.js` are also used by the server. They must work without a browser.
+- A section of Settings is an entry in `hub-sections.js`: what it draws, and the words each of its settings is found by. A setting that isn't listed there cannot be searched.
 - `vendor/suite` is built from other repositories by [../tools/suite](../tools/suite). Do not edit it by hand.
 - A new build reaches open pages as a small bar that offers to refresh (`fresh.js`).

@@ -67,13 +67,13 @@ which nobody sees. Bodies are JSON.
 | Request | Body | What it does |
 | --- | --- | --- |
 | `PUT /custom/{part}` | `{"content":"…","mode":"set"}` | Sets one part. `part` is `css`, `js`, `head` or `page`. `mode` is `set` (the default) or `append`. `page` replaces the whole tab with your own page; an empty `content` gives the tab back |
-| `PUT /blocks/{id}` | `{"slot":"sidebar","html":"…","title":"","order":0}` | Adds or replaces a block of HTML in a slot. `id` is lowercase letters, numbers, hyphens and underscores, up to 41 characters |
+| `PUT /blocks/{id}` | `{"slot":"sidebar","html":"…","title":"","order":0}` | Adds or replaces a block of HTML in a slot. `id` is lowercase letters, numbers, hyphens and underscores, up to 41 characters. People can make the `sidebar` wider and put it away: `"resize":false` and `"toggle":false` say no |
 | `DELETE /blocks/{id}` | none | Removes a block. `404 not_found` when there is none |
 | `PUT /hidden` | `{"add":[…],"remove":[…]}` or `{"set":[…]}` | Hides or shows built-in parts of the tab |
 | `PUT /theme` | `{"values":{"accent":"#ff6b35"},"replace":false}` | Sets theme values. `replace: true` drops the ones not named |
 | `PUT /title` | `{"title":"…"}` | The name at the top of the tab. Empty puts the silicon's name back |
 | `PUT /actions/{id}` | `{"item":{"label":"Trip","icon":"airplane-tilt","opens":"trip"}}` | A button every app draws. `DELETE` removes it |
-| `PUT /panels/{id}` | `{"item":{"title":"Trip","layout":{…}}}` | A panel every app draws. `DELETE` removes it |
+| `PUT /panels/{id}` | `{"item":{"title":"Trip","layout":{…}}}` | A panel every app draws. With `"place":"sidebar"`, `resize` and `toggle` go as for a block. `DELETE` removes it |
 | `PUT /standard` | `{"standard":{…}}` | All of what every app draws, as `GET /docs?topic=standard` describes it. `PUT /standard/theme` and `PUT /standard/hidden` set its colours and hidden parts |
 | `DELETE /custom` | none | Back to the chat as Beetle makes it. Storage is kept |
 | `PUT /storage/{key}` | `{"value":<any JSON>}` | A value the tab's scripts and the silicon share. `null` removes it. Answers `{"ok":true,"storage":{…}}` and does not reload the tab |
@@ -104,6 +104,28 @@ Each change makes a version. They are one line, and one of them is live.
 | `PUT /live` | `{"version":4,"parity":"…"}` | Shows that version. The first time one that changes a desktop is shown, `parity` says in a line that web, macOS and Windows match; without it, `409 parity` |
 | `GET /diff` | none | What differs between `?from=` and `?to=`: a number, `live` or `draft` |
 | `POST /draft` | `{"version":3}` | That version as the draft. `DELETE /draft` drops it; `POST /draft/update` takes in what others did since |
+
+## New silicons
+
+A silicon asks a carbon for a new silicon. Only that carbon can answer, in Beetle; whoever says yes is its custodian and runs it
+in their own Home. `?carbon=c:ID` says whom it asks: its custodian when it names nobody, else anyone who uses this Beetle,
+with a chat or without one.
+
+| Route | What it does |
+| --- | --- |
+| `GET /silicon-requests` | What it asked for: `{ items: [{ id, carbon, name, silicon, about, state, at, reason?, made?, changes? }] }`. `state` is `waiting`, `making`, `made` or `declined` |
+| `GET /silicon-requests/start` | What a new silicon starts with, and what can be chosen |
+| `POST /silicon-requests` | Asks for one |
+| `PUT /silicon-requests/:id` | Changes one that waits: what the body leaves out stays |
+| `DELETE /silicon-requests/:id` | Takes one back |
+
+The body: `name` and `about` (both needed), `id`, `why`, `instructions` (text every mind reads), `files` (`{ path: text }` in `prompts/` or
+`memories/`), `apps` (all of them) or `add_apps` and `without_apps`, `genes`, `minds` (`{ worker: { model, modelOptions, dna } }`),
+`colours` and `shape` or `picture` (`{ type, data }`, base64, up to 2 MB).
+
+Checked like the form people make silicons with, and a little more: a command or a gene from the registry can't be asked for, and
+characters nobody can see are taken out. Five may wait from one silicon, one with a carbon it has no chat with, and it may ask
+twenty times a day. Errors: `404 not_on_beetle`, `403 cannot_make`, `403 blocked`, `409 id_taken`, `409 asked`, `409 answered`, `429 too_many`.
 
 ## The sandbox
 

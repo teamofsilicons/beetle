@@ -1,5 +1,6 @@
 // Silicon DM for a developer's Beetle, on 8798: the stand-in of test/standins/dm.js with a few people
 // and chats in it, its files, and a Briefcase (4794) that takes uploads. How to start both: README.md here.
+// FAKE_DM_PORT and FAKE_BRIEFCASE_PORT move them, for more than one at a time.
 //
 // Make things happen (curl, or a browser tab):
 //   http://127.0.0.1:8798/dev/say?from=c:bo&text=Hello            in the chat with c:bo, or &in=g:trip
@@ -8,6 +9,7 @@
 //   http://127.0.0.1:8798/dev/read?in=c:ana                       they read what you wrote
 //   http://127.0.0.1:8798/dev/ask?from=c:hal                      a request Silicon DM holds back
 //   http://127.0.0.1:8798/dev/fail?path=pin&status=503            calls whose path has this fail; no path: none do
+//   POST http://127.0.0.1:8798/dev/past?in=c:lee                  a history: [{from, text, at}], oldest first. Nobody is told
 //   http://127.0.0.1:8798/dev/slow?ms=1500                        every answer takes this long; 0: none does
 import fs from 'node:fs';
 import http from 'node:http';
@@ -73,12 +75,27 @@ dm.put(dm.direct('c:cy'), 'c:cy', 'Hi, we met on the train. I found your book!',
 dm.put(dm.direct('si:sol'), 'si:sol', 'I help with gardens. Shall I look at yours?', ago(15));
 for (const code of ['004', '078']) dm.pin(ana, code, true);
 dm.pin('g:trip', '000', true);
+// A group of one's own, with more people than fit, some of them there now, one invited, and pictures: one of them from
+// somebody whose files can't be had (they sent it before the carbon joined, and aren't signed in to Beetle).
+for (const [id, name] of [['c:ivy', 'Ivy Okafor'], ['c:jon', 'Jon Bell'], ['c:kim', 'Kim Sato'], ['c:liv', 'Liv Berg'], ['c:max', 'Max Roth'], ['c:noa', 'Noa Levi'], ['c:oz', 'Oz Demir']]) dm.account({ id, display_name: name });
+dm.group('g:garden', 'Community garden', ['c:ana', 'c:bo', 'c:ivy', 'c:jon', 'c:kim', 'c:liv', 'c:max', 'c:noa', 'c:oz', 'si:sol', 'si:nova'], ['c:dev', 'c:ivy']);
+Object.assign(dm.convs.get('g:garden').group, { description: 'Who waters what, and when the beds are ready.', invited: ['c:cy', 'c:lee'] });
+for (const id of ['c:ana', 'c:kim', 'si:sol']) dm.presence.set(id, { availability: 'online', activity: null });
+dm.put('g:garden', 'c:ivy', { message: 'How it looked in spring', attachments: [{ permanent_url: 'https://briefcase.teamofsilicons.com/c:ivy/spring.jpg', name: 'spring.jpg', size: 245000, width: 1200, height: 900 }] }, ago(9000));
+dm.put('g:garden', 'c:ana', { message: '', attachments: [file('field.png', { width: 720, height: 960 }), file('harbour.png', { width: 960, height: 640 })] }, ago(200));
+dm.put('g:garden', 'c:bo', { message: 'The plan, and the plot map https://example.org/map', attachments: [file('plan.pdf')] }, ago(190));
+dm.put('g:garden', 'si:sol', 'The tomatoes want water by **Friday**.', ago(180));
+dm.pin('g:garden', '003', true);
 // Silicon DM's own public art, so a sticker can be seen as it really looks.
 dm.packs.push({ id: 'pack-smileys', name: 'Smileys', stickers: [['1f600', '😀'], ['1f602', '😂'], ['1f60d', '😍']].map(([id, emoji]) => ({ id, emoji, image_url: `https://dm.teamofsilicons.com/sticker-art/smileys/${id}.webp` })) });
+dm.packs.push({ id: 'pack-bo', name: 'Bo’s own', owner: 'c:bo', away: true, stickers: ['harbour.png', 'field.png'].map((name, i) => ({ id: `bo-${i}`, emoji: ['⛵', '🌾'][i], image_url: `${SITE}/${name}` })) });
+dm.put(bo, 'c:bo', { message: '', sticker: { id: 'bo-0' } }, ago(78));
 dm.packs.push({ id: 'pack-sea', name: 'Sea', stickers: [['crab', '🦀'], ['wave', '🌊'], ['sun', '☀️']].map(([id, emoji]) => ({ id, emoji, image_url: `https://art.invalid/${id}.webp` })) });      // art that can't be had
 
 // ---------- the servers ----------
-const services = await start({ dir: files, ports: { briefcase: 4794 } });
+const port = Number(process.env.FAKE_DM_PORT) || 8798;
+const briefcase = Number(process.env.FAKE_BRIEFCASE_PORT) || 4794;
+const services = await start({ dir: files, ports: { briefcase } });
 const open = async () => { const root = await (await fetch(`${services.urls.briefcase}/api/v1/drives`, { headers: { Authorization: 'Bearer dev-briefcase' } })).json(); const list = await (await fetch(`${services.urls.briefcase}/api/v1/entries?parent_id=${root.items[0].root_id}`, { headers: { Authorization: 'Bearer dev-briefcase' } })).json(); for (const e of list.items) if (e.name !== 'beetle') services.state.links.set(e.id, true); };
 await open();
 let failing = null;
@@ -96,6 +113,7 @@ http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/dev/')) {
       const what = u.pathname.slice(5);
       if (what === 'say') return say(200, { code: dm.say(cidOf(q.get('in') || q.get('from')), q.get('from'), q.get('text') || 'Hello') });
+      if (what === 'past') { const list = JSON.parse(Buffer.concat(parts).toString('utf8')); const c = cidOf(q.get('in')); for (const m of list) dm.put(c, m.from, m.text, m.at); return say(200, { put: list.length }); }
       if (what === 'pin') return say(200, dm.pin(cidOf(q.get('in')), q.get('code'), q.get('on') !== '0'));
       if (what === 'react') return say(200, dm.react(cidOf(q.get('in')), q.get('code'), q.get('from'), q.get('emoji')));
       if (what === 'read') { dm.receive(cidOf(q.get('in'))); return say(200, { ok: true }); }
@@ -105,12 +123,19 @@ http.createServer(async (req, res) => {
       if (what === 'asked') return say(200, dm.asked.slice(-60));
       return say(404, { error: 'unknown' });
     }
-    // DM's own file service: a public Briefcase link, handed over.
+    // DM's own file service. A picture for a sticker comes in here, and is a public Briefcase link after.
+    if (u.pathname === '/api/interface/uploads' && req.method === 'POST') {
+      const name = path.basename(q.get('name') || 'picture.png');
+      fs.writeFileSync(path.join(files, name), Buffer.concat(parts));
+      await open();                                                     // readable by everyone, as DM's are
+      return say(200, { type: 'upload', data: { url: `${SITE}/${name}`, name } });
+    }
+    // And a public link, handed over.
     if (u.pathname === '/api/interface/uploads/file') {
       const name = decodeURIComponent(new URL(q.get('url')).pathname.split('/public/c:dev/')[1] || decodeURIComponent(new URL(q.get('url')).pathname).split('/c:dev/')[1] || '');
       const f = path.join(files, name);
       if (!name || !f.startsWith(files) || !fs.existsSync(f)) return say(404, { error: { code: 'not_found', message: 'No such file.' } });
-      const type = { png: 'image/png', wav: 'audio/wav', pdf: 'application/pdf', md: 'text/markdown', csv: 'text/csv', jpg: 'image/jpeg', webm: 'video/webm', mp4: 'video/mp4' }[name.split('.').pop()] || 'application/octet-stream';
+      const type = { png: 'image/png', wav: 'audio/wav', pdf: 'application/pdf', md: 'text/markdown', csv: 'text/csv', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', webm: 'video/webm', mp4: 'video/mp4' }[name.split('.').pop()] || 'application/octet-stream';
       const body = fs.readFileSync(f);
       const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
       if (r) { const from = Number(r[1]); const to = r[2] ? Number(r[2]) : body.length - 1; res.writeHead(206, { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${body.length}`, 'Content-Length': to - from + 1 }); return res.end(body.subarray(from, to + 1)); }
@@ -124,4 +149,4 @@ http.createServer(async (req, res) => {
     const got = await dm.answer(req.method, p, q, raw ? JSON.parse(raw) : null, req.headers);
     return say(got.status, got.body);
   } catch (e) { return say(e.status || 500, { data: { error: { code: e.code || 'standin_broke', message: String(e.message || e) } } }); }
-}).listen(8798, '127.0.0.1', () => console.log('fake dm on 8798, briefcase on 4794'));
+}).listen(port, '127.0.0.1', () => console.log(`fake dm on ${port}, briefcase on ${briefcase}`));

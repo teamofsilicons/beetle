@@ -65,6 +65,8 @@ private struct ChatPage: View {
     private static let most: CGFloat = 760
     /// A silicon's sidebar beside them.
     private static let column: CGFloat = 320
+    /// How wide all of it is.
+    @State private var across: CGFloat = 0
     @Environment(\.verticalSizeClass) private var tall
 
     private var features: Features { Beetle.repo.features }
@@ -86,7 +88,7 @@ private struct ChatPage: View {
             case let s?: return s.prefix(1).uppercased() + s.dropFirst()
             }
         }
-        if m.group, let n = m.info?.members.filter({ !$0.pending && !$0.deleted }).count { return "\(n) people" }
+        if m.group, let info = m.info { return info.count.words }
         return nil
     }
 
@@ -98,13 +100,22 @@ private struct ChatPage: View {
             StandardBanners(s: m.standard, run: does)
             HStack(spacing: 0) {
                 messages(items, picked: picked)
-                if !m.standard.columns.isEmpty { StandardColumn(s: m.standard, run: does).frame(width: Self.column).transition(.move(edge: .trailing)) }
+                if m.standard.sideOut {
+                    let most = across > 0 ? across - StandardSide.messages : Self.column, wide = m.standard.sideWidth(Self.column, most: most)
+                    StandardColumn(s: m.standard, run: does).frame(width: wide)
+                        .overlay(alignment: .leading) { if m.standard.now.sideResizes { ChatSideEdge(side: m.standard.side, width: wide, most: most, closes: m.standard.now.sideCloses) } }
+                        .transition(.move(edge: .trailing))
+                }
             }
-            .animation(.snappy(duration: 0.25), value: m.standard.columns.isEmpty)
+            .animation(.snappy(duration: 0.25), value: m.standard.sideOut)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { across = $0 }
         // A silicon's sidebar stands beside the messages where both have room; else it is a sheet.
-        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.column + 480 } action: { m.standard.room($0 && tall == .regular && !sheet) }
+        .onGeometryChange(for: Bool.self) { $0.size.width >= Self.column + StandardSide.messages } action: { m.standard.room($0 && tall == .regular && !sheet) }
         .padding(.bottom, keyboard)
+        // As small as the room over the keyboard, whatever it holds: with more than fits there (a silicon's request, a pin)
+        // it is laid out in the middle of that room, and its top goes under the chat's head.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .environment(\.chatTheme, m.standard.theme)
         .tint(m.standard.theme.tint)
         .background {
@@ -203,6 +214,10 @@ private struct ChatPage: View {
 
     private func messages(_ items: [ChatItem], picked: [Entry]) -> some View {
         VStack(spacing: 0) {
+            SiliconAskCards(who: m.silicon && !m.group ? m.who.id : nil)
+            if !Beetle.calls.busy, let c = Beetle.calls.going(m.key) {
+                CallGoingBar(call: c) { call() }.transition(.move(edge: .top).combined(with: .opacity))
+            }
             if features.pins, !m.pins.isEmpty {
                 ChatPinsBar(pins: m.pins, names: { m.name($0) }, goTo: { m.goal = ChatGoal(id: $0.id, entry: $0) }, all: { shown = nil; page(.pins(m.key)) }, unpin: { m.pin($0, false) })
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -254,6 +269,12 @@ private struct ChatPage: View {
 
     // ---------- the thread ----------
 
+    /// How many turns the newest line of work has, and which it is.
+    private func worked(_ items: [ChatItem]) -> String {
+        for item in items.reversed() { if case .work(let turns) = item { return "\(item.id) \(turns.count)" } }
+        return ""
+    }
+
     private func thread(_ items: [ChatItem], room: CGSize) -> some View {
         // How wide a bubble may be: three quarters of the column, more of a narrow one, never past a readable line.
         let col = min(room.width, Self.most)
@@ -275,12 +296,13 @@ private struct ChatPage: View {
                         case .msg(_, let e, let first, let last, let receipt):
                             ChatMessageRow(
                                 e: e, first: first, last: last, group: m.group, silicon: siliconWho, names: names, receipt: receipt,
-                                selecting: !sel.isEmpty, picked: sel.contains(e.id), acts: ChatActs.acts(for: e, dm: dm, pins: pins), wide: wide, on: on
+                                selecting: !sel.isEmpty, picked: sel.contains(e.id), acts: ChatActs.acts(for: e, dm: dm, pins: pins, packs: Beetle.repo.features.stickerPacks), wide: wide, on: on
                             )
                             .equatable()
                             .modifier(ChatFlash(on: flash == e.id))
                             .modifier(ChatArrive(at: e.at, on: !e.mine))
-                        case .work(let e): ChatWorkLine(e: e)
+                        case .work(let turns): ChatWorkLine(turns: turns, toTop: { jump.go(to: $0) })
+                        case .call(let c): ChatCallRow(call: c, joins: features.joinCall && rings, open: { focus.blur(); shown = .call(c) }, ring: { call(video: c.video) })
                         case .pending(let o): ChatPendingRow(o: o, m: m, names: names, wide: wide, on: on, retry: { m.retry(o) }, discard: { withAnimation(.snappy(duration: 0.22)) { m.discard(o) } })
                         case .busy: ChatLiveRow(m: m, wide: wide)
                         case .stuck(let b): ChatStuckRow(blocked: b).transition(.opacity)
@@ -295,6 +317,8 @@ private struct ChatPage: View {
                 // threads here so new content can't pull a reader back to the bottom.
                 .frame(maxWidth: .infinity, minHeight: ChatProbe.needed ? room.height : nil, alignment: .bottom)
                 .modifier(ChatProbed(probe: probe))
+                // A turn that only worked is over: "Thinking…" goes and its line takes it in, and what is above glides down.
+                .animation(positioned ? ChatJump.glide : nil, value: worked(items))
                 // Where each message is, for holding one down, is measured on this column.
                 .background { ChatHoldGround(holds: on.holds) }
                 .coordinateSpace(.named(ChatHolds.space))
@@ -302,7 +326,7 @@ private struct ChatPage: View {
             .scrollDismissesKeyboard(.interactively)
             // While the newest is in sight it stays in sight, and `jump` takes the thread to its end.
             .modifier(ChatFollow(probe: probe, atBottom: $atBottom, nearTop: $nearTop, jump: jump, calm: { [m] in m.live?.text.isEmpty ?? true },
-                                 toEnd: { proxy.scrollTo("end", anchor: .bottom) }, toRow: { proxy.scrollTo($0, anchor: .center) }))
+                                 toEnd: { proxy.scrollTo("end", anchor: .bottom) }, toRow: { proxy.scrollTo($0, anchor: $0.hasPrefix(ChatWorkLine.mark) ? .top : .center) }))
             // Include the composer's safe area after the first layout, even for a cached page.
             .onChange(of: items.isEmpty, initial: true) { _, empty in
                 guard !empty, !positioned else { return }
@@ -362,12 +386,13 @@ private struct ChatPage: View {
     private func go(to goal: ChatGoal) async {
         focus.blur()
         for _ in 0..<30 where !positioned { try? await Task.sleep(nanoseconds: 50_000_000) }
-        guard await m.reach(goal.id), let e = m.entries.first(where: { $0.id == goal.id }) else {
+        guard await m.reach(goal.id), let i = m.entries.lastIndex(where: { $0.id == goal.id }) else {
             if let e = goal.entry { shown = .found(e) } else { Toast.show("That message is no longer here.") }
             return
         }
+        let e = m.entries[i], near = m.entries.count - i < 30
         try? await Task.sleep(nanoseconds: 120_000_000)       // its row is laid out first
-        jump.go(to: ChatItem.rowId(e))
+        jump.go(to: ChatItem.rowId(e), glide: near)
         flash = e.id
         try? await Task.sleep(nanoseconds: 1_700_000_000)
         if flash == e.id { flash = nil }
@@ -382,7 +407,7 @@ private struct ChatPage: View {
 
     @ViewBuilder private func blank(_ items: [ChatItem]) -> some View {
         if m.loading && m.entries.isEmpty && m.outbox.isEmpty {
-            Dots(color: Ui.faint)
+            if m.showLoading { Dots(color: Ui.faint) }
         } else if let problem = m.problem, m.entries.isEmpty {
             Empty(Ph.warningCircle, "This chat can’t be read right now", problem) { Btn("Try again", look: .secondary) { Task { await m.load(looking: true) } } }
         } else if items.isEmpty {
@@ -456,6 +481,10 @@ private struct ChatPage: View {
                 } label: { PhIcon(Ph.dotsThree, size: 23) }
                 .accessibilityLabel("More")
             }
+            if !m.standard.columns.isEmpty, m.standard.now.sideCloses {
+                Button { Feel.tap(); m.standard.side.toggle() } label: { PhIcon(Ph.sidebarSimple, size: 22).scaleEffect(x: -1) }
+                    .accessibilityLabel(m.standard.side.open ? "Hide side panel" : "Show side panel")
+            }
         }
     }
 
@@ -479,7 +508,7 @@ private struct ChatPage: View {
     private func appeared() {
         on.act = { act, e in self.act(act, e) }
         on.share = { a in Task { sharing = await ChatShareItem.of(a) } }
-        on.open = { a in focus.blur(); viewing = ChatViewing(a: a) }
+        on.open = { a in focus.blur(); if let pack = StickerAsk.of(a) { shown = .sticker(pack) } else { viewing = ChatViewing(a: a) } }
         on.look = { a in
             // A file that came through Beetle opens in the sheet, where Beetle previews it; one
             // still on this phone (not sent yet) is looked at as before.
@@ -513,8 +542,11 @@ private struct ChatPage: View {
         }
     }
 
+    private func sticker(_ ask: StickerAsk) { shown = .sticker(ask) }
+
     private func act(_ act: ChatAct, _ e: Entry) {
         switch act {
+        case .pack: if let pack = StickerAsk.of(e.attachments.first) { shown = .sticker(pack) }
         case .reply:
             Feel.tick()
             m.startReply(e)
@@ -561,18 +593,25 @@ private struct ChatPage: View {
     }
 
     private func press(_ a: StandardAction, on e: Entry? = nil) {
-        if let id = a.opens { does(.opens(id)) } else if let words = a.sends { does(.sends(words)) } else {
+        if let id = a.opens { opens(id, turn: true) } else if let words = a.sends { does(.sends(words)) } else {
             m.standard.tell(m.standard.now.tapped(a, message: e?.id), from: "action/\(a.id)")
         }
     }
 
+    /// A panel is shown. `turn`: by its own button in the chat, which puts one that is beside the messages away too.
+    private func opens(_ id: String, turn: Bool = false) {
+        guard m.standard.now.panel(id) != nil else { return }
+        if m.standard.columns.contains(where: { $0.id == id }) {
+            if m.standard.now.sideCloses, turn || !m.standard.side.open { m.standard.side.toggle() }
+            return
+        }
+        focus.blur()
+        shown = .panel(id)
+    }
+
     private func does(_ what: StandardDoes) {
         switch what {
-        case .opens(let id):
-            // (One that stands beside the messages is open already.)
-            guard m.standard.now.panel(id) != nil, !m.standard.columns.contains(where: { $0.id == id }) else { return }
-            focus.blur()
-            shown = .panel(id)
+        case .opens(let id): opens(id)
         case .sends(let words): m.say(words)
         case .link(let u): Open.link(u)
         case .closes: if case .panel = shown { shown = nil }
@@ -582,6 +621,9 @@ private struct ChatPage: View {
     private func escape() {
         if !sel.isEmpty { withAnimation(.snappy(duration: 0.22)) { sel = [] } } else if m.editing != nil { m.endEdit() } else if m.reply != nil { m.cancelReply() }
     }
+
+    /// There is a Silicon Ring to call with.
+    private var rings: Bool { Access.shared.offers("ring") }
 
     private func call(video: Bool = false) {
         Feel.tap()
@@ -616,6 +658,7 @@ private struct ChatPage: View {
         case .camera, .video: Task { if await ChatCameraAccess.ok(video: p == .video) { camera = p == .video ? .video : .photo } }
         case .file: files = true
         case .briefcase: briefcase()
+        case .document, .sheet: ChatAdd.make(p == .sheet ? .sheet : .document, in: m) { OpenSheet.show(.link($0)) }
         case .gif: shown = .gifs("")
         case .draw: drawing = true
         case .sticker: shown = .stickers
@@ -665,13 +708,15 @@ private struct ChatPage: View {
         switch s {
         case .panel(let id):
             StandardSheet(id: id, s: m.standard, run: does).presentationDetents([.medium, .large])
-        case .gifs(let q): ChatAddPicker(m: m, start: .gif, words: q) { shown = nil }
-        case .stickers: ChatAddPicker(m: m, start: .sticker) { shown = nil }
+        case .gifs(let q): ChatAddPicker(m: m, start: .gif, words: q, sticker: sticker) { shown = nil }
+        case .stickers: ChatAddPicker(m: m, start: .sticker, sticker: sticker) { shown = nil }
+        // One that was made waits in the picker, open at its pack.
+        case .sticker(let ask): SheetBody { ChatStickerDesk(ask: ask) { _ in shown = .stickers } }
         case .fresh:
             SheetBody {
                 AskSheet(icon: Ph.notePencil, title: "Start fresh?", text: "\(m.title) starts over with a clear head. The messages stay here.", yes: "Start fresh", onYes: { shown = nil; m.fresh() }, onNo: { shown = nil })
             }
-        case .emoji: ChatAddPicker(m: m, start: .emoji) { shown = nil }
+        case .emoji: ChatAddPicker(m: m, start: .emoji, sticker: sticker) { shown = nil }
         case .react(let e):
             // A pick gives it, beside any given before, and closes.
             ChatEmojiPicker { emoji, image in
@@ -698,6 +743,8 @@ private struct ChatPage: View {
             SheetBody { ChatInfoSheet(e: e, from: e.role == "silicon" ? m.title : (e.from?.label).flatMap { $0.isBlank ? nil : $0 } ?? "Someone") }
         case .inspect(let e):
             ChatInspectSheet(base: m.base, e: e)
+        case .call(let c):
+            CallPastSheet(m: m, card: c, callBack: rings ? { video in shown = nil; call(video: video) } : nil)
         case .found(let e):
             SheetBody { ChatFoundSheet(e: e, m: m) }
         case .share:
@@ -797,6 +844,8 @@ final class ChatProbe {
 
     /// The thread is taken to one of its messages: it no longer follows its end.
     func leave() { follow.enabled = false }
+    @ObservationIgnored var landing: Task<Void, Never>?
+    var reading: Bool { scroll.map { $0.isDragging || $0.isDecelerating } ?? false }
 
     /// To the thread's end. A thread shorter than its room is there already.
     func end(animated: Bool) {
@@ -867,7 +916,11 @@ private struct ChatFollow: ViewModifier {
                 .onChange(of: probe.atBottom) { _, now in if now != atBottom { atBottom = now } }
                 .onChange(of: probe.nearTop, initial: true) { _, now in if now != nearTop { nearTop = now } }
                 .onChange(of: jump) { _, j in
-                    if let row = j.to { probe.leave(); withAnimation(j.animation) { toRow(row) } } else { probe.end(animated: j.animation != nil) }
+                    probe.landing?.cancel()
+                    guard let row = j.to else { probe.end(animated: j.animation != nil); return }
+                    probe.leave()
+                    withAnimation(j.animation) { toRow(row) }
+                    probe.landing = Task { [probe] in await j.land(reading: { probe.reading }, toRow: toRow) }
                 }
         }
     }

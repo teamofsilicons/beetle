@@ -12,8 +12,9 @@
 //        the camera on when `camera`
 //   the same two, `client` and `name`, go with placing a call and answering one. An app from before them sends none:
 //        it always gets the audio, as it did
-//   GET  /api/calls   -> { calls: [ … ], offers: [ … ] }      the calls they are on, wherever, and those sent to this device
-//   feed: calls { ringing, on, offers }, call.on { on } as that changes: each { ringid, state, with, group, others, since,
+//   GET  /api/calls   -> { calls: [ … ], offers: [ … ], open: [ … ] }      the calls they are on, wherever, those sent to
+//        this device, and those of a group they can join (POST /api/calls/:ringid/join; ringing.js)
+//   feed: calls { ringing, on, offers, open }, call.on { on } as that changes: each { ringid, state, with, group, others, since,
 //        video, device: { id, name, platform, app }, here, beetle, client }; `here`: it is on this very device (another tab,
 //        or this app before it started again); `client` is the Beetle that has it, null when it is not known
 //        call.moved { ringid, device, to, client }: every Beetle but `client` lets go of it, without leaving the call
@@ -124,7 +125,7 @@ export function here(carbon, install, on) {
 }
 
 export function routes(on) {
-  on('GET', '/api/calls', ({ session }) => { const install = auth.installOf(session); return { calls: here(session.account.id, install, ringing.ongoing(session.account.id)), offers: ringing.offers(session.account.id, install) }; });
+  on('GET', '/api/calls', ({ session }) => { const install = auth.installOf(session); return { calls: here(session.account.id, install, ringing.ongoing(session.account.id)), offers: ringing.offers(session.account.id, install), open: ringing.open(session.account.id) }; });
   on('GET', '/api/calls/devices', ({ session }) => devices(session));
   on('POST', '/api/calls/:ringid/send', ({ session, params, body }) => send(session, params.ringid, body));
   on('DELETE', '/api/calls/:ringid/send', ({ session, params }) => ring.withdraw(session, params.ringid).then(() => ({ ok: true })));

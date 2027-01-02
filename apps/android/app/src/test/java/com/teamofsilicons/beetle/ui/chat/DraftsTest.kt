@@ -1,6 +1,8 @@
 package com.teamofsilicons.beetle.ui.chat
 
 import com.teamofsilicons.beetle.data.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -105,8 +107,23 @@ class DraftsTest {
         schedule.begin()
         assertFalse(schedule.refresh)
         schedule.expedite(false)
-        schedule.throttle()
+        schedule.rest()
         assertFalse(schedule.refresh)
+    }
+
+    @Test fun aDraftWaitsUntilTheyStopTyping() = kotlinx.coroutines.runBlocking {
+        val schedule = DraftSchedule(pause = 300)
+        val from = System.nanoTime()
+        fun gone() = (System.nanoTime() - from) / 1_000_000
+        val keys = launch { repeat(6) { delay(100); schedule.typed() } }
+        schedule.rest()
+        assertTrue("went after ${gone()} ms, while they typed", gone() >= 850)
+        keys.join()
+        // Leaving the chat waits for nothing.
+        val again = System.nanoTime()
+        launch { delay(20); schedule.expedite(false) }
+        schedule.rest()
+        assertTrue((System.nanoTime() - again) / 1_000_000 < 250)
     }
 
     @Test fun chatModelsAreScopedToOneSignInAndNeverUseSessionSecretsAsKeys() {

@@ -14,6 +14,7 @@ final class CallSystem {
     func began(_ uuid: UUID, handle: String, name: String, video: Bool) {}
     func answer(_ uuid: UUID, ring: Ringing) {}
     func connected(_ uuid: UUID) {}
+    func named(_ uuid: UUID, _ name: String) {}
     func videoStarted(_ uuid: UUID) {}
     func ended(_ uuid: UUID, cause: CallEndCause?) {}
     /// Whether the system mutes it.

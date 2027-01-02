@@ -91,6 +91,7 @@ struct Field: View {
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Ui.faint))
                 .type(Txt.body)
                 .tint(Ui.accent)
+                .autocorrectionDisabled()
                 .submitLabel(submit)
                 .onSubmit(onSubmit)
             if !text.isEmpty {
@@ -278,7 +279,7 @@ extension View {
     func numbers(_ on: Bool) -> some View { keyboardType(on ? .decimalPad : .default) }
     func plainMenu() -> some View { self }
     /// Exactly what is typed.
-    func asTyped() -> some View { textInputAutocapitalization(.never).autocorrectionDisabled() }
+    func asTyped() -> some View { textInputAutocapitalization(.never) }
     /// A row of a list that is pressed.
     func listed() -> some View { buttonStyle(RowPress()) }
 }
@@ -366,7 +367,7 @@ struct WritingBox: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(hint).foregroundStyle(Ui.faint), axis: .vertical)
             .font(mono ? Txt.mono.font : Txt.body.font).foregroundStyle(Ui.ink).tint(Ui.accent).lineSpacing(3)
-            .autocorrectionDisabled(mono).textInputAutocapitalization(mono ? .never : .sentences)
+            .autocorrectionDisabled().textInputAutocapitalization(mono ? .never : .sentences)
             .padding(bare ? 0 : 12)
             .frame(maxWidth: .infinity, minHeight: least, alignment: .topLeading)
             .background { if !bare { Shapes.control.fill(Ui.muted) } }

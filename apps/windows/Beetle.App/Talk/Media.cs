@@ -24,9 +24,19 @@ public static class Media
     private static FrameworkElement Picture(Attachment a, double wide, Upload? up, bool still)
     {
         var (w, h) = Acts.Fit(a.Width, a.Height, Math.Min(wide, 340), 400);
-        var pic = new Picture(a.Local is { } l && File.Exists(l) ? l : a.Kind == "gif" ? a.Preview.OrNull() ?? a.Url : a.Preview.OrNull() ?? a.Url, 14, false, 900, a.Kind == "gif") { Width = w, Height = h };
-        var g = Fill(new Grid(), [pic, still ? new Ring(up) : null]);
-        var b = Tap(g, still ? null : () => Here.Shell.View(a), 14).Called(a.Kind == "gif" ? $"GIF: {a.Name}" : $"Photo: {a.Name}");
+        var at = a.Local is { } l && File.Exists(l) ? l : a.Kind == "gif" ? a.Preview.OrNull() ?? a.Url : a.Preview.OrNull() ?? a.Url;
+        var pic = new Picture(at, 14, false, 900, a.Kind == "gif") { Width = w, Height = h };
+        // One that Beetle would not give says why in its place. Pressed, it is asked for again.
+        var shut = new Border { IsHitTestVisible = false };
+        pic.Settled += () => shut.Child = pic.Missing && FileShut.Why(at) is { } why ? Shut.Tile(why, a.Name) : null;
+        void Press()
+        {
+            if (pic.Missing && FileShut.Why(at) is { } why) { if (!why.Over) { shut.Child = null; pic.Again(); } }
+            else if (StickerPacks.From(a, Here.Repo.Features) is { } pack) StickerSheet.Pack(pack);
+            else Here.Shell.View(a);
+        }
+        var g = Fill(new Grid(), [pic, shut, still ? new Ring(up) : null]);
+        var b = Tap(g, still ? null : Press, 14).Called(a.Sticker is not null ? $"Sticker {a.Sticker.Emoji}".Trim() : a.Kind == "gif" ? $"GIF: {a.Name}" : $"Photo: {a.Name}");
         b.Hover = b.Down = Skin.Clear;
         return b;
     }
@@ -35,7 +45,7 @@ public static class Media
     {
         var words = string.Join(" · ", new[] { a.Duration > 0 ? When.Duration(a.Duration) : "Video", Words.Bytes(a.Size) }.Where(s => s.Length > 0));
         var row = Row(10, Round(Icon("play", 17, Skin.White, true), Skin.B(0xffffff, 0.18), 18).Wide(36).Tall(36),
-            Col(0, Text(a.Name.OrNull() ?? "Video", 14, Skin.White, FontWeights.Medium, false), Tiny(words, Skin.B(0xffffff, 0.7))).Grow().At(v: VerticalAlignment.Center)).Pad(14, 11);
+            Col(0, Text(a.Name.OrNull() ?? "Video", 14, Skin.White, FontWeights.Medium, false), Tiny(words, Skin.B(0xffffff, 0.7)), Shut.Line(a, Skin.B(0xffffff, 0.8))).Grow().At(v: VerticalAlignment.Center)).Pad(14, 11);
         var b = Tap(Round(Fill(new Grid(), [row, still ? new Ring(up) : null]), Skin.Ink, 14), still ? null : () => Here.Shell.View(a), 14).Called($"Video: {a.Name}");
         b.MinWidth = 200;
         b.MaxWidth = Math.Min(wide, 300);
@@ -55,7 +65,7 @@ public static class Media
         var under = Tiny(uploading ? up?.Words ?? "Starting…" : string.Join(" · ", new[] { ext.Length > 6 ? ext[..6] : ext, Words.Bytes(a.Size) }.Where(s => s.Length > 0)));
         var bar = uploading ? new Meter_(up?.Part ?? 0, null, 3).Bottom() : null;
         if (uploading) Every(TimeSpan.FromMilliseconds(200), under, () => { under.Text = up?.Words ?? "Starting…"; bar!.Value = up?.Part ?? 0; });
-        var open = Tap(Row(10, Round(Icon(ChatFiles.IconOf(a.Name, a.Mime), 19, Skin.Second), Skin.Muted, 10).Wide(36).Tall(36), Col(0, Text(a.Name.OrNull() ?? "File", 14, null, FontWeights.Medium, false).With(t => t.ToolTip = a.Name), under).Grow().At(v: VerticalAlignment.Center)), null, 9, new(4)).Called($"File: {a.Name}");
+        var open = Tap(Row(10, Round(Icon(ChatFiles.IconOf(a.Name, a.Mime), 19, Skin.Second), Skin.Muted, 10).Wide(36).Tall(36), Col(0, Text(a.Name.OrNull() ?? "File", 14, null, FontWeights.Medium, false).With(t => t.ToolTip = a.Name), under, Shut.Line(a)).Grow().At(v: VerticalAlignment.Center)), null, 9, new(4)).Called($"File: {a.Name}");
         open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         if (!uploading) open.Does(() => ChatFiles.Open(a)); else open.IsHitTestVisible = false;
         var save = uploading ? null : IconBtn("download-simple", "Save", null, 32, Skin.Second);
@@ -162,7 +172,7 @@ public sealed class AudioLine : Border
         _time.MinWidth = 30;
         var said = a.Transcript.IsBlank() ? null : new Selectable { Text = a.Transcript, FontFamily = Skin.Font, FontSize = 13.5, Foreground = ink, Opacity = 0.85, TextWrapping = TextWrapping.Wrap, Margin = new(6, 0, 6, 4) };
         var title = a.Voice ? null : Text(a.Name.OrNull() ?? "Audio", 13.5, ink, FontWeights.Medium, false).Pad(6, 4, 6, 0);
-        Child = Col(2, title, Row(6, _play, _wave.Grow(), _time).With(r => r.Margin = new(0, 0, 8, 0)), said);
+        Child = Col(2, title, Row(6, _play, _wave.Grow(), _time).With(r => r.Margin = new(0, 0, 8, 0)), Shut.Line(a, ink).Pad(6, 0, 6, 4), said);
         Background = ground;
         CornerRadius = new(18);
         Padding = new(4);
@@ -228,7 +238,7 @@ public sealed class Viewer : Grid
             _video.MediaEnded += (_, _) => { _video.Position = TimeSpan.Zero; _video.Pause(); playing = false; play.Content = Icon("play", 18, Skin.White, true); };
             Media.Every(TimeSpan.FromMilliseconds(200), this, () => { if (!_video.NaturalDuration.HasTimeSpan) return; bar.Value = _video.Position / _video.NaturalDuration.TimeSpan; time.Text = $"{When.Duration((int)_video.Position.TotalMilliseconds)} / {When.Duration((int)_video.NaturalDuration.TimeSpan.TotalMilliseconds)}"; });
             Fill(this, [_video, wait, Row(12, play, bar.Grow(), time).Pad(40, 24).Bottom()]);
-            Here.Do(async () => { var f = await ChatFiles.Fetch(a, p => Dispatcher.BeginInvoke(() => wait.Text = $"Loading… {p:P0}")); _video.Source = new Uri(f); _video.Play(); });
+            Here.Do(async () => { string f; try { f = await ChatFiles.Fetch(a, p => Dispatcher.BeginInvoke(() => wait.Text = $"Loading… {p:P0}")); } catch (ApiError e) { wait.Text = e.Saying; return; } _video.Source = new Uri(f); _video.Play(); });
         }
         else
         {
@@ -243,7 +253,9 @@ public sealed class Viewer : Grid
             pic.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { zoom.ScaleX = zoom.ScaleY = zoom.ScaleX > 1.05 ? 1 : 2.5; move.X = move.Y = 0; } from = e.GetPosition(this) - new Vector(move.X, move.Y); pic.CaptureMouse(); e.Handled = true; };
             pic.MouseMove += (_, e) => { if (from is { } f && zoom.ScaleX > 1) { var p = e.GetPosition(this); (move.X, move.Y) = (p.X - f.X, p.Y - f.Y); } };
             pic.MouseLeftButtonUp += (_, _) => { from = null; pic.ReleaseMouseCapture(); };
-            Fill(this, [new Border { Child = pic, Margin = new(40, 64, 40, 40), ClipToBounds = false }]);
+            var none = Text("", 14, Skin.White).AtMost(420).Middle().With(t => { t.TextAlignment = TextAlignment.Center; t.IsHitTestVisible = false; });
+            pic.Settled += () => { if (pic.Missing && FileShut.Why(a.Url) is { } why) { none.Text = why.Words; pic.Show(false); } };
+            Fill(this, [new Border { Child = pic, Margin = new(40, 64, 40, 40), ClipToBounds = false }, none]);
             async Task Copy() { if (await Pictures.Get(a.Url, 0) is { } b) { Clipboard.SetImage(b); Say.Line("Copied."); } }
             _copy = Copy;
         }

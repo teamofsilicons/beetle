@@ -9,11 +9,13 @@ public sealed class PcPage : Page_
     private readonly Border _tabs = new(), _in = new();
     private string _tab, _drawn = "";
     private string? _open;
+    private bool _deep;
     private static PcLink Pc => Here.Pc;
 
     public PcPage(string? tab) : base("This PC", 760)
     {
         _tab = tab is "activity" or "terminals" ? tab : "";
+        _deep = tab == "advanced";
         if (tab?.StartsWith("si:", StringComparison.Ordinal) == true) _open = tab;
         Body.Child = Col(0, _tabs, _in);
         While(() => { Pc.Changed += Draw; Pc.Log.Changed += Logged; }, () => { Pc.Changed -= Draw; Pc.Log.Changed -= Logged; });
@@ -55,14 +57,16 @@ public sealed class PcPage : Page_
         foreach (var w in Pc.Runner.Waiting) c.Children.Add(AskCard.Job(w).Pad(0, 0, 0, 12));
         foreach (var p in Pc.Permits) c.Children.Add(AskCard.Permit(p).Pad(0, 0, 0, 12));
         foreach (var r in Pc.Requests) c.Children.Add(AskCard.Request(r).Pad(0, 0, 0, 12));
-        c.Children.Add(Card(ListRow("Silicons may use this PC", Pc.May.Off ? "Off. Nobody does anything here, whatever is chosen below." : "As you choose below, for each silicon. What you have not chosen yet asks you the first time.", "desktop", null, new Switch { Sure = true, IsChecked = !Pc.May.Off, VerticalAlignment = VerticalAlignment.Center }.Called("Silicons may use this PC").Id("pc-on").With(s => s.Click += (_, _) => Here.Do(() => Pc.SetOff(s.IsChecked != true))))));
+        c.Children.Add(Found("off", Card(ListRow("Silicons may use this PC", Pc.May.Off ? "Off. Nobody does anything here, whatever is chosen below." : "As you choose below, for each silicon. What you have not chosen yet asks you the first time.", "desktop", null, new Switch { Sure = true, IsChecked = !Pc.May.Off, VerticalAlignment = VerticalAlignment.Center }.Called("Silicons may use this PC").Id("pc-on").With(s => s.Click += (_, _) => Here.Do(() => Pc.SetOff(s.IsChecked != true)))))));
         if (Pc.Available == false) { c.Children.Add(Note("Your Beetle can’t send work to a PC yet.").Pad(0, 12, 0, 0)); return c; }
         var all = Pc.Silicons.Select(s => new Who(s)).ToList();
         foreach (var s in Here.Repo.Items.Where(i => i.IsSilicon && !i.Unfinished && i.AccountId is not null)) if (all.All(a => a.Id != s.AccountId)) all.Add(s.Who);
         if (all.Count == 0) { c.Children.Add(Empty("sparkle", "No silicons yet", "Make one, and it can work here too.", Btn("New silicon", Kind.Primary, null, () => Here.Shell.Go("new")))); return c; }
+        c.Children.Add(Section("Who may do what"));
+        c.Children.Add(Found("table", Table(all)));
         c.Children.Add(Section("Your silicons"));
         c.Children.Add(Card([.. all.Select(One)]));
-        c.Children.Add(More("Advanced", Advanced));
+        c.Children.Add(More("Advanced", Advanced, _deep, on => _deep = on));
         return c;
     }
 
@@ -74,7 +78,8 @@ public sealed class PcPage : Page_
         return _open != w.Id ? head : Col(0, head, Col(0, [.. Pc.Offers.Select(p => PartRow(w, p))]).Pad(48, 0, 0, 12));
     }
 
-    private UIElement PartRow(Who w, string part)
+    /// <summary>A press on it opens what a silicon may do with one part of this PC. Gives back the way to folders, for the button under them.</summary>
+    private static Func<Task> Chooses(Press b, Who w, string part)
     {
         var choice = Pc.ChoiceOf(w, part);
         var grant = Pc.May.Chosen(w, part);
@@ -92,9 +97,6 @@ public sealed class PcPage : Page_
             var fine = d.FolderNames.Where(f => { if (Pc.Folders.Beetles(f)) { Say.Line("Beetle’s own folder stays closed."); return false; } if (Pc.Folders.HoldsSecrets(f)) { Say.Line("Saved passwords are in there. Pick another folder."); return false; } if (part == Parts.Terminal && Pc.Folders.HoldsCareful(f)) { Say.Line("PowerShell or Windows starts by itself what is in there. Pick another folder, or one inside it."); return false; } if (Path.GetPathRoot(f) == f || string.Equals(f.TrimEnd('\\'), Pc.Folders.Home.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) { Say.Line("That is nearly everything. Pick a folder inside it."); return false; } return true; }).ToList();
             if (fine.Count > 0) await Set(new Grant(Level.Folders, [.. (grant?.Folders ?? []).Concat(fine).Distinct(StringComparer.OrdinalIgnoreCase)]));
         }
-        var words = Choices.Words(choice);
-        Press b = null!;
-        b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 30, VerticalAlignment = VerticalAlignment.Center, Content = Row(8, Text(words, 13.5, choice switch { Choices.Deny => Skin.Bad, null => Skin.Second, _ => null }, null, false), Icon("caret-down", 12, Skin.Soft)) }.Called($"{Parts.Name(part)} for {w.Label}: {words}").Id($"choice:{part}");
         MenuItem Way(MenuItem i, string t, string detail, Func<Task> go, bool on) { i.Header = Col(0, Text(t, 14), Tiny(detail)); i.Icon = on ? Icon("check", 15) : null; i.Click += (_, _) => Here.Do(go); return i.Called(t); }
         // Only a hand gives. To take away is always one press.
         b.Click += (_, _) => Menu(
@@ -102,15 +104,58 @@ public sealed class PcPage : Page_
             Pc.CanAsk(w, part) ? Way(new SureItem(), Choices.Words(Choices.Ask), part == Parts.Terminal ? "You see each command first. In a terminal you allow, it types freely." : "You see what exactly before it happens.", () => Set(new Grant(Level.Ask, [])), choice == Choices.Ask) : null,
             Parts.HasFolders(part) ? Way(new SureItem(), "Always in folders…", Parts.InFolders(part), Pick, choice == Choices.Folders) : null,
             Way(new MenuItem(), Choices.Words(Choices.Deny), $"{w.Label} hears no, and may not ask again.", () => Pc.Deny(w, part), choice == Choices.Deny)).Open(b);
-        var row = ListRow(Parts.Name(part), Parts.About(part), part switch
+        return Pick;
+    }
+
+    private static string IconOf(string part) => part switch
+    {
+        Parts.Terminal => "terminal-window", Parts.Files => "folder", Parts.Control => "cursor-click", Parts.Screen => "monitor", Parts.Clipboard => "clipboard-text", Parts.Automation => "robot", Parts.Apps => "squares-four", "notify" => "bell", "triggers" => "lightning", "wifi" => "wifi-high", _ => "layout",
+    };
+
+    /// <summary>A part of the page the search in Settings leads to.</summary>
+    private static Border Found(string name, FrameworkElement what) => Round(what, Skin.Clear, 14).Id("set-" + name);
+
+    /// <summary>Every silicon and every part of this PC at once: what each may do shows as a sign, and a press on it changes that.</summary>
+    private static FrameworkElement Table(List<Who> all)
+    {
+        var (g, parts) = (new Grid { Margin = new(6, 8, 6, 8) }, Pc.Offers);
+        g.ColumnDefinitions.Add(new() { Width = new(3.4, GridUnitType.Star) });
+        foreach (var _ in parts) g.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        void Put(FrameworkElement e, int row, int column) { Grid.SetRow(e, row); Grid.SetColumn(e, column); g.Children.Add(e); }
+        for (var r = 0; r <= all.Count; r++) g.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        for (var n = 0; n < parts.Count; n++) Put(new Border { Background = Skin.Clear, Child = Icon(IconOf(parts[n]), 17, Skin.Second), Padding = new(0, 5, 0, 7) }.Tip(Parts.Name(parts[n])), 0, n + 1);
+        for (var r = 0; r < all.Count; r++)
         {
-            Parts.Terminal => "terminal-window", Parts.Files => "folder", Parts.Control => "cursor-click", Parts.Screen => "monitor", Parts.Clipboard => "clipboard-text", Parts.Automation => "robot", Parts.Apps => "squares-four", "notify" => "bell", "triggers" => "lightning", "wifi" => "wifi-high", _ => "layout",
-        }, null, b);
+            var w = all[r];
+            Put(Row(8, new Avatar(w, 24), Text(w.Label, 13.5, null, null, false).Grow()).Pad(6, 3, 4, 3), r + 1, 0);
+            for (var n = 0; n < parts.Count; n++)
+            {
+                var choice = Pc.ChoiceOf(w, parts[n]);
+                var (icon, ink) = choice switch { Choices.Always => ("check-circle", Skin.Good), Choices.Folders => ("folder", Skin.Good), Choices.Ask => ("question", Skin.Accent), Choices.Deny => ("prohibit", Skin.Bad), _ => ("minus", Skin.Faint) };
+                var b = new Press { Background = Skin.Clear, MinHeight = 32, Content = Icon(icon, 17, ink) }.Tip($"{Parts.Name(parts[n])}: {Choices.Words(choice)}").Called($"{w.Label}, {Parts.Name(parts[n])}: {Choices.Words(choice)}").Id($"cell:{w.Id}:{parts[n]}");
+                Chooses(b, w, parts[n]);
+                Put(b, r + 1, n + 1);
+            }
+        }
+        return Card(g);
+    }
+
+    private UIElement PartRow(Who w, string part)
+    {
+        var choice = Pc.ChoiceOf(w, part);
+        var grant = Pc.May.Chosen(w, part);
+        // A script is a whole PowerShell: it is asked about for as long as a terminal is.
+        var still = part == Parts.Automation && Pc.May.For(w, Parts.Terminal)?.Level != Level.Always;
+        var words = Choices.Words(choice);
+        Press b = null!;
+        b = new Press { Background = Skin.White, BorderBrush = Skin.Line, BorderThickness = new(1), Padding = new(11, 0, 9, 0), MinHeight = 30, VerticalAlignment = VerticalAlignment.Center, Content = Row(8, Text(words, 13.5, choice switch { Choices.Deny => Skin.Bad, null => Skin.Second, _ => null }, null, false), Icon("caret-down", 12, Skin.Soft)) }.Called($"{Parts.Name(part)} for {w.Label}: {words}").Id($"choice:{part}");
+        var pick = Chooses(b, w, part);
+        var row = ListRow(Parts.Name(part), Parts.About(part), IconOf(part), null, b);
         if (choice == Choices.Always && still) return Col(0, row, Small("Asks until Terminal is at Always allow.").Pad(46, 0, 14, 10));
         if (choice != Choices.Folders || grant is null) return row;
         var c = Col(6, Tiny(Parts.InFolders(part)).Id($"folders:{part}"));
         foreach (var f in grant.Folders) c.Children.Add(Row(6, Icon("folder", 15, Skin.Second), Small(Pc.Folders.Home is var h && f.StartsWith(h, StringComparison.OrdinalIgnoreCase) ? "~" + f[h.Length..] : f, Skin.Second, false).Grow().Tip(f), IconBtn("x", "Take out", () => Here.Do(() => { var left = grant.Folders.Where(x => x != f).ToList(); return Pc.Allow(w, part, left.Count == 0 ? new Grant(Level.Ask, []) : new Grant(Level.Folders, left)); }), 24, Skin.Soft)));
-        c.Children.Add(new Press { Sure = true, Background = Skin.Clear, Padding = new(8, 4, 8, 4), Content = Row(6, Icon("plus", 14, Skin.Accent), Text("Another folder", 13.5, Skin.Accent)) }.Left().Called("Another folder").With(p => p.Click += (_, _) => Here.Do(Pick)));
+        c.Children.Add(new Press { Sure = true, Background = Skin.Clear, Padding = new(8, 4, 8, 4), Content = Row(6, Icon("plus", 14, Skin.Accent), Text("Another folder", 13.5, Skin.Accent)) }.Left().Called("Another folder").With(p => p.Click += (_, _) => Here.Do(pick)));
         return Col(0, row, c.Pad(46, 0, 14, 10));
     }
 

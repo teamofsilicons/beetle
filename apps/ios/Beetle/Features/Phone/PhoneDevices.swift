@@ -29,7 +29,7 @@ struct PhoneDeviceScreen: View {
                     }
                     .padding(.top, 14)
                     if d.computer { computer(d) } else if !d.this {
-                        Text("What silicons may use on \(d.name) is chosen there, in Phone tools.").type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 12)
+                        Text("What silicons may use on \(d.name) is chosen there, in Settings, What silicons may do.").type(Txt.small).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 12)
                     }
                 } else { Empty(Ph.deviceMobile, "It’s gone", "Beetle is no longer on that device.") }
             }

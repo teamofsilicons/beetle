@@ -73,6 +73,15 @@ final class CallTests: XCTestCase {
         for n in 1...30 { XCTAssertTrue((1...n).contains(CallTiles.across(n, wide))) }
     }
 
+    func testASharedScreenKeepsItsShapeAndIsNeverMadeLarger() {
+        func fits(_ w: CGFloat, _ h: CGFloat, _ scale: CGFloat) -> CGSize { CallTiles.screen(CGSize(width: w, height: h), scale) }
+        XCTAssertEqual(fits(1920, 1080, 2), CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(fits(1512, 982, 2), CGSize(width: 1662, height: 1080))
+        XCTAssertEqual(fits(600, 900, 2), CGSize(width: 720, height: 1080))
+        XCTAssertEqual(fits(301, 203, 1), CGSize(width: 300, height: 202), "even on both sides, and no larger than it is")
+        XCTAssertEqual(fits(0, 0, 2), CallTiles.most)
+    }
+
     func testAnUprightPictureShowsWholeInAWideWindow() {
         XCTAssertTrue(CallTiles.fills(CGSize(width: 1280, height: 720), CGSize(width: 800, height: 520)))
         XCTAssertFalse(CallTiles.fills(CGSize(width: 720, height: 1280), CGSize(width: 800, height: 520)))
@@ -97,7 +106,7 @@ final class CallTests: XCTestCase {
         says(kept, "c:ana", .null, "nothing agreed to")
         kept.set(true, forKey: "recording_consent")
         says(kept, "c:ana", .null, "only the notice before agreed to")
-        for odd in [JSON.number(2), .bool(true), ["c:ana": true], ["c:ana": 1], ["c:ana": 3], ["": 2]] {
+        for odd in [JSON.number(3), .bool(true), ["c:ana": true], ["c:ana": 1], ["c:ana": 2], ["c:ana": 4], ["": 3]] {
             kept["call_notice"] = odd
             says(kept, "c:ana", .null, "kept: \(odd.text)")
             says(kept, "", .null, "nobody is known"); says(kept, nil, .null, "nobody is signed in")
@@ -120,6 +129,8 @@ final class CallTests: XCTestCase {
         XCTAssertFalse(CallYes(kept: Shelf(file), account: "c:bo").agreed)
         let old = shelf(); old.set(true, forKey: "recording_consent")
         XCTAssertTrue(CallYes(kept: old, account: "c:ana").agreedBefore); XCTAssertFalse(CallYes(kept: old, account: "c:ana").agreed)
+        let second = shelf(); second["call_notice"] = ["c:ana": 2]
+        XCTAssertTrue(CallYes(kept: second, account: "c:ana").agreedBefore, "the one that said nothing of a shared screen"); XCTAssertFalse(CallYes(kept: second, account: "c:bo").agreedBefore)
     }
 
     func testTheRestOfWhatIsAskedIsAsItWas() {

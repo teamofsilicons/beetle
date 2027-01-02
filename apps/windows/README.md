@@ -10,7 +10,7 @@ native bar.
 | --- | --- |
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
-| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look, `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
+| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
 | `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
 
@@ -26,7 +26,7 @@ dotnet run --project Beetle.App        # Windows
 Five of the Core tests want a real dev server on this machine and are skipped without one: set `BEETLE_LIVE` to its
 address and `BEETLE_LIVE_DATA` to its data folder. They sign in, make a silicon and talk to it, take a ticket for the viewer, let it add buttons and
 panels to its chat and hear their taps, let it use this "PC" as far as it is allowed, and see which of two PCs is told to speak.
-The tests of calls with a camera (two in Core, three in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
+The tests of calls with a camera or a screen (three in Core, five in the app's) want [LiveKit's server](https://github.com/livekit/livekit) on the
 PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this computer only, and are skipped without it.
 `fixtures/standard-interface.md` is a copy of `docs/standard-interface.md`: take the new one when that page changes.
 
@@ -34,6 +34,18 @@ PATH, or its path in `BEETLE_LIVEKIT`; they start it themselves, for this comput
 `BEETLE_HOME` keeps its files somewhere else than `%LOCALAPPDATA%\Beetle`, where the sign-in (sealed by Windows),
 drafts and logs are. Without `BEETLE_SERVER` it talks to `Live` in `Beetle.Core/Api.cs`.
 `Beetle.exe --shots <folder>` walks through every page against a local dev server and keeps a picture of each.
+
+It listens in one case: a sign-in to an AI account that ends at `http://localhost:PORT/…` (`Beetle.Core/SignInListener.cs`). Then it answers there,
+on the loopback address, for that one page and its `state`, until the sign-in is over or ten minutes old. With the port taken, the address is pasted.
+
+## Settings
+
+`Views/SettingsHub.cs` lies over the window, with the chat left as it was under it. Where each part is, which older names
+lead there (`home`, `pc`, `silicon/…`) and how a setting is found by its words is in `Beetle.Core/SettingsAt.cs`, with tests
+that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages that were there before: Home, This PC and a
+silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
+`Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. The foot of the chat list
+(`Views/FootPanel.cs`) opens Settings where they were last, or where something waits.
 
 ## Documents
 
@@ -55,6 +67,19 @@ what the page says of itself.
 `Beetle.Core.Tests/fixtures/open-said.jsonl` is what the real page said, taken down by
 `node Beetle.Core.Tests/viewer/said.mjs <a checkout of Beetle>`: do it again when `web/open` changes.
 
+## Opening it
+
+`Beetle.Core/OnlyOne.cs`, and `Program` in `App.cs`. One Beetle runs at a time, and one click on its button always brings its window.
+
+- **A click while it runs** starts a second Beetle for a moment. That one says what it was opened with, and goes once it hears that the
+  window is up. While Beetle is ending it gets no answer: it waits for the other to be gone and then opens itself.
+- **Something at once.** A beetle stands in the middle of the screen from the click until the window is there, over the others but
+  without taking the keyboard. Started with Windows (`--quiet`), Beetle shows nothing and waits in the taskbar.
+- **In front.** Windows lets a program take the front only right after a click. Where it doesn't, the window is put over the others all the same and its button flashes.
+- **No AppUserModelID.** Beetle's shortcut has none and neither does its window, so Windows takes both for one by the program's path, and a button that
+  somebody pinned is that of the open window. Giving either of them one would split them, for everybody who pinned it before.
+- `StartTests` clicks the real program on the build machine: closed a moment ago, starting, minimised, behind others, started with Windows.
+
 ## The message box
 
 `Talk/Composer.cs`, with what is typed in `Beetle.Core/Chat.cs`.
@@ -62,8 +87,9 @@ what the page says of itself.
 - **One height, one corner.** The buttons, one line of words and the row of a voice note are 38 tall with a corner of 14 (`Composer.Tall_`, `Corner`); the
   card's corner is that and the distance around them. Corners are Windows' own rounded ones, as everywhere in this app.
 - **A line is 22 tall**, whatever is in it: an emoji or another script comes from a taller font. `ComposerTests` measures it.
-- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus, "/gif" and "/sticker" open it at theirs.
-- **":smile"** lists what fits (`Beetle.Core/Emojis.cs`), ":smile:" becomes it at once, and Undo brings the name back.
+- **The smiley** opens one picker with Emoji, GIFs and Stickers, as far as Beetle has them and the silicon's page shows them, where it was left. The plus (`Talk/AddMenu.cs`), "/gif" and "/sticker" open it at theirs.
+- **":smile"** shows one row of emoji over the box (`Talk/EmojiStrip.cs`), by name first and then by what they mean (`Beetle.Core/EmojiFinder.cs` reads `web/vendor/emoji/emoji.find`, as every app does), ":smile:" becomes it at once, and Undo brings the name back.
+- **Stickers of one's own** (`Talk/StickerSheet.cs`, `Beetle.Core/StickerArt.cs`): a picture, moved and sized in its square, a plain background taken out, its emoji and its pack. A sticker in a chat opens its pack.
 - The walk uses all of it with a real mouse and real keys (`Look.Writing`). GIFs, stickers and Briefcase are stand-ins there (`packaging/devserver/windows.cjs`).
 
 ## Calls
@@ -71,6 +97,14 @@ what the page says of itself.
 A call has a window of its own (`Views/CallWindow.cs`). With sound it is a small card. When somebody's camera is on it grows,
 their picture fills it and the controls go away after a while; made small, it stays on top of everything.
 
+- **Who comes and goes** (`Beetle.Core/Adding.cs`, the same rules as the other apps'). Add people rings more into the call; a press on
+  somebody's face or name takes them off it, or stops their ring, where Ring lets this person. A group's call that goes on without them
+  is a bar at the top of its chat (`GoingStrip`) and a mark in the list, and calling the group then joins it.
+- **The calls a chat had** (`Beetle.Core/CallLog.cs`) are cards among its messages (`Talk/CallRow.cs`), and one opened (`Talk/CallPage.cs`) has
+  its recording and what was said. A PC that can't play Opus in MP4 asks for the recording once more as a WAV.
+- **Your screen** (`Sys/Screens.cs`) goes out in the camera's place, one whole screen that you choose, at up to 1920 by 1080 and 15 a
+  second, and a still one once a second for whoever comes later. While it does, a sign floats above every window with Stop on it
+  (`ShareSign`), which is not in the picture itself. Somebody else's screen is drawn whole, with the others in a row above it.
 - **The room.** Calls are Silicon Ring's, in a LiveKit room (`Livekit.Rtc.Dotnet`, the same library Ring's own app is built
   on). `Beetle.Core/Calls.cs` is what a call does, `Sight.cs` the cameras of its room, `Sys/Sound.cs` the microphone and speakers.
 - **Your camera** (`Cameras.cs`, `Sys/Eyes.cs`) is on only when you turned it on, starts after your voice is in, and is off
@@ -102,14 +136,14 @@ One place tells them of what is new: the one they used last. Beetle's server pic
 - **A chat left open at an empty desk** stays unread, with one soft sound. The next touch reads it. So does one in a window that is not in front.
 - **A stranger's chat** that waits in Requests says nothing, and whoever wrote is not told that it was read.
 - **What was read anywhere** goes from Windows' list, also what an earlier run left there. After a break they are told once of what came in it.
-- "Quiet my phone while I'm at a computer" in Settings is the person's, not this PC's.
+- "Keep my phone quiet while I'm at a computer" in Settings is the person's, not this PC's.
 
 ## A new version
 
 1. Raise `Version` and `BeetleVersionCode` in `Directory.Build.props`.
 2. CI's `beetle-windows` artifact has `Beetle-Setup-<version>-x64.exe`, a zip, their `.sha256` files and `version.json`.
 3. The setup and `version.json` go to `web/windows/` on the server. `GET /api/get` then says so, and every older
-   app shows its one update bar. An update whose checksum is not the one Beetle said is thrown away.
+   app shows its one update bar (its × is for that version; "Updates and apps" in Settings has it all the same). An update whose checksum is not the one Beetle said is thrown away.
 
 CI does this once for real: `packaging/update.ps1` sets this version up, has a local Beetle offer a newer one, presses Update,
 sees that one come back signed in, and takes it off the PC while it is open (it ends first, and nothing stays).
@@ -119,7 +153,7 @@ The setup is not signed, so Windows SmartScreen warns the first time it is run.
 ## What a silicon may do on this PC
 
 You choose, for each silicon and each part (files, terminal, other apps, the screen, the clipboard, scripts, and what phones
-have too). It is under This PC, with one menu for each part:
+have too). It is in Settings → Computer use, with one menu for each part:
 
 | Choice | What it does |
 | --- | --- |
@@ -172,7 +206,7 @@ How it is kept safe:
   the file is read or changed.
 - **While a job runs** a bar names the silicon and the command, with Stop. "Stop everything" ends all of it, and so does
   closing Beetle, or taking it off this PC: Windows ends a job's programs with it, also after a crash or when it is killed (`HardTests` does both).
-- **Everything is written down** on this PC, under This PC → Activity, for each account apart. Whoever signs in next sees
+- **Everything is written down** on this PC, under Settings → Computer use → Activity, for each account apart. Whoever signs in next sees
   nothing of it, nor any message, picture or file of the one before.
 - Beetle runs nothing for silicons while it is itself started as administrator.
 

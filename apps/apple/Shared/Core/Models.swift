@@ -59,6 +59,8 @@ struct Who: Hashable, Sendable, Identifiable {
     var owner = false
     var pending = false
     var deleted = false
+    /// A DM account from before people had one of Silicon's: nobody can be reached by it.
+    var legacy = false
 
     init(id: String = "", name: String = "", pfp: String? = nil, kind: String? = nil, uuid: String? = nil, seed: String? = nil) {
         self.id = id; self.name = name; self.pfp = pfp; self.kind = kind; self.uuid = uuid; self.seed = seed
@@ -66,7 +68,7 @@ struct Who: Hashable, Sendable, Identifiable {
 
     init(_ j: JSON) {
         id = j.s("id"); name = j.s("name"); pfp = j.so("pfp"); kind = j.so("kind"); uuid = j.so("uuid"); seed = j.so("seed")
-        me = j.b("me"); owner = j.b("owner"); pending = j.b("pending"); deleted = j.b("deleted")
+        me = j.b("me"); owner = j.b("owner"); pending = j.b("pending"); deleted = j.b("deleted"); legacy = j.b("legacy")
     }
 
     var json: JSON { .of(["id": id, "name": name, "pfp": pfp, "kind": kind, "uuid": uuid, "seed": seed]) }
@@ -96,6 +98,8 @@ struct Last: Hashable, Sendable {
     var from: Who?
     var mine = false
     var status: String?
+    /// It is a missed call, not a message (CallLog.swift).
+    var call = false
 
     init(text: String = "", at: String? = nil, from: Who? = nil, mine: Bool = false) {
         self.text = text; self.at = at; self.from = from; self.mine = mine
@@ -103,6 +107,7 @@ struct Last: Hashable, Sendable {
 
     init(_ j: JSON) {
         text = j.s("text"); at = j.so("at"); from = j.opt("from", Who.init); mine = j.b("mine"); status = j.so("status")
+        call = j["call"].isObject
     }
 }
 
@@ -125,6 +130,10 @@ struct RailItem: Hashable, Sendable, Identifiable {
     var draftVersion = ""
     var unread = 0
     var at: String?
+    /// When the last message was, while `last` is a missed call.
+    var said: String?
+    /// The time of its newest message: a call is not one.
+    var wrote: String { (last?.call == true ? said : last?.at ?? at) ?? "" }
     /// A one-to-one chat that listed itself (someone on this Beetle wrote first), not yet kept or
     /// removed. Beetle leaves the field out of every other item.
     var request = false
@@ -158,7 +167,7 @@ struct RailItem: Hashable, Sendable, Identifiable {
         key = j.s("key"); kind = j.so("kind") ?? "carbon"; cid = j.so("cid"); title = j.s("title")
         accountId = j.so("id"); uuid = j.so("uuid"); seed = j.so("seed"); pfp = j.so("pfp"); handle = j.so("handle")
         role = j.so("role"); stage = j.so("stage"); state = j.so("state")
-        last = j.opt("last", Last.init); unread = j.i("unread"); at = j.so("at")
+        last = j.opt("last", Last.init); unread = j.i("unread"); at = j.so("at"); said = j.so("said")
         draftPreview = j.so("draftPreview")?.nilIfBlank
         draftVersion = j.s("draftVersion")
         request = j.b("request")
@@ -312,8 +321,10 @@ struct Sticker: Hashable, Sendable, Identifiable {
     var id = ""
     var emoji = ""
     var url = ""
-    init(_ j: JSON) { id = j.s("id"); emoji = j.s("emoji"); url = j.s("url") }
-    var json: JSON { .of(["id": id, "emoji": emoji, "url": url]) }
+    /// The pack it came from, when somebody sent it.
+    var pack = ""
+    init(_ j: JSON) { id = j.s("id"); emoji = j.s("emoji"); url = j.s("url"); pack = j.s("pack") }
+    var json: JSON { .of(["id": id, "emoji": emoji, "url": url, "pack": pack]) }
     var label: String { emoji.isEmpty ? "Sticker" : "Sticker \(emoji)" }
 
     /// To send: there is nothing of it to upload, so its place in Beetle is said from the start.
@@ -328,7 +339,9 @@ struct StickerPack: Hashable, Sendable, Identifiable {
     var id = ""
     var name = ""
     var stickers: [Sticker] = []
-    init(_ j: JSON) { id = j.s("id"); name = j.so("name")?.nilIfBlank ?? "Stickers"; stickers = j.list("stickers", Sticker.init).filter { !$0.id.isEmpty && !$0.url.isEmpty } }
+    /// Who made it ("": Silicon DM) and what they say of it; whether that is this carbon, and whether it is among their stickers.
+    var by = "", about = "", mine = false, added = false
+    init(_ j: JSON) { id = j.s("id"); by = j.s("by"); about = j.s("about"); mine = j.b("mine"); added = j.b("added"); name = j.so("name")?.nilIfBlank ?? "Stickers"; stickers = j.list("stickers", Sticker.init).filter { !$0.id.isEmpty && !$0.url.isEmpty } }
 }
 
 struct Gif: Hashable, Sendable {
@@ -441,6 +454,8 @@ struct Entry: Hashable, Sendable, Identifiable {
     var nonce: String?
     var ms: Int?
     var error: JSON = .null
+    /// The turn was stopped before it was done.
+    var stopped = false
     var changed = false
     /// The carbon may delete it for everyone: their own, or one of a silicon they look after.
     var deletable = false
@@ -464,7 +479,7 @@ struct Entry: Hashable, Sendable, Identifiable {
         id = j.s("id"); code = j.so("code"); role = j.so("role") ?? "other"; text = j.s("text"); at = j.so("at")
         steps = j.list("steps", Step.init); from = j.opt("from", Who.init); attachments = j.list("attachments", Attachment.init)
         edited = j.b("edited"); reply = j.opt("reply", Reply.init); status = j.so("status"); nonce = j.so("nonce")
-        ms = j.io("ms"); error = j["error"]; changed = j.b("changed"); deletable = j.b("deletable")
+        ms = j.io("ms"); error = j["error"]; stopped = j.s("stopReason") == "cancelled"; changed = j.b("changed"); deletable = j.b("deletable")
         forwarded = j["forwarded"].isObject; forwardedSilicon = j["forwarded"].b("silicon")
         editedAt = j.so("edited_at"); deliveredAt = j.so("delivered_at"); readAt = j.so("read_at")
     }
@@ -611,10 +626,12 @@ struct ChatInfo: Hashable, Sendable {
     var pfp: String?
     var members: [Who] = []
     var canManage = false
+    /// What a group has besides (GroupRules.swift).
+    var more = GroupMore()
 
     init(_ j: JSON) {
         id = j.s("id"); kind = j.so("kind") ?? "direct"; title = j.s("title"); named = j.b("named"); description = j.s("description")
-        pfp = j.so("pfp"); members = j.list("members", Who.init); canManage = j.b("canManage")
+        pfp = j.so("pfp"); members = j.list("members", Who.init); canManage = j.b("canManage"); more = GroupMore(j)
     }
 }
 
@@ -630,10 +647,21 @@ struct Features: Hashable, Sendable {
     var search = false
     var contacts = false
     var stickers = false
+    /// Packs of one's own can be made.
+    var stickerPacks = false
+    /// What can be done on a call that is on: adding people, taking them off it again, joining one that goes on in a
+    /// group, and showing this device's screen.
+    var addToCall = false
+    var removeFromCall = false
+    var joinCall = false
+    var shareScreen = false
+    /// The calls of a chat, among its messages (CallLog.swift).
+    var callLog = false
 
     init() {}
     init(_ j: JSON) {
-        pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers")
+        pins = j.b("pins"); shared = j.b("shared"); search = j.b("search"); contacts = j.b("contacts"); stickers = j.b("stickers"); stickerPacks = j.b("stickerPacks")
+        addToCall = j.b("addToCall"); removeFromCall = j.b("removeFromCall"); joinCall = j.b("joinCall"); shareScreen = j.b("shareScreen"); callLog = j.b("callLog")
         dm = j.b("dm"); gifs = j.b("gifs"); transcripts = j.b("transcripts"); people = j.b("people")
         maxBytes = j.io("maxBytes") ?? 25 * 1024 * 1024
     }
@@ -659,6 +687,8 @@ struct Meter: Hashable, Sendable {
 
 struct HomeAccount: Hashable, Sendable, Identifiable {
     var id = ""
+    /// Whose account it is ("claude"): said by the provider it was read with.
+    var provider = ""
     /// The person gave it a name of their own.
     var named = false
     var connected = false
@@ -725,7 +755,8 @@ struct Provider: Hashable, Sendable, Identifiable {
         ways = j.list("ways", ConnectWay.init)
         id = j.s("id"); plugin = j.so("plugin"); name = j.s("name"); by = j.so("by"); known = j.b("known"); ready = j.b("ready")
         product = j.so("product"); usage = j.opt("usage", ProviderUsage.init)
-        about = j.s("about"); message = j.s("message"); accounts = j.list("accounts", HomeAccount.init)
+        about = j.s("about"); message = j.s("message")
+        accounts = j.list("accounts") { a in var a = HomeAccount(a); a.provider = j.s("id"); return a }
     }
 }
 
@@ -794,7 +825,12 @@ struct RingParticipant: Hashable, Sendable {
     var representative: JSON = .null
     /// Who they are in the call's room, which is how a camera there is told to be theirs.
     var media: String?
-    init(_ j: JSON) { account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"]; media = j.so("media_identity")?.nilIfBlank }
+    /// Somebody else took them off it.
+    var removed = false
+    init(_ j: JSON) {
+        account = RingAccount(j["account"]); state = j.s("state"); representative = j["representative"]
+        media = j.so("media_identity")?.nilIfBlank; removed = j.b("removed")
+    }
 }
 
 struct RingInvitation: Hashable, Sendable {
@@ -843,9 +879,10 @@ struct RingCall: Hashable, Sendable {
     }
 
     /// The silicons on it, and those it still rings: they see a camera from the moment they pick up, so that is said before.
-    func silicons(on there: [Who]) -> [Who] {
+    /// `asking`: those about to be rung.
+    func silicons(on there: [Who], asking: [Who] = []) -> [Who] {
         var seen: Set<String> = []
-        return (there + rung).filter { $0.isSilicon && seen.insert($0.uuid ?? $0.id).inserted }
+        return (there + rung + asking).filter { $0.isSilicon && seen.insert($0.id.nilIfBlank ?? $0.uuid ?? "").inserted }
     }
 
     private var rung: [Who] { invitations.filter { $0.state == "ringing" }.compactMap(\.to?.who) }
@@ -865,14 +902,6 @@ struct PlacedCall: Sendable {
         call = RingCall(j["call"]); invitation = j.opt("invitation", RingInvitation.init)
         media = j.opt("media", MediaGrant.init); notRung = j.list("notRung", Who.init); handoff = j.opt("handoff", CallHandoff.init)
     }
-}
-
-struct TranscriptEntry: Hashable, Sendable {
-    var seq = 0
-    var kind = ""
-    var text = ""
-    var actor: RingAccount?
-    init(_ j: JSON) { seq = j.i("seq"); kind = j.s("kind"); text = j.s("text"); actor = j.opt("actor", RingAccount.init) }
 }
 
 /// A call ringing this carbon, as Beetle's feed says it (server/ringing.js).

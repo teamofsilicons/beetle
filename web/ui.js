@@ -42,7 +42,7 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
   let res;
   try {
     const sent = (work) => (method === 'GET' ? work : whileSending(work));
-    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', keepalive }));
+    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
   } catch {
     throw new ApiError(0);
   }
@@ -63,6 +63,7 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
 
 export function h(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
+  if (tag === 'textarea' || tag === 'input') n.setAttribute('autocorrect', 'off'); // words stay as typed
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === 'class') n.className = v;

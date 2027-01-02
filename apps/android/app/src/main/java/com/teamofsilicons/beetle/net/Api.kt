@@ -5,6 +5,7 @@ import kotlin.coroutines.resumeWithException
 import okhttp3.Callback
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import com.teamofsilicons.beetle.BuildConfig
 import com.teamofsilicons.beetle.data.BeetleJson
 import com.teamofsilicons.beetle.data.SessionStore
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -73,22 +75,39 @@ class Api(private val store: SessionStore) {
     /** Which build of Beetle answers: another one may bring a newer app too. */
     val build: StateFlow<String?> = _build.asStateFlow()
 
+    private val kept = ConnectionPool()
+    /** Connections that are let go of the moment nothing is on them. */
+    private fun own() = ConnectionPool(0, 1, TimeUnit.MILLISECONDS)
+    private val heard = Heard(kept) { SystemClock.elapsedRealtime() }
+
     val http: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(kept)
+        .addInterceptor(heard)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
+        .addInterceptor(com.teamofsilicons.beetle.data.FileShut.ear)
         // Recheck the destination on every redirect before attaching the session.
         .addNetworkInterceptor { chain ->
             val req = chain.request()
             val b = req.newBuilder().header("User-Agent", agent)
             val sid = store.current?.sid
             if (sid != null && ours(req.url)) b.header("Cookie", "beetle_sid=$sid")
-            chain.proceed(b.build()).also { r -> if (ours(req.url)) r.header("x-beetle-build")?.let { _build.value = it } }
+            chain.proceed(b.build()).also { r -> if (ours(req.url)) { heard.heard(); r.header("x-beetle-build")?.let { _build.value = it } } }
         }
         .build()
 
-    /** For streams: Beetle sends a keep-alive every 25 s, so 75 s of silence means the line is gone. */
-    private val streaming: OkHttpClient = http.newBuilder().readTimeout(75, TimeUnit.SECONDS).build()
+    /**
+     * For streams: Beetle sends a keep-alive every 25 s, so 75 s of silence means the line is gone. On a connection
+     * apart from the rest: one that a stream holds is never idle, so it could not be let go of with the others.
+     */
+    private val streaming: OkHttpClient = http.newBuilder().connectionPool(own()).readTimeout(75, TimeUnit.SECONDS).build()
+
+    /**
+     * For the few seconds a push gives: a connection of its own each time, so a try never waits on one that died
+     * while the phone slept, and no long wait for one that will not come.
+     */
+    private val brief: OkHttpClient = http.newBuilder().connectionPool(own()).connectTimeout(4, TimeUnit.SECONDS).build()
 
     /** For the few answers that take minutes (deploying a silicon installs its apps before it answers). */
     private val patient: OkHttpClient = http.newBuilder().readTimeout(15, TimeUnit.MINUTES).build()
@@ -106,6 +125,10 @@ class Api(private val store: SessionStore) {
     }
 
     suspend fun get(path: String) = request("GET", path)
+    /** Reads [path] on a connection of its own (see [brief]). */
+    suspend fun <T> getFresh(path: String, as_: DeserializationStrategy<T>): T = withContext(Dispatchers.IO) {
+        BeetleJson.decodeFromJsonElement(as_, execute(Request.Builder().url(url(path)).header("Accept", "application/json").build(), brief))
+    }
     suspend fun post(path: String, body: JsonElement? = null) = request("POST", path, body)
     suspend fun patch(path: String, body: JsonElement) = request("PATCH", path, body)
     suspend fun put(path: String, body: JsonElement) = request("PUT", path, body)
@@ -266,12 +289,14 @@ class Api(private val store: SessionStore) {
                     call.execute().use { res ->
                         if (res.code == 401) { _signedOut.tryEmit(Unit); return@launch }
                         if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                        heard.open(call)
                         attempt = 0
                         send(OPEN)
                         val source = res.body!!.source()
                         val data = StringBuilder()
                         while (isActive) {
                             val line = source.readUtf8Line() ?: break
+                            heard.heard()
                             when {
                                 line.isEmpty() -> {
                                     if (data.isNotEmpty()) {
@@ -287,6 +312,8 @@ class Api(private val store: SessionStore) {
                     throw e
                 } catch (_: Exception) {
                     // dropped: open it again below
+                } finally {
+                    heard.closed(call)
                 }
                 if (!isActive) break
                 delay(min(30_000L, 1_000L shl min(attempt++, 5)))

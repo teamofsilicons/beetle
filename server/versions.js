@@ -14,8 +14,8 @@ import { readJson } from './util.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CODE = /\.(js|mjs|css|html|json)$/;
-// The apps' own files are not part of the web: a new one is told of by its version.json.
-const APPS = new Set(['android', 'ios', 'macos', 'windows']);
+// The apps' own files are not part of the web: a new one is told of by its version.json, and what is new in it by news/.
+const APPS = new Set(['android', 'ios', 'macos', 'windows', 'news']);
 
 function filesIn(dir, skip = new Set(), out = []) {
   let list = [];
@@ -81,9 +81,38 @@ export function release(platform) {
 }
 export const androidRelease = () => readJson(path.join(config.webDir, 'android/version.json'), null);
 
+// What is new in a version, a few plain lines: web/news/apps.json, { macos: { "1.3.0": ["…"] }, … }. Whoever
+// releases an app writes them there.
+export function newsOf(platform, version) {
+  const lines = readJson(path.join(config.webDir, 'news/apps.json'), null)?.[platform]?.[version];
+  return Array.isArray(lines) ? lines.filter((l) => typeof l === 'string' && l.trim()).slice(0, 8) : [];
+}
+const withNews = (platform, r) => {
+  const news = r ? newsOf(platform, r.versionName) : [];
+  return news.length ? { ...r, news } : r;
+};
+
 // Where each app is to be had. `android` and `ios` are addresses, as apps from before the others read them.
 export function links() {
   const ios = config.iosUrl || null;
   const iosRelease = ios && phone.availableIOS(ios, readJson(path.join(config.webDir, 'ios/version.json'), null));
-  return { web: { build: build() }, android: webFile('android/Beetle.apk'), ios, macos: release('macos'), windows: release('windows'), qr: webFile('get/qr.svg'), ...(iosRelease ? { iosRelease } : {}) };
+  return { web: { build: build() }, android: webFile('android/Beetle.apk'), ios, macos: withNews('macos', release('macos')), windows: withNews('windows', release('windows')), qr: webFile('get/qr.svg'), ...(iosRelease ? { iosRelease: withNews('ios', iosRelease) } : {}) };
+}
+
+// Settings, "Updates and apps" (GET /api/apps): every app there is, its newest version, what is new in it, and the
+// carbon's own devices that have it, each with its version and whether a newer one waits for it.
+const NAMES = { macos: 'Mac', windows: 'Windows', ios: 'iPhone and iPad', android: 'Android' };
+export function appsFor(carbon) {
+  const all = links();
+  const droid = all.android ? androidRelease() : null;
+  const out = { macos: all.macos, windows: all.windows, ios: all.ios && { url: all.ios, ...all.iosRelease }, android: all.android && { url: all.android, versionName: droid?.versionName, versionCode: droid?.versionCode, news: newsOf('android', droid?.versionName) } };
+  const devices = phone.appsOf(carbon);
+  return {
+    page: '/get', qr: all.qr,
+    apps: Object.entries(NAMES).map(([id, name]) => {
+      const r = out[id] || null;
+      const theirs = devices.filter((d) => d.platform === id).map((d) => ({ name: d.name || d.model || d.kind, kind: d.kind, version: d.version, build: d.code, seen_at: d.seen_at, waits: phone.waitsFor(d, r) }));
+      return { id, name, url: r?.url || null, version: r?.versionName || null, build: r?.versionCode || null, min_os: r?.minOS || null, news: r?.news || [], devices: theirs };
+    }).filter((a) => a.url || a.devices.length),
+  };
 }

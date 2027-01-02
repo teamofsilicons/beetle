@@ -56,6 +56,20 @@ public sealed class Pc : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes something out of a window, or the window away, and is done once all that was in it was told so: that comes a
+    /// moment later, and it then lets go of the Beetle it listened to, which has to be there still.
+    /// </summary>
+    public static async Task Left(System.Windows.FrameworkElement what, Action leave)
+    {
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        what.Unloaded += (_, _) => gone.TrySetResult();
+        var there = what.IsLoaded;
+        leave();
+        if (there) await Task.WhenAny(gone.Task, Task.Delay(3000));
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
+    }
+
     public string Folder(string name) => Directory.CreateDirectory(Path.Combine(Room, name)).FullName;
 
     public static Launch Launch(string? command, string? cwd = null, string[]? confine = null, string shell = "powershell", string? stdin = null, bool reaches = false)

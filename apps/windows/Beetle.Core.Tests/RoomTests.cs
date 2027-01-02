@@ -85,6 +85,48 @@ public class RoomTests
     }
 
     [RoomFact]
+    public void A_screen_comes_whole_and_sharp_and_takes_turns_with_the_camera()
+    {
+        using var server = new RoomServer();
+        Pump.Run(async () =>
+        {
+            var (a, ana) = await Join(server, "carbon:u-ana:pc");
+            var (b, noor) = await Join(server, "carbon:u-noor:pc");
+            var (screen, camera) = (Paint.RedAndBlue(1920, 1080), Paint.Halves(1280, 720, Paint.Blue, Paint.Red, 1280));
+            using var stop = new CancellationTokenSource();
+            var film = Task.Run(async () => { while (!stop.IsCancellationRequested) { ana.Screen.Push(Paint.Made(1920, 1080, screen, 1920)); ana.Push(Paint.Made(1280, 720, camera, 1280)); await Task.Delay(66); } });
+            await ana.Screen.Publish(1920, 1080);
+            await Until.True(() => noor.On.TryGetValue("carbon:u-ana:pc", out var f) && f.Screen, "nobody saw the screen", 20);
+            var feed = noor.On["carbon:u-ana:pc"];
+            noor.Drawn("carbon:u-ana:pc", 1920, 1080);
+            await Come(() => feed.Width == 1920 && feed.Height == 1080, async () => $"no whole screen came: {feed.Count}, {feed.Width} wide. {await Sending(a)}");
+            var (l, r) = (At(feed, 0.01, 0.5), At(feed, 0.99, 0.5));
+            Assert.True(l is { R: > 200, G: < 60, B: < 60 } && r is { B: > 200, R: < 60, G: < 60 }, $"left {l}, right {r}");
+            var sent = b.RemoteParticipants.Values.Single().TrackPublications.Values.Single();
+            Assert.Equal((TrackSource.SourceScreenshare, false), (sent.Source, sent.Simulcasted));
+
+            // One picture of each person: the camera in the screen's place, and back.
+            await ana.Screen.Unpublish();
+            await ana.Publish(1280, 720);
+            await Until.True(() => noor.On.TryGetValue("carbon:u-ana:pc", out var f) && f is { Screen: false, Count: > 2 }, "the camera did not come in its place", 30);
+            Assert.True(At(noor.On["carbon:u-ana:pc"], 0.2, 0.5) is { B: > 200, R: < 60 });
+            await ana.Unpublish();
+            await ana.Screen.Publish(1920, 1080);
+            await Until.True(() => noor.On.TryGetValue("carbon:u-ana:pc", out var f) && f is { Screen: true, Count: > 2 }, "the screen did not come back", 30);
+            await ana.Screen.Unpublish();
+            await Until.True(() => noor.On.Count == 0, "it was still there after it was put away", 10);
+            stop.Cancel();
+            await film;
+            ana.Dispose();
+            noor.Dispose();
+            await a.DisconnectAsync();
+            await b.DisconnectAsync();
+            a.Dispose();
+            b.Dispose();
+        }, 110);
+    }
+
+    [RoomFact]
     public void A_muted_camera_is_off_and_a_phone_held_sideways_says_how_its_picture_stands()
     {
         using var server = new RoomServer();

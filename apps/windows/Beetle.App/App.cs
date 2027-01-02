@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using Beetle.App.Sys;
@@ -8,9 +7,13 @@ using Microsoft.Win32;
 
 namespace Beetle.App;
 
-/// <summary>One Beetle at a time: a second one hands over what it was opened with, and goes.</summary>
+/// <summary>One Beetle at a time: a second one hands over what it was opened with, and goes once the first one's window is up (Core/OnlyOne.cs).</summary>
 public static class Program
 {
+    // Kept until nothing of this Beetle is left: whoever is started meanwhile waits for that, and then opens.
+    private static OnlyOne? _one;
+    private static SplashScreen? _sign;
+
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
     private static string Name(string root) => "beetle-" + Places.Hash(root.ToLowerInvariant())[..16];
 
@@ -20,25 +23,44 @@ public static class Program
         var shots = Array.IndexOf(args, "--shots");
         var root = Environment.GetEnvironmentVariable("BEETLE_HOME").OrNull() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Beetle");
         if (args is ["--goodbye"]) { Goodbye(root); return 0; }
-        using var one = new Mutex(true, Name(root), out var first);
-        if (!first) { HandOver(root, args); return 0; }
+        // Started with Windows, it comes without a word.
+        var quiet = args.Contains("--quiet");
+        _one = new OnlyOne(Name(root));
+        var became = _one.Open(args.Length == 0 ? ["--raise"] : args, () => AllowSetForegroundWindow(-1), quiet ? null : Sign);
+        if (became != Became.Here)
+        {
+            Unsign();
+            if (became == Became.Nowhere && !quiet) MessageBox.Show("Beetle is open, but it doesn’t answer. Try again in a moment. If that doesn’t help, end Beetle in Task Manager and open it again.", "Beetle", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return 0;
+        }
+        // Before anything that takes its time, as on a PC that reads Beetle from its disk for the first time.
+        if (!quiet && shots < 0) Sign();
         Links.Register();
         var app = new App(new Places(root), args) { Shots = shots >= 0 && shots + 1 < args.Length ? args[shots + 1] : null };
         if (app.Shots is { } to) Look.Begin(to);
-        _ = Listen(root, app);
+        _one.Listen(app.Clicked);
         return app.Run();
     }
+
+    /// <summary>A beetle in the middle of the screen: the click was taken, and the window is coming. It takes nothing from the window they are in.</summary>
+    private static void Sign()
+    {
+        if (_sign is not null) return;
+        try { (_sign = new SplashScreen(typeof(Program).Assembly, "Assets/beetle.png")).Show(false, true); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or ExternalException) { }
+    }
+    /// <summary>The window is up. At once: fading, it would take the keyboard from it.</summary>
+    public static void Unsign() { try { _sign?.Close(TimeSpan.Zero); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } _sign = null; }
+
+    /// <summary>Beetle is ending: a click from here on opens it anew instead of reaching a window that is gone.</summary>
+    public static void Ends() => _one?.Ends();
 
     /// <summary>It is being taken off this PC: what it left in Windows goes too. The folder itself goes with the setup.</summary>
     private static void Goodbye(string root)
     {
         // One that is open ends first: silicons would keep this PC, and its files would stay.
-        using var one = new Mutex(true, Name(root), out var first);
-        if (!first)
-        {
-            HandOver(root, ["--quit"]);
-            try { one.WaitOne(15000); } catch (AbandonedMutexException) { }
-        }
+        _one = new OnlyOne(Name(root));
+        if (!_one.Take(TimeSpan.Zero)) { _one.Tell(["--quit"]); _one.Take(TimeSpan.FromSeconds(15)); }
         try
         {
             Startup.On = false;
@@ -48,36 +70,6 @@ public static class Program
             Fence.CloseAll(new Prefs(new Places(root)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
-    }
-
-    private static void HandOver(string root, string[] args)
-    {
-        try
-        {
-            using var p = new NamedPipeClientStream(".", Name(root), PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            p.Connect(4000);
-            AllowSetForegroundWindow(-1);
-            p.Write(J.Texts(args.Length == 0 ? ["--raise"] : args).Utf8());
-        }
-        catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException) { }
-    }
-
-    private static async Task Listen(string root, App app)
-    {
-        while (true)
-        {
-            try
-            {
-                await using var p = new NamedPipeServerStream(Name(root), PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
-                await p.WaitForConnectionAsync().ConfigureAwait(false);
-                using var m = new MemoryStream();
-                var b = new byte[8192];
-                using var soon = new CancellationTokenSource(5000);
-                for (int n; m.Length < 1 << 20 && (n = await p.ReadAsync(b, soon.Token).ConfigureAwait(false)) > 0;) m.Write(b, 0, n);
-                if (J.Parse(m.ToArray()) is { } j) _ = app.Dispatcher.BeginInvoke(() => app.Take(j.Strings()));
-            }
-            catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException) { await Task.Delay(500).ConfigureAwait(false); }
-        }
     }
 }
 
@@ -96,6 +88,7 @@ public sealed class App(Places places, string[] args) : Application
         catch (Exception x)
         {
             Write(x);
+            Program.Unsign();
             if (Shots is null) MessageBox.Show($"Beetle could not start: {x.Message}\n\nWhat went wrong is written in {Path.Combine(places.Private, "errors.txt")}.", "Beetle", MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.Exit(1);
         }
@@ -121,8 +114,8 @@ public sealed class App(Places places, string[] args) : Application
         var folders = new Folders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), [places.Root, places.Web, AppContext.BaseDirectory]);
         var facts = new PcFacts();
         var pc = Here.Pc = new PcLink(hub, facts, new WindowsPc(), folders, () => Elevation.On, Here.Version, Here.Code);
-        Here.Calls = new Calls(hub, new CallAudio(), new Eyes()) { Device = facts.Name };
-        Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version);
+        Here.Calls = new Calls(hub, new CallAudio(), new Eyes(), new Screens()) { Device = facts.Name };
+        Here.Updates = new Updates(hub, Here.Code, Environment.OSVersion.Version, Here.Version);
         hub.Repo.Restore();
         Toasts.Start();
         Look.Reached("notifications");
@@ -153,11 +146,14 @@ public sealed class App(Places places, string[] args) : Application
         SystemEvents.PowerModeChanged += Wakes;
         System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += (_, n) => { if (n.IsAvailable) Dispatcher.BeginInvoke(() => hub.Outbox.Online()); };
 
-        var shell = Here.Shell = new Shell();
-        MainWindow = shell;
         // In the taskbar only, and not as the window they are in: nothing in it is on screen yet.
-        if (args.Contains("--quiet")) (shell.WindowState, shell.ShowActivated) = (WindowState.Minimized, false);
+        var quiet = args.Contains("--quiet");
+        var shell = Here.Shell = new Shell(quiet);
+        MainWindow = shell;
+        shell.Closed += (_, _) => { _over = true; Program.Ends(); };
+        shell.ContentRendered += (_, _) => { Program.Unsign(); _up.TrySetResult(); };
         shell.Show();
+        if (quiet) _up.TrySetResult();
         Desk.Watch(shell, () => hub.Attention.Look());
         Look.Reached("its window");
         if (hub.Prefs["hotkey"].Text is { Length: > 0 } hot) HotKey.Set(hot);
@@ -209,6 +205,18 @@ public sealed class App(Places places, string[] args) : Application
         Toasts.Unplan();
     }
 
+    private readonly TaskCompletionSource _up = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _over;
+
+    /// <summary>Beetle was started once more while it runs. True when the window is up with what that one was opened with.</summary>
+    public async Task<bool> Clicked(string[] words)
+    {
+        await _up.Task.ConfigureAwait(false);
+        _ = Dispatcher.BeginInvoke(() => { if (!_over) Take(words); });
+        // Once what that changed is drawn.
+        return await Dispatcher.InvokeAsync(() => !_over, DispatcherPriority.Loaded);
+    }
+
     /// <summary>What Beetle was opened with: a link, a chat, a page, or files.</summary>
     public void Take(IReadOnlyList<string> words)
     {
@@ -222,7 +230,7 @@ public sealed class App(Places places, string[] args) : Application
             else if (words[i] == "--quit") { Shutdown(); return; }
             else if (words[i] == "--raise") Here.Shell.Raise();
             else if (words[i] == "--chat" && next is not null) { Here.Shell.Raise(); Here.Shell.OpenChat(next); i++; }
-            else if (words[i] == "--go" && next is "new" or "home" or "pc" or "settings") { Here.Shell.Raise(); Here.Shell.Go(next); i++; }
+            else if (words[i] == "--go" && next is not null && (next == "new" || SettingsAt.Of(next) is not null)) { Here.Shell.Raise(); Here.Shell.Go(next); i++; }
             else if (words[i] == "--shots") i++;
             else if (words[i] != "--send" && !words[i].StartsWith('-') && File.Exists(words[i])) files.Add(Path.GetFullPath(words[i]));
         }
@@ -262,6 +270,8 @@ public sealed class App(Places places, string[] args) : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _over = true;
+        Program.Ends();
         _ends.Cancel();
         SystemEvents.SessionSwitch -= Locks;
         SystemEvents.PowerModeChanged -= Wakes;

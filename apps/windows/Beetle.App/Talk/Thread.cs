@@ -5,7 +5,7 @@ public sealed class Thread_ : Grid
 {
     private sealed record Item(string Key, object What, bool First = false, bool Last = false, string? Receipt = null)
     {
-        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, Outgoing => false, _ => false });
+        public bool Same(Item o) => Key == o.Key && First == o.First && Last == o.Last && Receipt == o.Receipt && (ReferenceEquals(What, o.What) || What switch { Entry e => o.What is Entry x && e.Json.Equals(x.Json), string s => o.What is string x && s == x, WorkRun w => o.What is WorkRun x && w.Same(x), CallCard c => c.Equals(o.What), Outgoing => false, _ => false });
     }
 
     private readonly Core.Chat _chat;
@@ -15,6 +15,7 @@ public sealed class Thread_ : Grid
     private readonly Press _down;
     private readonly TextBlock _new;
     private readonly Dictionary<string, (Item Item, FrameworkElement View)> _shown = [];
+    private readonly HashSet<string> _works = [];       // the turns whose lines are open
     private bool _stick = true, _due, _above;
     private int _missed;
 
@@ -56,16 +57,29 @@ public sealed class Thread_ : Grid
         var list = _chat.Entries.Where(e => e.Bubbly || e.Role == "divider" || e.Role == "silicon" && (e.Steps.Count > 0 && work || e.ErrorText is not null)).ToList();
         var mine = list.LastOrDefault(e => e.Mine)?.Id;
         string? day = null;
+        // The calls, where they happened: one between two messages ends the run they are in (CallRow.cs).
+        var calls = CallLog.Among(_chat.Calls.Shown, [.. list.Select(e => e.At)]);
+        void Rang(int i)
+        {
+            foreach (var c in calls.GetValueOrDefault(i) ?? [])
+            {
+                if (When.Parse(c.At) is { } d && d.ToLocalTime().ToString("yyyyMMdd") is var k && k != day) { day = k; o.Add(new("d-" + k, When.DayLine(c.At))); }
+                o.Add(new("call-" + c.RingId, c));
+            }
+        }
         for (var i = 0; i < list.Count; i++)
         {
+            Rang(i);
             var e = list[i];
+            if (o.Count > 0 && o[^1].What is WorkRun run && run.Takes(e)) { o[^1] = o[^1] with { What = run.And(e) }; continue; }
             if (e.At is { } at && When.Parse(at) is { } d && d.ToLocalTime().ToString("yyyyMMdd") is var k && k != day) { day = k; o.Add(new("d-" + k, When.DayLine(at))); }
             if (e.Role == "divider") { o.Add(new("dv-" + e.Id, (object)("|" + (e.Text.OrNull() ?? "New session")))); continue; }
-            if (!e.Bubbly) { o.Add(new("w-" + e.Id, e)); continue; }
+            if (!e.Bubbly) { o.Add(new("w-" + e.Id, WorkRun.Of(e))); continue; }
             var receipt = e.Mine && e.Id == mine && _chat.Out.Count == 0 ? e.Status switch { "read" => "Read", "delivered" => "Delivered", "sent" => "Sent", _ => null } : null;
-            var (before, after) = (i > 0 ? list[i - 1] : null, i + 1 < list.Count ? list[i + 1] : null);
+            var (before, after) = (i > 0 && !calls.ContainsKey(i) ? list[i - 1] : null, i + 1 < list.Count && !calls.ContainsKey(i + 1) ? list[i + 1] : null);
             o.Add(new(e.Nonce is { } n ? "m-" + n : "m-" + e.Id, e, before is not { Bubbly: true } || !Run(before, e), after is not { Bubbly: true } || !Run(e, after), receipt));
         }
+        Rang(list.Count);
         o.AddRange(_chat.Out.Select(x => new Item("m-" + x.Nonce, x)));
         if (_chat.Live is { } l) o.Add(new("live", l));
         else if (_chat.Blocked is { } b) o.Add(new("stuck", b));
@@ -78,7 +92,8 @@ public sealed class Thread_ : Grid
         string when i.Key == "older" => new Dots { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 6, 0, 8) },
         string s when s.StartsWith('|') => Lines.Divider(s[1..]),
         string s => Lines.Day(s),
-        Entry e when i.Key.StartsWith("w-", StringComparison.Ordinal) => Lines.Work(e),
+        WorkRun w => Lines.Work(w, _works),
+        CallCard c => CallRow.Make(_chat, c),
         Entry e => new Bubble(_t, e, i.First, i.Last, i.Receipt),
         Outgoing o => Lines.Going(_chat, o, Wide),
         Live l => Lines.Live(_chat, l),
@@ -91,6 +106,8 @@ public sealed class Thread_ : Grid
     {
         var items = Items();
         var keys = items.Select(i => i.Key).ToHashSet();
+        // A turn that only worked is over, and its line has taken it in.
+        var settles = _stick && _shown.ContainsKey("live") && items.Count > 0 && items[^1].What is WorkRun && SystemParameters.ClientAreaAnimation ? _scroll.ExtentHeight : 0;
         foreach (var gone in _shown.Keys.Where(k => !keys.Contains(k)).ToList()) _shown.Remove(gone);
         var views = new List<FrameworkElement>(items.Count);
         foreach (var i in items)
@@ -110,7 +127,20 @@ public sealed class Thread_ : Grid
             kids.Insert(Math.Min(n, kids.Count), views[n]);
         }
         while (kids.Count > views.Count) kids.RemoveAt(kids.Count - 1);
+        if (settles > 0) Settle(settles);
         if (_stick) this.Later(() => _scroll.ScrollToEnd());
+    }
+
+    /// <summary>Its row at the end is gone: what is above comes down to its place, instead of being there at once.</summary>
+    private void Settle(double was)
+    {
+        _scroll.ScrollToEnd();
+        _scroll.UpdateLayout();
+        var by = was - Math.Max(_scroll.ExtentHeight, _scroll.ViewportHeight);
+        if (by is <= 1 or > 400) return;
+        var move = new TranslateTransform();
+        _list.RenderTransform = move;
+        move.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(-by, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = new System.Windows.Media.Animation.CubicEase() });
     }
 
     private void Scrolled(object s, ScrollChangedEventArgs e)

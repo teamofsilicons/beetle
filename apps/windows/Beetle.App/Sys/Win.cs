@@ -107,6 +107,21 @@ internal static class Win
     [DllImport("gdi32.dll", SetLastError = true)] internal static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, uint how);
     [DllImport("user32.dll")] internal static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] internal struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
+    [StructLayout(LayoutKind.Sequential)] internal struct BITMAPINFO { public int Size, Width, Height; public short Planes, Bits; public uint Compression, Bytes; public int X, Y; public uint Used, Important, Colour; }
+    [DllImport("gdi32.dll")] internal static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFO info, uint use, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32.dll")] internal static extern int SetStretchBltMode(IntPtr dc, int mode);
+    [DllImport("gdi32.dll")] internal static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr was);
+    [DllImport("gdi32.dll", SetLastError = true)] internal static extern bool StretchBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int fw, int fh, uint how);
+    [DllImport("gdi32.dll")] internal static extern bool GdiFlush();
+    [StructLayout(LayoutKind.Sequential)] internal struct CURSORINFO { public int Size, Flags; public IntPtr Cursor; public POINT At; }
+    [DllImport("user32.dll")] internal static extern bool GetCursorInfo(ref CURSORINFO info);
+    [StructLayout(LayoutKind.Sequential)] internal struct ICONINFO { public int Icon, X, Y; public IntPtr Mask, Colour; }
+    [DllImport("user32.dll")] internal static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
+    [DllImport("user32.dll")] internal static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, uint step, IntPtr brush, uint flags);
+    [DllImport("user32.dll")] internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+
     [StructLayout(LayoutKind.Sequential)] internal struct LASTINPUT { public int Size; public uint Time; }
     [DllImport("user32.dll")] internal static extern bool GetLastInputInfo(ref LASTINPUT i);
     [DllImport("kernel32.dll")] internal static extern uint GetTickCount();

@@ -11,6 +11,8 @@ public enum CameraTrouble
     /// <summary>It ran and then stopped by itself.</summary>
     Stopped,
     Failed,
+    /// <summary>Not the camera: this PC's screen, which goes in its place.</summary>
+    NotShared,
 }
 
 public sealed class CameraException(CameraTrouble trouble, Exception? inner = null) : Exception(trouble.ToString(), inner)
@@ -24,6 +26,7 @@ public sealed class CameraException(CameraTrouble trouble, Exception? inner = nu
         CameraTrouble.InUse => "Your camera is in use by another app.",
         CameraTrouble.Unplugged => "Your camera was unplugged.",
         CameraTrouble.Stopped => "Your camera stopped.",
+        CameraTrouble.NotShared => "Your screen could not be shared.",
         _ => "Your camera could not be started.",
     };
 }
@@ -39,16 +42,16 @@ public readonly ref struct Nv12(ReadOnlySpan<byte> y, int yStride, ReadOnlySpan<
     public readonly int UvStride = uvStride;
     public readonly int Width = width, Height = height;
 
-    /// <summary>What a call sends at most.</summary>
-    public const int MaxWidth = 1280, MaxHeight = 720;
+    /// <summary>What a call sends at most of a camera, and of a screen, where words are to be read.</summary>
+    public const int MaxWidth = 1280, MaxHeight = 720, ScreenWidth = 1920, ScreenHeight = 1080;
 
     public static int Bytes(int width, int height) => width * height + width * (height / 2);
 
     /// <summary>The largest even size with the shape of the picture that a call can send. Upright pictures are sent upright.</summary>
-    public static (int Width, int Height) Fit(int width, int height)
+    public static (int Width, int Height) Fit(int width, int height, int wide = MaxWidth, int high = MaxHeight)
     {
         if (width <= 0 || height <= 0) return (0, 0);
-        var (w, h) = width >= height ? (MaxWidth, MaxHeight) : (MaxHeight, MaxWidth);
+        var (w, h) = width >= height ? (wide, high) : (high, wide);
         var scale = Math.Min(1.0, Math.Min((double)w / width, (double)h / height));
         static int Even(double v) => Math.Max(2, (int)Math.Round(v / 2) * 2);
         return (Even(width * scale), Even(height * scale));
@@ -118,6 +121,34 @@ public readonly ref struct Nv12(ReadOnlySpan<byte> y, int yStride, ReadOnlySpan<
             }
         }
     }
+
+    /// <summary>The other way: a picture in blue, green, red and anything, of an even size, written tightly into <paramref name="to"/>.</summary>
+    public static Nv12 OfBgra(ReadOnlySpan<byte> from, int stride, int width, int height, Span<byte> to)
+    {
+        var luma = to[..(width * height)];
+        var chroma = to.Slice(width * height, width * (height / 2));
+        for (var row = 0; row < height; row++)
+        {
+            var line = from.Slice(row * stride, width * 4);
+            var y = luma.Slice(row * width, width);
+            for (var x = 0; x < y.Length; x++) y[x] = (byte)((25 * line[x * 4] + 129 * line[x * 4 + 1] + 66 * line[x * 4 + 2] + 4224) >> 8);
+        }
+        for (var row = 0; row < height / 2; row++)
+        {
+            var one = from.Slice(row * 2 * stride, width * 4);
+            var two = from.Slice((row * 2 + 1) * stride, width * 4);
+            var uv = chroma.Slice(row * width, width);
+            for (var x = 0; x + 1 < uv.Length; x += 2)
+            {
+                var at = x * 4;
+                int b = one[at] + one[at + 4] + two[at] + two[at + 4], g = one[at + 1] + one[at + 5] + two[at + 1] + two[at + 5], r = one[at + 2] + one[at + 6] + two[at + 2] + two[at + 6];
+                uv[x] = (byte)((112 * b - 74 * g - 38 * r + 131584) >> 10);
+                uv[x + 1] = (byte)((112 * r - 94 * g - 18 * b + 131584) >> 10);
+            }
+        }
+        return new Nv12(luma, width, chroma, width, width, height);
+    }
+
     private static byte Clamp(int v) => (byte)Math.Clamp(v, 0, 255);
 }
 
@@ -127,6 +158,9 @@ public readonly ref struct Nv12(ReadOnlySpan<byte> y, int yStride, ReadOnlySpan<
 /// </summary>
 public sealed class VideoFeed
 {
+    /// <summary>Somebody's screen: shown whole, with nothing cut off.</summary>
+    public bool Screen { get; init; }
+
     /// <summary>Your own camera is drawn small, about this wide.</summary>
     private const int OwnWidth = 426;
     private readonly object _lock = new();
@@ -203,33 +237,40 @@ public interface ICameraOn
     Task Stop();
 }
 
+/// <summary>One picture going out to a call's room: the camera's, or the screen's.</summary>
+public interface IWayOut
+{
+    Task Publish(int width, int height);
+    void Push(Nv12 picture);
+    Task Unpublish();
+}
+
 /// <summary>The pictures of a call's room: everyone else's, and this PC's going out. What it says, it says on the window's thread.</summary>
-public interface ICallSight
+public interface ICallSight : IWayOut
 {
     /// <summary>What Silicon Ring calls this Beetle in the room.</summary>
     string Me { get; }
     event Action? Changed;
-    /// <summary>Whose cameras are on now: published, a camera, and not muted.</summary>
+    /// <summary>Whose pictures there are now, one each: their screen while they show it, else their camera. Published, and not muted.</summary>
     IReadOnlyDictionary<string, VideoFeed> On { get; }
     IReadOnlyCollection<string> Talking { get; }
-    Task Publish(int width, int height);
-    void Push(Nv12 picture);
-    Task Unpublish();
+    /// <summary>This PC's screen going out. The camera goes by this itself.</summary>
+    IWayOut Screen { get; }
     /// <summary>How large somebody's picture is drawn, so that no more of it is sent than is seen. Nothing: it is not on screen.</summary>
     void Drawn(string who, int width, int height);
 }
 
 /// <summary>
-/// Your camera in one call. It is on only while the person wants it on: nobody else can turn it on. One place holds the
-/// camera, and every way out (off, hung up, moved away, a dropped connection, a mistake halfway) stops it there, so that
+/// Your camera in one call, or your screen, which goes the same way. It is on only while the person wants it on: nobody
+/// else can turn it on. One place holds the camera, and every way out (off, hung up, moved away, a dropped connection, a mistake halfway) stops it there, so that
 /// its light goes off. Changes are made one at a time, and what is asked for meanwhile is done next.
 /// </summary>
 public sealed class CallCamera(ICameras cameras, string? choice)
 {
     private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private ICameraOn? _on;
-    private ICallSight? _room, _out;
-    private volatile ICallSight? _to;
+    private IWayOut? _room, _out;
+    private volatile IWayOut? _to;
     private string? _choice = choice, _next;
     private volatile int _turn;
     private bool _over;
@@ -271,8 +312,11 @@ public sealed class CallCamera(ICameras cameras, string? choice)
         return Settle();
     }
 
+    /// <summary>The one to start with the next time.</summary>
+    public void Choose(string id) { if (_on is null) _choice = id; }
+
     /// <summary>The call's sound is on in this room: only now may the camera start.</summary>
-    public Task Joined(ICallSight room) { if (_over) return Task.CompletedTask; _room = room; return Settle(); }
+    public Task Joined(IWayOut room) { if (_over) return Task.CompletedTask; _room = room; return Settle(); }
 
     /// <summary>That room is gone. The next one starts the camera again, if it is still wanted.</summary>
     public void Left() { if (_room is null) return; _room = _out = null; Release(); Changed?.Invoke(); }

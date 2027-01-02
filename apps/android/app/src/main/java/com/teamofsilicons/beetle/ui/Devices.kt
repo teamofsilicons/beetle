@@ -91,7 +91,7 @@ fun deviceIcon(d: Device): String = when {
 @Composable
 private fun DevicesPage(nav: Nav, title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ui.canvas)) {
-        TopBar(title, onBack = { nav.back() })
+        com.teamofsilicons.beetle.settings.SettingsBar(title, nav)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 640.dp)) { content(); Spacer(Modifier.height(32.dp)) }
         }
@@ -113,7 +113,7 @@ fun DevicesScreen(nav: Nav) {
             Card { ListRow("This phone", detail = "What your silicons can do with it", icon = Ph.DeviceMobile, chevron = true, divider = false) { nav.go(Screen.PhoneTools) } }
         } else Card {
             state.devices.forEachIndexed { i, d ->
-                ListRow(d.name.ifBlank { d.kind }, detail = (if (d.here) "This phone · " else "") + deviceWords(d, state), icon = deviceIcon(d), chevron = true, divider = i < state.devices.size - 1) { nav.go(Screen.Device(d.id)) }
+                ListRow(d.name.ifBlank { d.kind }, detail = (if (d.here) "This phone · " else "") + deviceWords(d, state), icon = deviceIcon(d), chevron = true, divider = i < state.devices.size - 1) { nav.go(if (d.here) Screen.PhoneTools else Screen.Device(d.id)) }
             }
         }
         WorkList(work?.work.orEmpty(), nav, where = (work?.computers?.size ?: 0) > 1)
@@ -194,39 +194,14 @@ fun CommandAsk(x: Work, modifier: Modifier = Modifier) {
 fun DeviceScreen(id: String, nav: Nav) {
     val state by Beetle.phone.state.collectAsState()
     val work by Beetle.computers.state.collectAsState()
-    val context = LocalContext.current
-    val setup = LocalPhoneSetup.current
     Fresh()
     val d = state.devices.firstOrNull { it.id == id }
-    var cap by remember { mutableStateOf<String?>(null) }
     if (d == null) { LaunchedEffect(Unit) { nav.back() }; return }
-    // What reaches furthest comes first.
-    val parts = remember(d, state.caps, state.allCaps) { capsOn(d, state).sortedByDescending { onlyThere(d, it.id) } }
-    val on = parts.filter { allowedOn(d, it, state.silicons).isNotEmpty() }
-    val rest = parts.filter { it !in on }
-    val turnedOff = d.off && d.computer
-    var more by remember(id) { mutableStateOf(false) }
     DevicesPage(nav, d.name.ifBlank { d.kind }) {
         Spacer(Modifier.height(14.dp))
-        Card {
-            ListRow(
-                if (d.off) "Off" else "On", icon = deviceIcon(d), divider = d.here,
-                detail = when {
-                    turnedOff -> "No silicon can use anything on it. Turn it on again in Beetle there."
-                    d.off -> "No silicon can use anything on it."
-                    else -> listOfNotNull(d.kind.ifBlank { null }?.takeIf { it != d.name }, if (d.computer && d.online) "Awake" else if (d.here) null else d.seenAt?.let { "Last seen ${When.short(it)}" }, d.battery?.let { "${Math.round(it * 100)}%" + if (d.charging == true) ", charging" else "" }).joinToString(" · ")
-                },
-                // Everything on it off in one press; a computer comes on again at the computer alone.
-                trailing = { Toggle(!d.off, { v -> Beetle.scope.launch { Beetle.phone.setDevice(d.id, v)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } }, enabled = !turnedOff) },
-            )
-            if (d.here) ListRow("Android’s settings and places", detail = "What Android lets Beetle do", icon = Ph.SlidersHorizontal, chevron = true, divider = false) { nav.go(Screen.PhoneTools) }
-        }
+        DeviceSwitch(d)
         if (d.computer) WorkList(work?.work.orEmpty().filter { it.computer.id == d.id }, nav, where = false, computer = d)
-        if (!d.off && on.isNotEmpty()) { SectionLabel("Allowed"); Parts(d, on) { cap = it } }
-        if (!d.off && rest.isNotEmpty()) {
-            if (on.isEmpty() || more) { SectionLabel(if (on.isEmpty()) "Nothing is allowed yet" else "Not allowed"); Parts(d, rest) { cap = it } }
-            else { Spacer(Modifier.height(18.dp)); Card { ListRow("Not allowed", detail = "${rest.size} more", icon = Ph.CaretDown, divider = false) { more = true } } }
-        }
+        DeviceParts(d)
         val rules = state.rules.filter { r -> if (r.target != null) r.target == d.id else !d.computer }
         if (rules.isNotEmpty()) {
             SectionLabel("Triggers")
@@ -237,8 +212,44 @@ fun DeviceScreen(id: String, nav: Nav) {
             Card { ListRow("History", detail = "What silicons did here", icon = Ph.ClockCounterClockwise, chevron = true, divider = false) { nav.go(Screen.DeviceLog(d.id)) } }
         }
     }
-    val part = parts.firstOrNull { it.id == cap }
-    if (part != null) PartSheet(d, part, setup) { cap = null }
+}
+
+/** Everything on one device, on or off with one press; a computer comes on again at the computer alone. */
+@Composable
+fun DeviceSwitch(d: Device) {
+    val context = LocalContext.current
+    val turnedOff = d.off && d.computer
+    Card {
+        ListRow(
+            if (d.off) "Off" else "On", icon = deviceIcon(d), divider = false,
+            detail = when {
+                turnedOff -> "No silicon can use anything on it. Turn it on again in Beetle there."
+                d.off -> "No silicon can use anything on it."
+                else -> listOfNotNull(d.kind.ifBlank { null }?.takeIf { it != d.name }, if (d.computer && d.online) "Awake" else if (d.here) null else d.seenAt?.let { "Last seen ${When.short(it)}" }, d.battery?.let { "${Math.round(it * 100)}%" + if (d.charging == true) ", charging" else "" }).joinToString(" · ")
+            },
+            trailing = { Toggle(!d.off, { v -> Beetle.scope.launch { Beetle.phone.setDevice(d.id, v)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } }, enabled = !turnedOff) },
+        )
+    }
+}
+
+/** What silicons may use on one device: what somebody may, then the rest. A press opens one part, silicon by silicon. */
+@Composable
+fun DeviceParts(d: Device) {
+    if (d.off) return
+    val state by Beetle.phone.state.collectAsState()
+    val setup = LocalPhoneSetup.current
+    var cap by remember(d.id) { mutableStateOf<String?>(null) }
+    var more by remember(d.id) { mutableStateOf(false) }
+    // What reaches furthest comes first.
+    val parts = remember(d, state.caps, state.allCaps) { capsOn(d, state).sortedByDescending { onlyThere(d, it.id) } }
+    val on = parts.filter { allowedOn(d, it, state.silicons).isNotEmpty() }
+    val rest = parts.filter { it !in on }
+    if (on.isNotEmpty()) { SectionLabel("Allowed"); Parts(d, on) { cap = it } }
+    if (rest.isNotEmpty()) {
+        if (on.isEmpty() || more) { SectionLabel(if (on.isEmpty()) "Nothing is allowed yet" else "Not allowed"); Parts(d, rest) { cap = it } }
+        else { Spacer(Modifier.height(18.dp)); Card { ListRow("Not allowed", detail = "${rest.size} more", icon = Ph.CaretDown, divider = false) { more = true } } }
+    }
+    parts.firstOrNull { it.id == cap }?.let { part -> PartSheet(d, part, setup) { cap = null } }
 }
 
 @Composable

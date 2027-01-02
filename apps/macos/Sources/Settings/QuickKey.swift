@@ -15,6 +15,8 @@ struct QuickKey: Equatable {
 
     @MainActor private static var held: EventHotKeyRef?
     @MainActor private static var listening = false
+    /// The next keys are the shortcut itself (`QuickKeyField`): nobody else takes them.
+    @MainActor static var recording = false
 
     @MainActor static func use(_ key: QuickKey?) {
         Prefs.shared.set(key.map { JSON.of(["code": Int($0.code), "mods": Int($0.mods), "words": $0.words]).text }, "quick_key")
@@ -58,6 +60,7 @@ struct QuickKeyField: View {
 
     private func start() {
         recording = true
+        QuickKey.recording = true
         watch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if e.keyCode == UInt16(kVK_Escape) { stop(); return nil }
             if e.keyCode == UInt16(kVK_Delete) { key = nil; QuickKey.use(nil); stop(); return nil }
@@ -80,6 +83,7 @@ struct QuickKeyField: View {
     }
 
     private func stop() {
+        if recording { QuickKey.recording = false }
         recording = false
         if let watch { NSEvent.removeMonitor(watch) }
         watch = nil

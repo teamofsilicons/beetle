@@ -238,12 +238,15 @@ export function camera({ changed, failed, media = globalThis.navigator?.mediaDev
 }
 
 // ---------- whose cameras are on ----------
-// On means published, of the kind `camera`, and not muted. `paused`: the connection is too poor for it now.
+// On means published, of the kind `camera`, and not muted. `paused`: the connection is too poor for it now. Somebody
+// showing their screen is seen with that (`screen`), whatever their camera does.
 export function camerasIn(room) {
-  const on = new Map();                            // LiveKit identity -> { track, paused }
+  const on = new Map();                            // LiveKit identity -> { track, paused, screen? }
   for (const p of room?.remoteParticipants?.values() || []) {
-    const pub = p.getTrackPublication('camera');
-    if (pub && !pub.isMuted && pub.track) on.set(p.identity, { track: pub.track, paused: pub.track.streamState === 'paused' });
+    for (const source of ['camera', 'screen_share']) {
+      const pub = p.getTrackPublication(source);
+      if (pub && !pub.isMuted && pub.track) on.set(p.identity, { track: pub.track, paused: pub.track.streamState === 'paused', ...(source === 'camera' ? {} : { screen: true }) });
+    }
   }
   return on;
 }
@@ -274,9 +277,11 @@ export function awaited(call) {
 // Whether there is a camera button: once somebody is on it who can see, a person or, with `sees` (what the newest grant
 // says of silicons), a silicon; before that, for a call begun with video. A camera that is on can always be turned off.
 export const hasButton = ({ others, sees, on, began }) => on || (others.length ? sees || others.some((o) => !o.silicon) : began);
-// What is said of the silicons on it while any camera is on. `list(names)`: names, as a sentence has them.
-export function seenLine({ others, sees, on }, list) {
+// What is said of the silicons on it while any camera is on, or while this person shows their screen (`screen`).
+// `list(names)`: names, as a sentence has them.
+export function seenLine({ others, sees, on, screen = false }, list) {
   const silicons = others.filter((o) => o.silicon).map((o) => o.name);
+  if (screen) return `You’re sharing your screen${silicons.length ? `. ${list(silicons)} ${sees ? 'can' : 'can’t'} see it` : ''}`;
   return on && silicons.length ? `${list(silicons)} ${sees ? 'can' : 'can’t'} see your video` : '';
 }
 

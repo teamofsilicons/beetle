@@ -119,7 +119,7 @@ fun keepSilicon(s: SiliconSpec) { if (s.handle.isNotBlank()) Beetle.kept.write("
 
 /** A page's own copy of a silicon: what the phone had at once, then Beetle's, and each change as it is made. */
 @Composable
-private fun rememberSilicon(handle: String): Pair<SiliconSpec?, (SiliconSpec) -> Unit> {
+internal fun rememberSilicon(handle: String): Pair<SiliconSpec?, (SiliconSpec) -> Unit> {
     var spec by remember(handle) { mutableStateOf(keptSilicon(handle)) }
     LaunchedEffect(handle) {
         runCatching { Beetle.api.get(path(handle)).decode<SiliconSpec>() }.getOrNull()?.let { spec = it; keepSilicon(it) }
@@ -431,7 +431,7 @@ fun MindsScreen(handle: String, nav: Nav) {
                         "“Let your Home pick” uses the best model your accounts have, and moves to another account when one runs out.",
                         style = Type.small, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp),
                     )
-                    if (com.teamofsilicons.beetle.open.OpenLinks.homeOpens(home)) {
+                    if (Beetle.repo.me.value?.member == true) {
                         Spacer(Modifier.height(14.dp))
                         Button("Add an account for more models", { opener.home() }, look = Look.Secondary, icon = Ph.HouseSimple)
                     }

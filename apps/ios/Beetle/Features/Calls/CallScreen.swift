@@ -25,8 +25,8 @@ struct CallScreen: View {
         var pulse = false
         var on = false
         var people: [CallFace] = []
+        /// What is wrong, or what just became of something they did.
         var line: String?
-        var warn = false
         /// Somebody else's camera is on: their picture is the screen.
         var video = false
     }
@@ -50,6 +50,7 @@ struct CallScreen: View {
             case .place(_, let title, let who, let group, _): return Face(who: who, title: title.isBlank ? who.label : title, group: group)
             case .answer(let r, _): return Face(who: r.from, title: r.from.label, words: Calls.wordsFor(r), pulse: true)
             case .move(let e): return Face(who: e.who, title: e.title, words: e.device.map { "On \($0)" } ?? "On another device", pulse: false)
+            case .join(let c, let title, let who, _): return Face(who: who, title: title, group: true, words: c.words)
             case .answered: break
             }
         }
@@ -61,7 +62,7 @@ struct CallScreen: View {
         return Face(
             who: ui.who, title: ui.title.isBlank ? ui.who.label : ui.title, group: ui.group, words: ui.words,
             clockFrom: on ? ui.answeredAt : nil, pulse: ui.phase == .starting || ui.phase == .ringing || ui.phase == .joining,
-            on: on, people: ui.people, line: ui.note ?? (ui.over ? nil : ui.heard), warn: ui.note != nil, video: calls.seesVideo)
+            on: on, people: ui.people, line: ui.note, video: calls.seesVideo)
     }
 
     private var canMinimise: Bool { foot == .live }
@@ -118,12 +119,13 @@ struct CallScreen: View {
         .contentShape(Rectangle())
         .onTapGesture { if filmed { controls.toggle(); touched += 1 } }
         // Four seconds after they came, or after the last thing pressed.
-        .task(id: [filmed ? 1 : 0, controls ? 1 : 0, touched]) {
-            guard filmed, controls else { return }
+        .task(id: [filmed ? 1 : 0, controls ? 1 : 0, touched, calls.adding ? 1 : 0]) {
+            guard filmed, controls, !calls.adding else { return }
             try? await Task.sleep(for: .seconds(lingers ? 15 : 4))
             if !Task.isCancelled { controls = false; lingers = false }
         }
         .onChange(of: filmed) { controls = true }
+        .sheet(isPresented: Binding(get: { calls.adding && foot == .live }, set: { if !$0 { calls.adding = false } })) { CallAdd(calls: calls) }
         .statusBarHidden(bare)
         .animation(.easeInOut(duration: 0.25), value: bare)
         .animation(.easeInOut(duration: 0.3), value: filmed)
@@ -174,11 +176,11 @@ struct CallScreen: View {
             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             VStack(spacing: 0) {
-                if face.warn || !bare { heard(face, width: room.size.width).padding(.bottom, 8) }
+                if face.line != nil { noted(face, width: room.size.width).padding(.bottom, 8) }
                 CallLines(calls: calls).padding(.bottom, 8)
                 if !bare {
                     VStack(spacing: 0) {
-                        liveFoot.padding(.top, 14)
+                        liveFoot(min(420, room.size.width - 20)).padding(.top, 14)
                         recorded.padding(.bottom, 8).padding(.top, 6)
                     }
                     .frame(maxWidth: 420)
@@ -202,11 +204,11 @@ struct CallScreen: View {
             portrait(face, colour, room)
             names(face)
             if !face.people.isEmpty {
-                CallFaces(people: face.people, roomy: room.roomy, width: room.size.width)
+                CallFaces(calls: calls, people: face.people, roomy: room.roomy, width: room.size.width)
                     .padding(.top, room.roomy ? 24 : 16)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
-            heard(face, width: room.size.width)
+            noted(face, width: room.size.width)
             Spacer(minLength: 12)
             VStack(spacing: 0) {
                 if foot == .live { CallLines(calls: calls).padding(.bottom, 14) }
@@ -228,14 +230,14 @@ struct CallScreen: View {
                 Spacer(minLength: 0)
                 portrait(face, colour, room)
                 names(face)
-                heard(face, width: room.size.width / 2)
+                noted(face, width: room.size.width / 2)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 if !face.people.isEmpty {
-                    CallFaces(people: face.people, roomy: false, width: room.size.width / 2)
+                    CallFaces(calls: calls, people: face.people, roomy: false, width: room.size.width / 2)
                         .padding(.bottom, 14)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
@@ -284,11 +286,11 @@ struct CallScreen: View {
         .frame(minHeight: 27, alignment: .top)
     }
 
-    /// What was last said on the call, or what is wrong with it.
-    @ViewBuilder private func heard(_ face: Face, width: CGFloat) -> some View {
+    /// What is wrong with the call, or became of what they did on it. (What is said on it is never shown.)
+    @ViewBuilder private func noted(_ face: Face, width: CGFloat) -> some View {
         if let line = face.line {
             Text(line)
-                .type(Txt.small.color(face.warn ? Ui.warning : Ui.secondary)).multilineTextAlignment(.center).lineLimit(3)
+                .type(Txt.small.color(Ui.warning)).multilineTextAlignment(.center).lineLimit(3)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Ui.background.opacity(0.72), in: Shapes.container)
                 .frame(maxWidth: min(440, max(240, width - 40)))
@@ -305,7 +307,9 @@ struct CallScreen: View {
         Group {
             switch foot {
             case .incoming(let r): incomingFoot(r).frame(maxWidth: 340).padding(.bottom, room.low + 8)
-            case .live: liveFoot.frame(maxWidth: 400).padding(.bottom, room.low)
+            case .live:
+                let wide = min(400, room.sideways ? room.size.width / 2 - 12 : room.size.width)
+                liveFoot(wide).frame(width: wide).padding(.bottom, room.low)
             case .over: overFoot.padding(.bottom, room.low)
             case .card(let card):
                 CallCardView(card: card, calls: calls, face: (face.title, face.who.label), tight: room.sideways || room.size.height < 620)
@@ -352,31 +356,50 @@ struct CallScreen: View {
         }
     }
 
-    @ViewBuilder private var liveFoot: some View {
+    @ViewBuilder private func liveFoot(_ width: CGFloat) -> some View {
         if let ui = calls.now {
-            // Four fit a phone's width only when they are a little smaller.
-            let four = ui.canVideo
+            // An iPad has no earpiece: there it only says which headset the call plays through.
+            let sound = route.hasReceiver || !route.isSpeaker
+            // Four fit a phone's width only when they are a little smaller, and more when their words are close too.
+            let count = 2 + (ui.canVideo ? 1 : 0) + (calls.canShare ? 1 : 0) + (sound ? 1 : 0) + (calls.canAdd ? 1 : 0)
+            let room: CGFloat? = count >= 5 ? min(62, (width - 8) / CGFloat(count)) : nil
+            let size: CGFloat = room.map { min(52, $0 - 8) } ?? (count == 4 || ui.canVideo ? 58 : 64)
             HStack(alignment: .top, spacing: 0) {
                 Spacer(minLength: 0)
-                CallRound(icon: ui.silent ? Ph.microphoneSlash : Ph.microphone, label: ui.silent ? "Unmute" : "Mute", back: ui.silent ? Ui.ink : Ui.background, ink: ui.silent ? .white : Ui.ink, size: four ? 58 : 64) {
+                CallRound(icon: ui.silent ? Ph.microphoneSlash : Ph.microphone, label: ui.silent ? "Unmute" : "Mute", back: ui.silent ? Ui.ink : Ui.background, ink: ui.silent ? .white : Ui.ink, size: size, wide: room) {
                     touched += 1
                     calls.setMuted(!ui.silent)
                 }
                 .accessibilityValue(ui.micOff ? "The microphone is off" : ui.muted ? "Muted" : "Not muted")
                 Spacer(minLength: 0)
-                if four {
-                    CallRound(icon: calls.camera ? Ph.videoCamera : Ph.videoCameraSlash, label: "Camera", back: calls.camera ? Ui.ink : Ui.background, ink: calls.camera ? .white : Ui.ink, size: 58) {
+                if ui.canVideo {
+                    CallRound(icon: calls.camera ? Ph.videoCamera : Ph.videoCameraSlash, label: "Camera", back: calls.camera ? Ui.ink : Ui.background, ink: calls.camera ? .white : Ui.ink, size: size, wide: room) {
                         touched += 1
                         calls.toggleCamera()
                     }
                     .accessibilityLabel(calls.camera ? "Turn the camera off" : "Turn the camera on")
                     Spacer(minLength: 0)
                 }
-                CallRound(icon: Ph.phoneDisconnect, label: "Hang up", back: Ui.danger, ink: .white, size: four ? 58 : 76, fill: true) { calls.end() }
+                if calls.canShare {
+                    CallRound(icon: calls.sharing ? Ph.xSquare : Ph.screencast, label: calls.sharing ? "Stop" : "Share", back: calls.sharing ? Ui.ink : Ui.background, ink: calls.sharing ? .white : Ui.ink, size: size, wide: room) {
+                        touched += 1
+                        calls.toggleSharing()
+                    }
+                    .accessibilityLabel(calls.sharing ? "Stop sharing" : "Share screen")
+                    Spacer(minLength: 0)
+                }
+                CallRound(icon: Ph.phoneDisconnect, label: "Hang up", back: Ui.danger, ink: .white, size: size == 64 ? 76 : size, wide: room, fill: true) { calls.end() }
                 Spacer(minLength: 0)
-                // An iPad has no earpiece: there it only says which headset the call plays through.
-                if route.hasReceiver || !route.isSpeaker {
-                    speaker(four ? 58 : 64)
+                if sound {
+                    speaker(size, room)
+                    Spacer(minLength: 0)
+                }
+                if calls.canAdd {
+                    CallRound(icon: Ph.userPlus, label: "Add", back: Ui.background, ink: Ui.ink, size: size, wide: room) {
+                        Feel.tap()
+                        calls.adding = true
+                    }
+                    .accessibilityLabel("Add people")
                     Spacer(minLength: 0)
                 }
             }
@@ -385,9 +408,9 @@ struct CallScreen: View {
 
     /// A tap moves the call between the earpiece (or a headset) and the loudspeaker; a long press
     /// picks a headset, a car or the iPhone itself.
-    @ViewBuilder private func speaker(_ size: CGFloat) -> some View {
+    @ViewBuilder private func speaker(_ size: CGFloat, _ room: CGFloat?) -> some View {
         let on = route.isSpeaker
-        let button = CallRound(icon: route.icon, label: route.label, back: on ? Ui.ink : Ui.background, ink: on ? .white : Ui.ink, size: size) {
+        let button = CallRound(icon: route.icon, label: route.label, back: on ? Ui.ink : Ui.background, ink: on ? .white : Ui.ink, size: size, wide: room) {
             touched += 1
             Feel.tap()
             route.toggleSpeaker()
@@ -433,5 +456,32 @@ struct CallScreen: View {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.drag = 0 }
                 }
             }
+    }
+}
+
+/// Who to add to the call: the picker of a new group, over the call.
+private struct CallAdd: View {
+    var calls: Calls
+    @State private var picked: [Who] = []
+
+    var body: some View {
+        NavigationStack {
+            PeoplePicker(picked: $picked, without: calls.there, most: CallAdded.most)
+                .navigationTitle("Add people")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { calls.adding = false } label: { Text("Cancel").type(Txt.label) }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { Feel.tap(); calls.add(picked) } label: { Text("Add").type(Txt.label.color(picked.isEmpty ? Ui.faint : Ui.accent).weight(600)) }
+                            .disabled(picked.isEmpty)
+                    }
+                }
+        }
+        // Somebody else on the call may have added them meanwhile.
+        .onChange(of: calls.there) { _, there in picked.removeAll { there.contains($0.id) } }
+        .preferredColorScheme(.light)
+        .tint(Ui.accent)
     }
 }

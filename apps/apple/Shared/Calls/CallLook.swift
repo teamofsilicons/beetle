@@ -78,18 +78,44 @@ struct CallClock: View {
     }
 }
 
+/// Somebody on the call, pressed: where the carbon may, they are taken off it, or no longer rung.
+struct CallFaceMenu<Look: View>: View {
+    var calls: Calls
+    /// One, or those there was no room to show.
+    var faces: [CallFace]
+    @ViewBuilder var look: () -> Look
+
+    var body: some View {
+        let may = faces.filter(calls.canRemove)
+        if may.isEmpty { look() } else {
+            Menu {
+                ForEach(may) { f in
+                    Button(role: .destructive) { Feel.tap(); calls.remove(f) } label: {
+                        Label { Text(verbatim: CallWords.taking(f)) } icon: { ChatGlyph.image(f.on ? Ph.userMinus : Ph.phoneX) }
+                    }
+                    .tint(Ui.danger)
+                }
+            } label: { look().contentShape(Rectangle()) }
+            .menuStyle(.button).buttonStyle(CallPress()).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel(faces.count == 1 ? "\(faces[0].who.label), \(faces[0].on ? "on the call" : "ringing")" : "\(faces.count) more")
+        }
+    }
+}
+
 /// The others on a call of several: bright once on it, pale while still rung. A row of faces on a
 /// phone; with room (an iPad, an unfolded phone), everyone with their name.
 struct CallFaces: View {
+    var calls: Calls
     var people: [CallFace]
     var roomy: Bool
     var width: CGFloat
 
     var body: some View {
+        let some = people.contains(where: calls.canRemove)
         Group {
             if roomy { grid } else { row }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: some ? .contain : .ignore)
         .accessibilityLabel(label)
     }
 
@@ -98,16 +124,20 @@ struct CallFaces: View {
         let shown = people.count > fits ? fits - 1 : people.count
         return HStack(spacing: 4) {
             ForEach(people.prefix(shown)) { f in
-                Avatar(Beetle.repo.faced(f.who), size: 32)
-                    .opacity(f.on ? 1 : 0.45)
-                    .background { AvatarRim(out: 2).fill(Ui.background) }
-                    .padding(2)
+                CallFaceMenu(calls: calls, faces: [f]) {
+                    Avatar(Beetle.repo.faced(f.who), size: 32)
+                        .opacity(f.on ? 1 : 0.45)
+                        .background { AvatarRim(out: 2).fill(Ui.background) }
+                        .padding(2)
+                }
             }
             if people.count > shown {
-                Text("+\(people.count - shown)").type(Txt.tiny.color(Ui.secondary))
-                    .frame(width: 32, height: 32)
-                    .background { AvatarRim(out: 2).fill(Ui.background) }
-                    .padding(2)
+                CallFaceMenu(calls: calls, faces: Array(people.dropFirst(shown))) {
+                    Text("+\(people.count - shown)").type(Txt.tiny.color(Ui.secondary))
+                        .frame(width: 32, height: 32)
+                        .background { AvatarRim(out: 2).fill(Ui.background) }
+                        .padding(2)
+                }
             }
         }
     }
@@ -118,14 +148,16 @@ struct CallFaces: View {
         let shown = Array(people.prefix(most * 2))
         return LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: 0), count: min(most, max(1, shown.count))), spacing: 14) {
             ForEach(shown) { f in
-                VStack(spacing: 6) {
-                    Avatar(Beetle.repo.faced(f.who), size: 56)
-                        .background { AvatarRim(out: 3).fill(Ui.background) }
-                        .padding(3)
-                    Text(f.who.label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1)
+                CallFaceMenu(calls: calls, faces: [f]) {
+                    VStack(spacing: 6) {
+                        Avatar(Beetle.repo.faced(f.who), size: 56)
+                            .background { AvatarRim(out: 3).fill(Ui.background) }
+                            .padding(3)
+                        Text(f.who.label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1)
+                    }
+                    .frame(width: tile - 8)
+                    .opacity(f.on ? 1 : 0.45)
                 }
-                .frame(width: tile - 8)
-                .opacity(f.on ? 1 : 0.45)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -146,6 +178,8 @@ struct CallRound: View {
     var back: Color
     var ink: Color
     var size: CGFloat = 64
+    /// How much room its word has: less where five stand side by side.
+    var wide: CGFloat?
     var fill = false
     /// Sways a little, to be picked up (Answer).
     var beckons = false
@@ -165,7 +199,7 @@ struct CallRound: View {
             }
             .buttonStyle(CallPress())
             .accessibilityLabel(label)
-            Text(label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1).frame(width: size + 28).accessibilityHidden(true)
+            Text(label).type(Txt.tiny.color(Ui.secondary)).lineLimit(1).minimumScaleFactor(0.75).frame(width: wide ?? size + 28).accessibilityHidden(true)
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: back)
         .onAppear {
@@ -232,6 +266,7 @@ struct CallCardView: View {
         case .place: return "Call \(face.title)"
         case .answer: return "Answer \(face.name)"
         case .move: return "Move the call here"
+        case .join: return "Join the call"
         case .answered: return "Before you speak"
         }
     }
@@ -241,7 +276,7 @@ struct CallCardView: View {
         let small = tight || reader.isAccessibilitySize
         let type = small ? Txt.small : Txt.body
         return VStack(spacing: small ? 6 : 10) {
-            if Beetle.prefs.recordingConsent { Text(CallNotice.changed).type(type.color(Ui.ink)) }
+            if Beetle.prefs.agreedToOlderNotice(Beetle.store.owner) { Text(CallNotice.changed).type(type.color(Ui.ink)) }
             ForEach(CallNotice.words, id: \.self) { Text($0).type(type.color(Ui.secondary)) }
         }
         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
@@ -252,6 +287,7 @@ struct CallCardView: View {
         case .place: return "Agree and call"
         case .answer: return "Agree and answer"
         case .move: return "Agree and move it here"
+        case .join: return "Agree and join"
         case .answered: return "Agree and unmute"
         }
     }
@@ -297,6 +333,38 @@ struct CallPill: View {
         .accessibilityLabel("Call with \(ui.title.isBlank ? ui.who.label : ui.title), \(ui.words)")
         .accessibilityHint("Opens the call")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A call goes on in this group without the carbon: at the top of its chat, to come onto it.
+struct CallGoingBar: View {
+    var call: GroupCall
+    var join: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            PhIcon(call.video ? Ph.videoCamera : Ph.phone, size: Fit.pointer ? 16 : 18, tint: Ui.green.ink, fill: true)
+            Text(verbatim: call.words).type(Txt.small.weight(600).color(Ui.ink)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: join) {
+                Text("Join").type(Txt.label.color(.white)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 14).frame(height: Fit.pointer ? 26 : 32).background(Ui.green.ink, in: Shapes.control).contentShape(Shapes.control)
+            }
+            .buttonStyle(CallPress()).accessibilityLabel("Join the call")
+        }
+        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 6)
+        .background(Ui.green.tint)
+        .overlay(alignment: .bottom) { Ui.borderSubtle.frame(height: 1) }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// In the list of chats: a call goes on in this group.
+struct CallGoingMark: View {
+    var key: String
+    var size: CGFloat
+
+    var body: some View {
+        if Beetle.calls.going(key) != nil { PhIcon(Ph.phone, size: size, tint: Ui.green.ink, fill: true).transition(.scale.combined(with: .opacity)) }
     }
 }
 

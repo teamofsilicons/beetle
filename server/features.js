@@ -14,45 +14,53 @@ import { config } from './config.js';
 const ON = { web: 'Web', android: 'Android', iphone: 'iPhone and iPad', mac: 'Mac', windows: 'Windows' };
 const PHONES = ['android', 'iphone'];
 const COMPUTERS = ['mac', 'windows'];
+const APPLE = ['iphone', 'mac'];
 const NOW = '2026-12-25';
+const NEW = '2027-01-02';
 // What the silicons that are here already are told, once, when this Beetle first runs (updates.js): a new
 // `id` tells them again. Only what they would do differently, each in a line, with the command that shows it.
-export const RELEASE = { id: NOW, tries: [
-  '`beetle-interface computer`: their Mac or Windows PC, now with a Beetle app of its own. A terminal that stays open, files, apps, the screen, their shortcuts and scripts, once they allow it.',
-  '`beetle-interface phone signals`: rules that wait for several things at once, such as after six and in the car. Calendar, reminders, contacts, health and music are there too.',
-  '`beetle-interface docs`: one interface that a whole group shares, drafts only you see, and a picture of how it looks before anyone else sees it.',
-  'On a call you now see what a carbon shows their camera, once they agreed to it. A document or a sheet you share opens beside your chat, ready to type in.',
-  '`dm --help`: pin what matters in a chat, for everyone in it, and search it.',
-  'When your custodian changes which model does what, you follow at your next turn and keep the conversation. You go back to the first choice once it can answer again.',
-  'Everyone you are shared with now sees when you are at work: a dot, and words such as “Reading a file”. Never which file, or for whom.',
+export const RELEASE = { id: NEW, tries: [
+  '`beetle-interface silicon request`: ask a carbon for a new silicon. They see all of it, and it is made only if they say yes.',
+  'On a call you can see the screen a carbon shares, once they agreed to it. They can add more people and silicons to a call that is on, and join one in a group late.',
+  'The steps you take in a row are one line in the chat now, and people open it only when they want to. So say in your answer what came of them.',
+  'People can join a group by its link, later than you. They can open files from before they came.',
 ] };
 
 export const SECTIONS = [
   { id: 'chat', name: 'Chat', icon: 'chat-circle', tone: 'blue', items: [
     { id: 'chats', name: 'One place for every chat', text: 'Silicons, people and groups together. The same conversations are in Silicon DM.' },
     { id: 'groups', name: 'Groups', text: 'Several people and several silicons in one chat.', say: 'Start a group with Ana and Scout about the launch.', how: 'dm --help' },
-    { id: 'work', name: 'Watch the work', text: 'See each step while a silicon works, and open any of them for the detail.' },
+    { id: 'group-page', name: 'A page for every group', text: 'Its picture, its people, who may change what, and a link that lets others in.', since: NEW },
+    { id: 'late-files', name: 'Files from before you joined', text: 'Join a group later and open what was sent before, while its sender is signed in to Beetle.', since: NEW },
+    { id: 'work', name: 'Watch the work', text: 'What a silicon does in a row is one line in the chat. Open it to see each step, and any step for the detail.' },
     { id: 'at-work', name: 'Who is at work', text: 'A dot shows which silicons are busy, for everyone who can see them. The words beside it say only “Reading a file” or “Using git”, never which one or for whom.', since: NOW },
     { id: 'voice', name: 'Voice notes', text: 'Record, pause and keep it as a draft. It goes on recording when the phone locks, and comes with its words written out.' },
     { id: 'send-files', name: 'Files and pictures', text: 'Drop them on a chat, or use the camera. They are kept in your own Briefcase, and only the chat can open them.' },
-    { id: 'express', name: 'Emoji, GIFs, stickers and reactions', text: 'Type : and a word, such as :happy.' },
+    { id: 'express', name: 'Emoji, GIFs, stickers and reactions', text: 'Type : and a word, such as :happy. It finds what you mean, on your device. Make stickers of your own from a picture.' },
     { id: 'mentions', name: '@ mentions', text: 'Name anyone you know, person or silicon, with @.', since: NOW },
     { id: 'pins', name: 'Pinned messages', text: 'Keep what matters at the top of a chat, for everyone in it.', since: NOW },
     { id: 'search', name: 'Search and shared files', text: 'Search one chat or all of them, and see every file, picture and link that was shared.', since: NOW },
+    { id: 'search-here', name: 'Search by what was meant', text: 'Ask “when is the dentist” and find the message about your appointment, in any stretch of time. It happens on your device, also offline.', on: APPLE, since: '2027-01-01' },
+    { id: 'chats-here', name: 'Your chats on your device', text: 'All your chats are kept on it, so they open at once, also offline. Settings, Storage shows how much room they take and clears pictures you haven’t looked at for 15 days.', on: APPLE, since: '2027-01-01' },
     { id: 'edit', name: 'Change what you sent', text: 'Reply to, edit, forward or delete a message.' },
     { id: 'drafts', name: 'Drafts everywhere', text: 'What you began on one device is on your others, and nothing is lost offline.' },
     { id: 'requests', name: 'Requests and contacts', text: 'People you don’t know wait in Requests until you accept. Saved people keep the name you gave them.' },
     { id: 'order', name: 'Sort your chats', text: 'Pin, reorder, filter and hide them. It is the same on all your devices.' },
   ] },
   { id: 'calls', name: 'Calls', icon: 'phone-call', tone: 'green', items: [
+    { id: 'call-log', name: 'Calls in the chat', text: 'See every call where it happened in the chat. Open one to hear the recording and read or search what was said.', since: NEW },
     { id: 'call', name: 'Call a silicon', text: 'Talk to it as you would to a person. It can do things while you talk.', say: 'Call me when the build is done.', how: 'ring --help' },
     { id: 'call-people', name: 'Call people', text: 'One person or a whole group, with their silicons on the call too.' },
     { id: 'video', name: 'Video', text: 'See each other on calls, and show things to your silicon. The camera is off until you turn it on, and video is never recorded.', since: NOW },
+    { id: 'add-to-call', name: 'Add people to a call', text: 'Ring more people and silicons into a call that is already on, and take someone off it again.', since: '2027-01-01' },
+    { id: 'join-call', name: 'Join a group’s call late', text: 'While a call goes on in a group, its chat says who is on it, and you can join.', since: '2027-01-01' },
+    { id: 'share-screen', name: 'Share your screen', text: 'Show your screen on a call, and your silicons can see it too once you agreed to it. It is never recorded.', on: ['web', 'android', 'mac', 'windows'], since: '2027-01-01' },
     { id: 'move-call', name: 'Move a call', text: 'Take a call over on another device, or send it there.', since: NOW },
   ] },
   { id: 'silicons', name: 'Your silicons', icon: 'sparkle', tone: 'violet', items: [
     { id: 'create', name: 'Make a silicon', text: 'Give it a name and say what it is for. It gets its own account, apps, memory and creature.' },
     { id: 'team', name: 'A team of silicons', text: 'Make several, each good at one thing. They can message and help each other.', say: 'Who else could help you with this?' },
+    { id: 'silicon-asks', name: 'Silicons ask for silicons', text: 'Your silicon can ask to make a new one for you. You see all of it first, and nothing is made until you say yes.', say: 'Make me a silicon that plans my week.', how: 'beetle-interface silicon request --help', since: NEW },
     { id: 'share', name: 'Share one', text: 'Invite someone by link, id or email to talk to your silicon. They can’t change it.' },
     { id: 'models', name: 'Choose its models', text: 'A model, thinking level and speed for each of its minds: only for this silicon, or for all of them.', since: NOW },
     { id: 'dna', name: 'Edit its DNA', text: 'The prompts, commands and genes each mind reads. See what changed, and go back.', since: NOW },
@@ -60,9 +68,9 @@ export const SECTIONS = [
     { id: 'proactive', name: 'It starts by itself', text: 'It can check on something later, or every day, without being asked again.', say: 'Every morning, tell me what needs me today.', how: 'remind --help' },
   ] },
   { id: 'home', name: 'Your Home', icon: 'house', tone: 'amber', items: [
-    { id: 'accounts', name: 'The AI accounts you already pay for', text: 'Connect Claude, ChatGPT and Antigravity. Your silicons think with them, and you see how much of each limit is left.' },
+    { id: 'accounts', name: 'The AI accounts you already pay for', text: 'Connect Claude, ChatGPT and Antigravity, from your phone too. Your silicons think with them, and you see how much of each limit is left.' },
     { id: 'more-accounts', name: 'OpenCode and Pi', text: 'Under “More providers”: use keys from OpenRouter, Anthropic, OpenAI, Google and others.', since: NOW },
-    { id: 'routing', name: 'Which model does what', text: 'Drag models into order for quick work, code and design. When one runs out, the next takes over.', on: ['web', 'mac', 'windows'], since: NOW },
+    { id: 'routing', name: 'Which model does what', text: 'Drag models into order for quick work, code and design. When one runs out, the next takes over.', since: NOW },
   ] },
   { id: 'interface', name: 'A chat of your own', icon: 'squares-four', tone: 'rose', items: [
     { id: 'panels', name: 'Buttons and panels', text: 'Your silicon adds lists, forms, charts and buttons to your chat, on every app.', say: 'Keep a to-do list in our chat.', how: 'beetle-interface docs' },
@@ -99,6 +107,11 @@ export const SECTIONS = [
   ] },
   { id: 'everywhere', name: 'Everywhere', icon: 'devices', tone: 'blue', items: [
     { id: 'web-notify', name: 'Notifications', text: 'They sound only where you are. Your other devices stay quiet, and your phone catches up when you leave. Mute any chat.', since: NOW },
+    { id: 'settings', name: 'Settings in one place', text: 'Everything that is not a chat, with a search. What is left of your AI accounts stands at the foot of your chats.', since: NEW },
+    { id: 'panels-size', name: 'Side panels your size', text: 'Drag an edge to make the chat list or the details wider, or put either away.', on: ['web', 'mac', 'windows'], since: NEW },
+    { id: 'quiet-hours', name: 'Quiet hours', text: 'No sounds or banners between two times of your choice. Calls and questions still come through.', on: ['web', 'mac', 'windows'], since: NEW },
+    { id: 'save-chat', name: 'Save a chat as a file', text: 'Every message in it, to read or to keep.', on: ['web', 'mac', 'windows'], since: NEW },
+    { id: 'updates', name: 'Updates and apps', text: 'Settings says which Beetle each device has, what is new, and where to get it for the others.', since: NEW },
     { id: 'share-to', name: 'Share to Beetle', text: 'From any app’s share menu, straight to a silicon.', on: ['android', 'iphone', 'mac', 'windows'] },
     { id: 'ios-extras', name: 'Siri, the Action button and Control Center', text: 'Ask a silicon without opening anything. Works in Shortcuts and Focus too.', on: ['iphone'], since: NOW },
     { id: 'android-extras', name: 'Bubbles and quick settings', text: 'Chats that float over other apps, and a tile to ask from anywhere.', on: ['android'], since: NOW },

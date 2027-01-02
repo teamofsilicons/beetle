@@ -57,6 +57,8 @@ public static class Toasts
     // ---------- messages ----------
 
     private static readonly Dictionary<string, List<string>> _said = [];
+    /// <summary>Their quiet hours: a message waits in Windows' list of notifications, without a banner or a sound.</summary>
+    private static bool Still => Stillness.Of(Here.Hub.Prefs["still"]).Holds(DateTime.Now);
 
     /// <summary>One message, of a chat that isn't in front of them (Core/Attention.cs decides).</summary>
     public static async void Message(string key, Entry e, Loud how)
@@ -80,6 +82,7 @@ public static class Toasts
         b.AddInputTextBox("reply", $"Message {who.FirstName}");
         b.AddButton(new ToastButton().SetContent("Send").SetTextBoxId("reply").AddArgument("do", "reply").AddArgument("chat", key).AddArgument("to", e.Id).SetBackgroundActivation());
         if (!Here.Hub.Prefs.On("notify_sound", true)) how = how with { Sound = false };
+        if (Still) how = new(false, false);
         Show(b, key, "chat", DateTimeOffset.Now.AddDays(2), how);
     }
 
@@ -165,6 +168,7 @@ public static class Toasts
         // Only on this PC can they allow what is asked of it: said aloud wherever they are.
         var how = Here.Hub.Attention.Now(i.S("kind") == "access" && i.Said("target") is { } at && at == Here.Pc.Target);
         if (!Here.Hub.Prefs.On("notify_sound", true)) how = how with { Sound = false };
+        if (i.S("kind") == "notify" && Still) how = new(false, false);
         Show(t, id, "item", null, how);
     }
     /// <summary>Answered on another device, or gone.</summary>
@@ -202,6 +206,7 @@ public static class Toasts
                 CameraSheet.Open(f => { if (chat is null) return; Here.Shell.OpenChat(chat); Here.Hub.Chats.Of(chat).Attach(f, Path.GetFileName(f), "image/jpeg"); });
                 return;
         }
+        if (SiliconAsk.Linked(Of("link"), Here.Api.Base) is { } asked) { Here.Shell.Raise(); Asked.Look(asked); return; }
         if (Of("link") is { } link) { Talk.Opening.Link(link); return; }
         Here.Shell.Raise();
         if (Of("chat") is { } c) Here.Shell.OpenChat(c);

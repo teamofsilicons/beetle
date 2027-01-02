@@ -19,6 +19,8 @@ extension Open {
         NSWorkspace.shared.activateFileViewerSelecting([kept])
     }
 
+    static func join(_ token: String) { Windows.main(); Beetle.nav.over = .join(token) }
+
     static func chat(_ key: String) {
         Windows.main()
         if let item = Beetle.repo.item(key) { Beetle.nav.open(item) } else { Beetle.nav.openChat(key) }
