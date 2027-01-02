@@ -45,6 +45,7 @@ data class Who(
     val owner: Boolean = false,
     val pending: Boolean = false,
     val deleted: Boolean = false,
+    val legacy: Boolean = false,
 ) {
     val isSilicon: Boolean get() = kind == "silicon" || id.startsWith("si:")
     val label: String get() = name.ifBlank { id }
@@ -351,6 +352,11 @@ data class ChatInfo(
     val pfp: String? = null,
     val members: List<Who> = emptyList(),
     val canManage: Boolean = false,
+    /** What a newer Beetle says of a group (data/Groups.kt): how many are in it, who is invited, who may do what. */
+    val count: GroupCount? = null,
+    val invited: List<GroupGuest>? = null,
+    val may: GroupMay? = null,
+    val permissions: Map<String, String>? = null,
 )
 
 @Serializable

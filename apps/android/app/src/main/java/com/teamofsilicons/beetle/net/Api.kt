@@ -77,6 +77,7 @@ class Api(private val store: SessionStore) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
+        .addInterceptor(com.teamofsilicons.beetle.data.FileShut.ear)
         // Recheck the destination on every redirect before attaching the session.
         .addNetworkInterceptor { chain ->
             val req = chain.request()

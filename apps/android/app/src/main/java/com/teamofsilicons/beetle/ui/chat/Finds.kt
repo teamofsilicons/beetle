@@ -123,8 +123,8 @@ private fun End(p: Paged, none: String, retry: () -> Unit) {
 
 /** Everything shared in the chat: pictures and videos side by side, files, sound and links in rows, by month. */
 @Composable
-fun SharedSheet(base: String, title: String, onOpen: (Entry, Shared) -> Unit, onJump: (Entry) -> Unit, onDismiss: () -> Unit) {
-    var kind by remember { mutableStateOf("all") }
+fun SharedSheet(base: String, title: String, onOpen: (Entry, Shared) -> Unit, onJump: (Entry) -> Unit, from: String = "all", onDismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(from) }
     var again by remember { mutableIntStateOf(0) }
     val list = remember(kind) { Paged { before -> "$base/chat/shared?kind=$kind${before?.let { "&before=${Api.enc(it)}" }.orEmpty()}" } }
     val scroll = rememberLazyListState()
