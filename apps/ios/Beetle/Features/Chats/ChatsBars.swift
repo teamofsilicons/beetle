@@ -75,8 +75,6 @@ struct UsageStrip: View {
         .buttonStyle(RowPress())
         .background(Ui.background)
         .overlay(alignment: .top) { Ui.borderSubtle.frame(height: 1) }
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel((["Home", words].compactMap { $0 } + accounts.map(\.usageWords)).joined(separator: ". "))
-        .accessibilityAddTraits(.isButton)
     }
 }

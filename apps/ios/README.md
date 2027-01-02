@@ -26,6 +26,13 @@ phone they allowed. It talks to Beetle's server only. Calls carry sound and vide
 4. A message is kept on the phone until Beetle has it (`../apple/Shared/Core/Drafts.swift`), so it goes out once, also after a break in the connection.
 5. A push carries no words. It says which chat, and `NotifyService` asks Beetle for the message. A phone that just woke may have no network yet, and the list may be a moment behind: it asks again while there is time.
 
+### Over and under the chats, and nothing cut off
+
+- Over the chats: your photo, with a menu of the accounts on this device, Settings and Sign out; then Settings, and a plus for something new. Under them: what is left of the AI accounts, which opens Home. All of it is in `Beetle/Features/Chats/ChatsBars.swift`; the accounts come from `../apple/Shared/App/Accounts.swift`.
+- What floats and isn't placed by iOS asks `Floating` (`../apple/Shared/Look/Floating.swift`) for its place: a held message, a short message on screen, the small pictures of a call. It is always whole inside the screen, and scrolls where it is taller.
+- A sheet's content goes in a `SheetBody` or another view that scrolls. A phone on its side has little room, and words can be set very large.
+- With the keyboard up and little room over it, a chat leaves out what stands between its name and its messages (`low` in `ChatScreen.swift`), so that the message box is never behind the keyboard.
+
 ### What silicons may do with the phone
 
 - In Settings, What silicons may do, each part (calendar, location…) has one menu for each silicon: **Always allow**, **Ask each time**, **Deny**. Notifications have no Ask each time.
