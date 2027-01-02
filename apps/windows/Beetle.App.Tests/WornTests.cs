@@ -89,6 +89,7 @@ public class WornTests : InTown
         await Until(() => Find<Image>(s, "today-picture") is not null, "the picture");
         Assert.Null(Find<TextBlock>(s, "hello"));
         Press(Find<Press>(s, "today-press")!);
+        s.UpdateLayout();
         Assert.Equal("The candles are out", AutomationProperties.GetName(Find<Image>(s, "today-picture")!));
         await Task.Delay(600);
         Proof.Keep(s, "worn-candles");

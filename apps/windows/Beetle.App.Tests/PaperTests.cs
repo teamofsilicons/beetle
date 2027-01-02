@@ -54,9 +54,10 @@ public class PaperTests : InTown
 
         // And so does a page that fills the window.
         shell.Go("accounts/add");
-        var whole = Of(await Comes<Border>(a, "begin-paper"), all);
-        Assert.Equal((0, 8, 8), (Math.Round(whole.Top), Math.Round(whole.Left), Math.Round(all.ActualWidth - whole.Right)));
+        var begin = await Comes<Border>(a, "begin-paper");
         await Task.Delay(200);
+        var whole = Of(begin, all);
+        Assert.Equal((0, 8, 8), (Math.Round(whole.Top), Math.Round(whole.Left), Math.Round(all.ActualWidth - whole.Right)));
         Proof.Keep(shell, "paper-add");
     });
 
@@ -68,7 +69,7 @@ public class PaperTests : InTown
         var row = Make.Row(10, new Border { Width = 20, Height = 20 }, words.Grow(), end).Breaks(120);
         void At(double wide) { row.Measure(new(wide, double.PositiveInfinity)); row.Arrange(new(0, 0, wide, row.DesiredSize.Height)); }
         At(500);
-        Assert.Equal((300, 0), (Of(end, row).Left, Of(words, row).Top));
+        Assert.Equal((300, 0, 30), (Of(end, row).Left, Of(end, row).Top, row.ActualHeight));
         At(300);
         Assert.Equal(30, Of(end, row).Left);
         Assert.True(Of(end, row).Top >= Of(words, row).Bottom && Of(end, row).Bottom <= row.ActualHeight, $"{Of(words, row)} and {Of(end, row)}");

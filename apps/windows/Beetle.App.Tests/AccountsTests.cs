@@ -59,7 +59,11 @@ public class AccountsTests : InTown
         await Task.Delay(200);
         Proof.Keep(shell, "accounts-work");
 
+        // Changing accounts opens no chat, so that nothing is read by it. What was being written waits in its chat.
         a.Accounts.Use(ana);
+        shell.UpdateLayout();
+        Assert.Null(Find<Box>(shell, "composer"));
+        shell.OpenChat("s:scout");
         await Until(() => Find<Box>(shell, "composer")?.Text == "Half a thou", "what was being written");
         Assert.Contains("Scout at home", Words(shell));
         Assert.True(took < 1000, $"It took {took} ms.");

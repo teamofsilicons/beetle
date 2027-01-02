@@ -58,11 +58,14 @@ public sealed class Shell : Window
         _root.Children.Add(_over);
         _root.Children.Add(_lines);
         Content = _root;
+        var (accounts, updates, pcs, calls) = (Here.Accounts, Here.Updates, Here.Pcs, Here.Calls);
         Say.Said += Line;
-        Here.Accounts.Changed += Counted;
-        Here.Updates.Changed += Strips_;
-        Here.Pcs.Changed += Strips_;
-        Here.Calls.Changed += CallNow;
+        accounts.Changed += Counted;
+        updates.Changed += Strips_;
+        pcs.Changed += Strips_;
+        calls.Changed += CallNow;
+        // A call says that it is over a moment after it ended: there may be no window by then.
+        Closed += (_, _) => { Say.Said -= Line; accounts.Changed -= Counted; updates.Changed -= Strips_; pcs.Changed -= Strips_; calls.Changed -= CallNow; };
         Activated += (_, _) => { Here.Hub.Foreground = true; Worn.Beat(); Covers(); _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); if (Here.Hub.Attention.InFront) Toasts.Clear(Here.Hub, c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xF8F8F8);

@@ -127,17 +127,17 @@ public sealed class CountCard : Border
         _is = now;
         this.Show(w is not null);
         if (w is null) { Child = null; return; }
-        Press One(bool yes) => Btn(yes ? w.Yes : w.No, Kind.Second).Called(yes ? w.SpokenYes : w.SpokenNo).Id(yes ? "count-yes" : "count-no").Does(() => Answer(yes)).With(b => { b.HorizontalAlignment = HorizontalAlignment.Stretch; b.Padding = new(6, 0, 6, 0); });
+        Press One(bool yes) => Btn(yes ? w.Yes : w.No, Kind.Second).Called(yes ? w.SpokenYes : w.SpokenNo).Id(yes ? "count-yes" : "count-no").Does(() => Answer(yes)).With(b => { b.HorizontalAlignment = HorizontalAlignment.Stretch; b.Padding = new(2, 0, 2, 0); });
         var (no, yes) = (One(false), One(true));
         var both = new UniformGrid { Columns = 2 };
-        no.Margin = new(0, 0, 4, 0);
-        yes.Margin = new(4, 0, 0, 0);
+        no.Margin = new(0, 0, 3, 0);
+        yes.Margin = new(3, 0, 0, 0);
         both.Children.Add(no);
         both.Children.Add(yes);
         var link = Small("").With(t => { t.Inlines.Add(new System.Windows.Documents.Run(w.Text + " ")); t.Inlines.Add(CountRows.Link(w.More, w.Link, w.SpokenMore)); });
         Child = Box(Col(0, Text(w.Title, 14, null, FontWeights.SemiBold).With(t => AutomationProperties.SetHeadingLevel(t, AutomationHeadingLevel.Level2)), link.Pad(0, 4, 0, 10), both)).Called(w.Title);
     }
-    private static Border Box(FrameworkElement what) => Round(what, Skin.White, 12, new(12), Skin.Line).Pad(8, 4, 8, 8);
+    private static Border Box(FrameworkElement what) => Round(what, Skin.White, 12, new(10, 12, 10, 12), Skin.Line).Pad(8, 4, 8, 8);
 
     private async Task Answer(bool yes)
     {

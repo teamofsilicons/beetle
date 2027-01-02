@@ -58,7 +58,8 @@ public static class Pictures
                 await Few.WaitAsync();
                 try { var b = await hub.Api.Bytes(u); if (b.Length > 0 && (whose is null ? hub.Session.Current is null : whose.Is(hub.Session.Current))) Places.Write(file, b); FileShut.Heard(url, null); return b; } finally { Few.Release(); }
             }
-            catch (Exception e) when (e is ApiError or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; if (e is ApiError a) FileShut.Heard(url, a); return null; }
+            // (The account it was asked for may have been signed out since: nothing answers for it any more.)
+            catch (Exception e) when (e is ApiError or ObjectDisposedException or IOException or HttpRequestException or OperationCanceledException or UnauthorizedAccessException or UriFormatException) { Failed[key] = DateTime.UtcNow; if (e is ApiError a) FileShut.Heard(url, a); return null; }
             finally { Reading.TryRemove(key, out _); }
         }));
     }

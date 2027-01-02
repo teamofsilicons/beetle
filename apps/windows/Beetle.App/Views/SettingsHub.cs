@@ -43,7 +43,8 @@ public sealed class SettingsHub : Grid, IDisposable
         SizeChanged += (_, _) => { var small = ActualWidth < 900; panel.Margin = small ? new(12) : new(28, 24, 28, 24); side.Width = small ? 204 : 240; };
         Children.Add(panel);
         MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == this) _close(); };
-        Loaded += (_, _) => { Listen(false); Listen(true); };
+        // (What came between being made and being on screen was heard by nobody.)
+        Loaded += (_, _) => { Listen(false); Listen(true); Rights(); };
         Unloaded += (_, _) => Listen(false);
         Show(at.Length > 0 ? at : Here.Hub.Prefs["settings_at"].Text ?? "general");
         this.Later(() => { if (!IsKeyboardFocusWithin) _list.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)); }, DispatcherPriority.Input);
