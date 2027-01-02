@@ -180,8 +180,7 @@ struct ToastHost: View {
     var says = true
 
     var body: some View {
-        VStack {
-            Spacer()
+        AtFoot(foot: toast.again == nil ? 28 : 76, most: 520) {
             if let text = toast.text {
                 HStack(spacing: 14) {
                     Text(text).type(Txt.label.color(.white)).multilineTextAlignment(toast.again == nil ? .center : .leading)
@@ -195,8 +194,6 @@ struct ToastHost: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 11)
                 .background(Ui.primary.opacity(0.94), in: Shapes.container)
-                .frame(maxWidth: 520)
-                .padding(.horizontal, 24).padding(.bottom, toast.again == nil ? 28 : 76)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

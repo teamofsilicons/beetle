@@ -111,10 +111,10 @@ fun ForwardSheet(handle: String?, cid: String?, codes: List<String>, onDone: (Bo
     }
 
     // Closed while it is being sent: it still goes, and says how it went.
-    Sheet({ if (!busy) onDone(false) }, title = if (codes.size > 1) "Forward ${codes.size} messages" else "Forward") {
+    Sheet({ if (!busy) onDone(false) }, title = if (codes.size > 1) "Forward ${codes.size} messages" else "Forward", own = true) {
         if (all.size > 8) Field(q, { q = it }, "Search", icon = Ph.MagnifyingGlass, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (shown.isEmpty()) Text(if (all.isEmpty()) "No chats yet." else "No chat by that name.", style = Type.small, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(24.dp))
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp)) {
             items(shown, key = { it.key }) { item ->
                 val on = item.key in picked
                 Row(
@@ -142,7 +142,7 @@ fun ForwardSheet(handle: String?, cid: String?, codes: List<String>, onDone: (Bo
 fun ReactionsSheet(e: Entry, onTakeBack: (Reactor) -> Unit, onDismiss: () -> Unit) {
     val rows = reactors(e)
     Sheet(onDismiss, title = "Reactions") {
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+        Column {
             rows.forEach { r ->
                 Row(
                     Modifier.fillMaxWidth().then(if (r.me) Modifier.clickable(onClickLabel = "Take ${r.emoji} back") { onTakeBack(r) } else Modifier).padding(horizontal = 20.dp, vertical = 9.dp),
@@ -195,8 +195,8 @@ fun InspectSheet(base: String, e: Entry, onDismiss: () -> Unit) {
         reading = false
     }
     val text = remember(shown, got) { inspectJson(shown, got) }
-    Sheet(onDismiss, title = "Inspect message") {
-        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+    Sheet(onDismiss, title = "Inspect message", own = true) {
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             problem?.let { Text("Silicon DM did not hand this message over: $it", style = Type.small, modifier = Modifier.padding(bottom = 8.dp)) }
             SelectionContainer {
                 Column {
@@ -271,7 +271,7 @@ fun EditsSheet(path: String, onDismiss: () -> Unit) {
         catch (e: kotlinx.serialization.SerializationException) { problem = "Beetle couldn’t read what it said before." }
     }
     Sheet(onDismiss, title = "Edits") {
-        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             val list = got
             when {
                 problem != null -> Text(problem.orEmpty(), style = Type.small.copy(color = Ui.danger), modifier = Modifier.padding(vertical = 12.dp))

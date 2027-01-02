@@ -132,7 +132,7 @@ fun SharedSheet(base: String, title: String, onOpen: (Entry, Shared) -> Unit, on
     LaunchedEffect(list) { scroll.scrollToItem(0) }
     LaunchedEffect(list, near, list.older, again) { if (near || !list.loaded) list.more() }
     val rows = remember(list.items, kind) { sharedIn(list.items, kind) }
-    Sheet(onDismiss, title = "Shared") {
+    Sheet(onDismiss, title = "Shared", own = true) {
         Segmented(listOf("all" to "All", "files" to "Files", "links" to "Links", "audio" to "Audio"), kind, Modifier.padding(horizontal = 20.dp).fillMaxWidth(), stretch = true, plain = true) { kind = it }
         LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(0.8f).padding(top = 10.dp), state = scroll) {
             var month: String? = null
@@ -189,7 +189,7 @@ fun SearchSheet(base: String, title: String, onJump: (Entry) -> Unit, onDismiss:
     val scroll = rememberLazyListState()
     val near by remember(list) { derivedStateOf { (scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= scroll.layoutInfo.totalItemsCount - 4 } }
     LaunchedEffect(list, near, list.older, again) { if (asked.isNotEmpty() && (near || !list.loaded)) list.more() }
-    Sheet(onDismiss, title = "Search $title") {
+    Sheet(onDismiss, title = "Search $title", own = true) {
         // Ready to type in: the sheet has its own window, which takes the keyboard once it is there.
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(300); runCatching { focus.requestFocus() } }
@@ -208,7 +208,7 @@ fun SearchSheet(base: String, title: String, onJump: (Entry) -> Unit, onDismiss:
 fun PinsSheet(pins: Paged, items: List<Entry>, title: String, onJump: (Entry) -> Unit, onUnpin: (Entry) -> Unit, onDismiss: () -> Unit) {
     var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(pins, pins.older, again) { pins.more() }
-    Sheet(onDismiss, title = "Pinned messages") {
+    Sheet(onDismiss, title = "Pinned messages", own = true) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
             items.forEach { e ->
                 item(e.id) {

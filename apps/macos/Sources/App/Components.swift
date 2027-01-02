@@ -224,7 +224,8 @@ extension View {
     }
 }
 
-/// What a sheet holds, sized to it (up to most of a small screen, then it scrolls). Escape closes it.
+/// What a sheet holds, as tall as that is, up to a point and to what its window has room for (Float/SheetSize.swift): then it
+/// scrolls. Escape closes it.
 struct SheetBody<Content: View>: View {
     var width: CGFloat = 420
     @ViewBuilder var content: () -> Content
@@ -238,7 +239,7 @@ struct SheetBody<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(width: width, height: min(640, max(90, height)))
+        .sheetSize(width: width, height: min(640, max(90, height)))
         .background(Ui.background)
         .modifier(SheetManners())
     }
@@ -399,8 +400,7 @@ struct ToastHost: View {
     var says = true
 
     var body: some View {
-        VStack {
-            Spacer()
+        AtFoot(foot: 84) {
             if let text = toast.text {
                 HStack(spacing: 12) {
                     Text(text).type(Txt.label.color(.white)).multilineTextAlignment(.leading)
@@ -411,7 +411,6 @@ struct ToastHost: View {
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(Ui.plate.opacity(0.97), in: Shapes.container)
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
-                .padding(.horizontal, 24).padding(.bottom, 84)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

@@ -234,6 +234,17 @@ targets:
       - path: Sources/Core
       - path: Sources/Look
       - path: Sources/Menu
+      - path: Sources/Float
+      - path: Sources/App
+        includes: [Components.swift]
+      - path: Sources/Chats
+        includes: [FootButtons.swift]
+      - path: ../apple/Shared/App
+        group: Apple
+        includes: [Parts.swift, Toast.swift]
+      - path: ../apple/Shared/Home
+        group: Apple
+        includes: [UsageRings.swift, ModelParts.swift]
       - path: Sources/Computer/Kit
       - path: Sources/Settings/Kit
       - path: ../apple/Shared/Core

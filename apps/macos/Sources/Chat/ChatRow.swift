@@ -29,6 +29,8 @@ struct ChatMessageRow: View, Equatable {
     var spoken = false
 
     @State private var picking = false
+    /// What the thread shows of the height it is in, where that is not all of it.
+    @State private var seen: ClosedRange<CGFloat>?
 
     nonisolated static func == (a: ChatMessageRow, b: ChatMessageRow) -> Bool {
         a.e == b.e && a.first == b.first && a.last == b.last && a.group == b.group && a.silicon == b.silicon && a.names.stamp == b.names.stamp
@@ -79,7 +81,7 @@ struct ChatMessageRow: View, Equatable {
             if group && !mine && first {
                 Text(verbatim: sender?.label ?? "Someone").type(Txt.tiny.size(11.5)).padding(.leading, showAvatar ? 46 : 12).padding(.bottom, 2)
             }
-            BesideBubble(mine: mine) {
+            BesideBubble(mine: mine, seen: seen) {
                 HStack(alignment: .bottom, spacing: 6) {
                     if mine { pin }
                     if showAvatar {
@@ -92,6 +94,7 @@ struct ChatMessageRow: View, Equatable {
                 }
                 if (over || picking) && !selecting { ChatTools(e: e, acts: acts, on: on, picking: $picking) }
             }
+            .background { if over && !selecting { InSight { seen = $0 } } }
             if !e.reactions.isEmpty {
                 ChatReactions(list: e.reactions, mine: mine, enabled: !selecting) { r in on.react(e, ChatActs.tapped(r)) }
                     .accessibilityAction(named: "Who reacted") { on.act(.reactions, e) }
@@ -171,6 +174,8 @@ extension ChatHandlers {
 /// where there is no room left.
 private struct BesideBubble: Layout {
     var mine: Bool
+    /// The height that is in sight, from the bubble's top, when not all of the bubble is.
+    var seen: ClosedRange<CGFloat>?
 
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let bubble = subviews.first else { return .zero }
@@ -184,8 +189,11 @@ private struct BesideBubble: Layout {
         bubble.place(at: CGPoint(x: mine ? b.maxX - s.width : b.minX, y: b.minY), proposal: ProposedViewSize(s))
         guard subviews.count > 1 else { return }
         let t = subviews[1].sizeThatFits(.unspecified)
+        // In the middle of what is in sight of it.
+        let top = max(0, seen?.lowerBound ?? 0), foot = min(s.height, seen?.upperBound ?? s.height)
+        let y = Floating.middle(top, foot, t.height, in: seen ?? -.infinity ... .infinity)
         let x = mine ? max(b.minX, b.maxX - s.width - 6 - t.width) : min(b.maxX - t.width, b.minX + s.width + 6)
-        subviews[1].place(at: CGPoint(x: x, y: b.minY + (s.height - t.height) / 2), proposal: ProposedViewSize(t))
+        subviews[1].place(at: CGPoint(x: x, y: b.minY + y), proposal: ProposedViewSize(t))
     }
 }
 

@@ -12,8 +12,8 @@ About three fifths of what the Mac app is made of is here.
 | Folder | What is there |
 | --- | --- |
 | `Shared/Core` | The sign-in, the API and its streams, the models, drafts, settings, the rules of calls |
-| `Shared/Look` | Colours, icons, shapes, pictures, creatures, how words are set |
-| `Shared/App` | The list of chats as it is kept (`Repo`), signing in, who is at work, contacts, short messages on screen |
+| `Shared/Look` | Colours, icons, shapes, pictures, creatures, how words are set, and where what floats goes so that no edge cuts it (`Floating`) |
+| `Shared/App` | The list of chats as it is kept (`Repo`), signing in, the accounts on this device (`Accounts`), who is at work, contacts, short messages on screen |
 | `Shared/Chat` | A chat (`ChatModel`), its messages and what can be done with them, emoji and finding them by what they mean (`EmojiFinder`, with the web's `vendor/emoji/emoji.find`), GIFs, stickers and making them, files, requests, what a silicon adds to it |
 | `Shared/Calls` | A call from ringing to the end (`Calls`), its sound and pictures (`CallMedia`), moving one to another device |
 | `Shared/Silicon` | A silicon's pages (General, Models, Apps, Prompts and DNA, Logs), sharing it, and making one |

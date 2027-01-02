@@ -58,15 +58,12 @@ struct ConnectSheet: View {
     private var ways: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("What do you want to use it with?").type(Txt.body.color(Ui.secondary))
-            ScrollView {
-                Card {
-                    let all = provider.choices
-                    ForEach(all) { w in
-                        ListRow(w.label, icon: w.method == "api_key" ? Ph.key : w.method == "local" ? Ph.desktop : Ph.userCircle, chevron: true, divider: w != all.last, action: { way = w; round += 1 })
-                    }
+            Card {
+                let all = provider.choices
+                ForEach(all) { w in
+                    ListRow(w.label, icon: w.method == "api_key" ? Ph.key : w.method == "local" ? Ph.desktop : Ph.userCircle, chevron: true, divider: w != all.last, action: { way = w; round += 1 })
                 }
             }
-            .frame(maxHeight: 420).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -271,7 +268,7 @@ struct TrySheet: View {
             }
             .padding(12)
         }
-        .frame(width: 520, height: 520).background(Ui.background)
+        .sheetSize(width: 520, height: 520).background(Ui.background)
         .background { Button("") { close() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         .task { await load() }
         .onDisappear { if let key { Task { _ = try? await Beetle.api.delete("/api/home/chats/\(key.enc)") } } }

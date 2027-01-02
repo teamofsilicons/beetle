@@ -9,25 +9,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Who rings for a call coming in, and a call moved between a carbon's devices. */
+/** Whether a call coming in rings here, and a call moved between a carbon's devices. */
 class CallsTest {
-    @Test fun `without Ring's app, Beetle rings`() {
-        assertTrue(ringsHere(null, null, null))
-        assertTrue("kept from when it was here", ringsHere(null, null, "100:ring"))
+    @Test fun `calls ring here until that is turned off here`() {
+        assertTrue("nothing chosen is not off", ringsHere(null))
+        assertTrue(ringsHere(true))
+        assertFalse(ringsHere(false))
     }
 
-    @Test fun `with Ring's app, Ring rings until Beetle says otherwise`() {
-        assertFalse(ringsHere(null, 100, null))
-        assertFalse(ringsHere(null, 100, "100:ring"))
-    }
-
-    @Test fun `Ring's app here and signed out, Beetle rings`() = assertTrue(ringsHere(null, 100, "100:beetle"))
-
-    @Test fun `what was said of an install that is gone says nothing of a new one`() = assertFalse(ringsHere(null, 200, "100:beetle"))
-
-    @Test fun `the carbon's own choice wins`() {
-        assertTrue(ringsHere(true, 100, "100:ring"))
-        assertFalse(ringsHere(false, null, null))
+    @Test fun `the switch says what it does, and nothing of another app`() {
+        for (on in listOf(true, false)) assertFalse(ringsWords(on).contains("Silicon Ring"))
     }
 
     private val scout = OnCall(ringid = "r1", state = "active", with = Who(id = "si:scout", name = "Scout"), client = "ios-1")

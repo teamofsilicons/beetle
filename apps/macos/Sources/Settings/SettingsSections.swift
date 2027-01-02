@@ -129,7 +129,7 @@ struct CallSettings: View {
         let who = Beetle.store.owner, agreed = prefs.agreedToCalls(who)
         SectionLabel("On this Mac")
         Card {
-            ListRow("Ring on this Mac", detail: Calls.ringInstalled && !Beetle.calls.ringsHere ? "The Silicon Ring app rings for you" : "Off: a call rings on your other devices", divider: false, trailing: {
+            ListRow("Ring on this Mac", detail: WhoRings.words(Beetle.calls.ringsHere), divider: false, trailing: {
                 Toggler("Ring on this Mac", on: Binding { Beetle.calls.ringsHere } set: { prefs.ringHere = $0 })
             }).setting("rings")
         }

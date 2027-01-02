@@ -64,7 +64,7 @@ struct ChatsScreen: View {
             if repo.railLoaded && repo.items.isEmpty {
                 Empty(Ph.chatCircle, "No chats yet", "Start one with a silicon or a person.") {
                     HStack(spacing: 8) {
-                        Btn("New chat", look: .primary, icon: Ph.notePencil) { nav.go(.newChat) }
+                        Btn("New chat", look: .primary, icon: Ph.plus) { nav.go(.newChat) }
                         // Members have a Home here and make silicons; a guest talks to the ones they were invited to.
                         if repo.me?.member == true { Btn("New silicon", look: .secondary, icon: Ph.plus) { nav.go(.newSilicon(resume: nil)) } }
                     }
@@ -83,7 +83,7 @@ struct ChatsScreen: View {
             }
         }
         .listStyle(.plain)
-        .safeAreaInset(edge: .bottom, spacing: 0) { SettingsFoot() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UsageFoot() }
         .scrollContentBackground(.hidden)
         .background(Ui.background)
         .environment(\.defaultMinListRowHeight, 1)
@@ -118,7 +118,10 @@ struct ChatsScreen: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .topBarLeading) { AccountButton() }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if pins.count > 1 && filter.isEmpty { EditButton() }
+                Button { Feel.tap(); nav.go(.settings) } label: { PhIcon(Ph.gearSix, size: 21) }.accessibilityLabel("Settings")
                 if repo.railDM || repo.me?.member == true || !repo.hidden.isEmpty {
                     Menu {
                         if repo.railDM {
@@ -135,9 +138,6 @@ struct ChatsScreen: View {
                     } label: { PhIcon(Ph.plus, size: 21) }
                     .accessibilityLabel("New")
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if pins.count > 1 && filter.isEmpty { EditButton() }
             }
         }
     }

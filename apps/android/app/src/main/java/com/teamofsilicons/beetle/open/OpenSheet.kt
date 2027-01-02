@@ -58,7 +58,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -172,7 +171,8 @@ fun OpenSheet(opener: Opener) {
         // page's height: the bar stays where it was and what is typed stays in view.
         val density = LocalDensity.current
         val room = LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(density) - WindowInsets.ime.getBottom(density)
-        val height = (with(density) { room.toDp() } - 30.dp).coerceAtLeast(160.dp)
+        val free = with(density) { room.toDp() }
+        val height = (free - 30.dp).coerceAtLeast(minOf(free, 160.dp)).coerceAtLeast(0.dp)
         Column(Modifier.fillMaxWidth().height(height).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))) {
             key(ask) { OpenPage(ask, opener, dark, look, close) }
         }
@@ -360,7 +360,7 @@ private fun ColumnScope.OpenPage(ask: OpenAsk, opener: Opener, dark: Boolean, lo
         plan.icons.forEach { b -> BarIcon(OpenIcons.of(b.icon), b.label, look, enabled = !b.disabled) { act(b.what) } }
         if (plan.more.isNotEmpty()) Box {
             BarIcon(OpenIcons.of("dots-three"), "More", look) { menu = true }
-            DropdownMenu(menu, { menu = false }, containerColor = look.bg) {
+            com.teamofsilicons.beetle.ui.Menu(menu, { menu = false }, color = look.bg) {
                 plan.more.forEach { b ->
                     DropdownMenuItem(
                         text = { Text(b.label, style = Type.body.copy(color = look.ink)) },
