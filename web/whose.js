@@ -26,7 +26,7 @@ let turns = 0;
 const putAway = new Set();
 export const account = () => id;
 export const turn = () => turns;
-// fn() runs as another account takes the page over: what was kept of the one before goes.
+// fn(was) runs as another account takes the page over: what was kept of the one before (`was`) goes.
 export const onSwitch = (fn) => { putAway.add(fn); };
 // Who the page is for, once Beetle said it, or from now on.
 export function be(next) {
@@ -36,7 +36,7 @@ export function be(next) {
   id = to;
   if (!was) return;                          // "/": now it is known whose it is, and nothing was anybody else's
   turns += 1;
-  for (const fn of putAway) { try { fn(); } catch (e) { console.error(e); } }
+  for (const fn of putAway) { try { fn(was); } catch (e) { console.error(e); } }
 }
 
 // Its page: "/@alex.acme/#/s/pebble".

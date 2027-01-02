@@ -4,7 +4,7 @@ import { api, h, icon, avatar, modal, oops, orgAvatar, toast, when } from './ui.
 import { tightest, usageRings } from './home.js';
 import { trouble } from './foot-say.js';
 import { every, pick } from './hub-parts.js';
-import { inviteDialog } from './org-invite.js';
+import { inviteTo } from './org-share.js';
 import { act, known, livePage } from './org-data.js';
 import { bare, faceOf, list, oneHome, plural } from './org-parts.js';
 import { chosenChips, named, pickWho, runs } from './org-who.js';
@@ -33,11 +33,11 @@ function waitingFor(ctx, { invites, owners }) {
 
 // ---------- the overview (#/org) ----------
 
-const number = (n, label) => h('div', { class: 'org-number' }, h('b', {}, n.toLocaleString()), h('small', {}, label));
+export const number = (n, label) => h('div', { class: 'org-number' }, h('b', {}, n.toLocaleString()), h('small', {}, label));
 export function overviewPage(ctx, box, t) {
   const { org, can, account } = ctx.me;
   const sees = can.activity === 'all' || can.activity === 'teams';
-  const page = livePage(ctx, box, { still: t.still, from: { org: '/api/org', members: '/api/org/members', invites: can.invite && '/api/org/invites', activity: sees && '/api/org/activity', owners: can.owners && '/api/org/owners' }, draw: (d) => {
+  const page = livePage(ctx, box, { still: t.still, from: { org: '/api/org', members: '/api/org/members', invites: can.invite && '/api/org/invites', activity: sees && '/api/org/activity', owners: can.owners ? '/api/org/owners' : { path: '/api/org/owners', or: null } }, draw: (d) => {
     const { counts, me } = d.org;
     const silicons = ours(ctx);
     const people = d.members.members;
@@ -50,7 +50,7 @@ export function overviewPage(ctx, box, t) {
     const calls = (d.activity?.by_day || []).reduce((n, x) => n + x.calls, 0);
     return [
       h('div', { class: 'org-top' }, orgAvatar(org, 'xl'), h('div', { class: 'org-top-words' }, h('h2', {}, org.name), h('p', {}, facts), h('p', {}, `You’re ${{ owner: 'an owner', admin: 'an admin', member: 'a member' }[org.role]}, as ${bare(account.id)}.`)),
-        h('div', { class: 'org-top-acts' }, can.invite ? h('button', { class: 'btn', type: 'button', 'data-key': 'invite', onclick: () => inviteDialog({ me: ctx.me }).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people') : null,
+        h('div', { class: 'org-top-acts' }, can.invite ? h('button', { class: 'btn', type: 'button', 'data-key': 'invite', onclick: () => inviteTo(ctx).then((n) => n && page.again()) }, icon('user-plus'), 'Invite people') : null,
           can.make || can.ask ? h('button', { class: 'btn primary', type: 'button', 'data-key': 'new', onclick: () => ctx.go('#/new') }, icon('sparkle'), can.make ? 'New silicon' : 'Ask for a silicon') : null)),
       waiting.length ? [head('Waiting for you'), h('div', { class: 'hub-card' }, waiting)] : null,
       head('Silicons', more(ctx, 'All silicons', '#/org/silicons')),
@@ -79,7 +79,7 @@ export function siliconsPage(ctx, box, t) {
     const who = (s) => (s.use?.who === 'everyone' || (!s.use?.who && d.org.settings?.use !== 'chosen') ? 'Everyone' : s.for || 'Only owners and admins');
     const toAll = (label, action, some) => (some.length > 1 ? act(label, () => every(ctx, action, some, page.show), { kind: 'ghost', key: action }) : null);
     return [
-      can.settings ? [h('div', { class: 'hub-card' }, h('div', { class: 'hub-row' }, h('span', { class: 'hub-words' }, h('b', {}, 'New silicons are for'), h('small', {}, 'Each one can be changed by itself. Owners and admins can always use all of them.')),
+      can.settings ? [h('div', { class: 'hub-card' }, h('div', { class: 'hub-row pick-below' }, h('span', { class: 'hub-words' }, h('b', {}, 'New silicons are for'), h('small', {}, 'Each one can be changed by itself. Owners and admins can always use all of them.')),
         changes(pick([['everyone', `Everyone in ${org.name}`], ['chosen', 'Only who I choose']], d.org.settings?.use || 'everyone', async (use) => { const was = d.org; page.set('org', { ...was, settings: { ...was.settings, use } }); try { await api('/api/org/settings', { method: 'PATCH', body: { use } }); toast('Saved.'); } catch (e) { page.set('org', was); oops(e); } }, { label: 'New silicons are for', key: 'use' }))))] : null,
       asked.length ? [head(can.settings ? 'Waiting for an answer' : 'You asked for'), h('div', { class: 'hub-card' }, asked.map((r) => askRow(ctx, r)))] : null,
       head('Silicons', toAll('Start all', 'resume', mine.filter((s) => ready(s) && !running(s))), toAll('Pause all', 'pause', mine.filter((s) => ready(s) && running(s))),
@@ -117,12 +117,27 @@ async function bring(ctx, s, page) {
 
 // ---------- who may see and change the Home (#/org/home) ----------
 
-const RIGHTS = [
+export const RIGHTS = [
   ['home', 'See the Home', 'Its model accounts by name, its silicons and its models. Not how much is used.', 'eye'],
   ['usage', 'See usage', 'Limits, and how much is used.', 'gauge'],
   ['configure', 'Change the Home', 'Connect and remove model accounts, and choose models. Includes the two above.', 'sliders-horizontal'],
   ['make', 'Make silicons', 'And look after the ones they made.', 'sparkle'],
 ];
+const open = new Set();                                     // the rights whose people are shown
+// Who has a right now, with the reason: owners and admins, and the people and teams it was given to. Who may change the Home sees it and its usage too.
+function whoNow(page, right, { rights, teams, people }) {
+  const given = [rights[right], ...(right === 'home' || right === 'usage' ? [rights.configure] : [])];
+  const why = (p) => {
+    if (runs(p)) return ROLE[p.role];
+    if (right === 'make' && (p.teams || []).some((x) => x.admin)) return 'Team admin';
+    if (given.some((g) => g.people.includes(p.uuid))) return 'Chosen';
+    return teams.find((x) => given.some((g) => g.teams.includes(x.id)) && x.members.includes(p.uuid))?.name || '';
+  };
+  const now = people.map((p) => [p, why(p)]).filter(([, y]) => y);
+  const on = open.has(right);
+  return h('div', { class: 'who-now' }, h('button', { class: 'btn sm ghost', type: 'button', 'data-key': `now:${right}`, 'aria-expanded': String(on), onclick: () => { if (on) open.delete(right); else open.add(right); page.show(); } }, icon(on ? 'caret-down' : 'caret-right'), `${plural(now.length, 'person', 'people')} now`),
+    on ? h('ul', {}, now.map(([p, y]) => h('li', {}, faceOf(p, 'xs'), h('span', {}, p.name), h('small', {}, y)))) : null);
+}
 export function rightsPage(ctx, box, t) {
   const { org } = ctx.me;
   livePage(ctx, box, { still: t.still, from: { org: '/api/org', teams: '/api/org/teams', members: '/api/org/members' }, draw: (d, page) => {
@@ -147,7 +162,8 @@ export function rightsPage(ctx, box, t) {
         const give = async () => { const got = await pickWho({ title: `Who can ${title[0].toLowerCase()}${title.slice(1)}?`, text: right === 'make' ? MADE_IN : '', teams, people, value, always: (m) => (runs(m) ? `${ROLE[m.role]}, always` : '') }); if (got) await save(right, got); };
         return h('div', { class: 'hub-row who-right', 'data-setting': right }, icon(mark, 'hub-lead'), h('div', { class: 'hub-words' }, h('b', {}, title), h('small', {}, about),
           chosenChips({ value, teams, people, add: give, without: (kind, id) => save(right, { ...value, [kind]: value[kind].filter((x) => x !== id) }) }),
-          right === 'make' && named(value, teams, people).length ? h('small', {}, MADE_IN) : null));
+          right === 'make' && named(value, teams, people).length ? h('small', {}, MADE_IN) : null,
+          whoNow(page, right, { rights, teams, people })));
       })),
     ];
   } });

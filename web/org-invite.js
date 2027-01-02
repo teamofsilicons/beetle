@@ -209,12 +209,12 @@ export const linkWords = (l, { gives = true } = {}) => [
 ].filter(Boolean).join(' · ');
 
 // The link itself: to copy, to share where the device can, and as a QR code.
-export function linkMade(url, { text = '', name = '' } = {}) {
+export function linkMade(url, { text = '', name = '', title = `Join ${name} on Beetle` } = {}) {
   const field = h('input', { class: 'input mono', readonly: true, value: url, 'aria-label': 'The link', onfocus: (e) => e.target.select() });
   const code = h('div', { class: 'link-qr', hidden: true });
   const show = h('button', { class: 'btn sm', type: 'button', 'aria-expanded': 'false', onclick: () => { if (!code.firstChild) code.append(qrCode(url, `QR code of the link to ${name}`)); code.hidden = !code.hidden; show.setAttribute('aria-expanded', String(!code.hidden)); } }, icon('qr-code'), 'QR code');
   return h('div', { class: 'link-made' }, h('div', { class: 'link-line' }, field, h('button', { class: 'btn primary', type: 'button', onclick: () => copy(url) }, 'Copy')), text ? h('p', { class: 'field-hint' }, text) : null,
-    h('div', { class: 'row wrap' }, navigator.share ? h('button', { class: 'btn sm', type: 'button', onclick: () => navigator.share({ url, title: `Join ${name} on Beetle` }).catch(() => {}) }, icon('share-network'), 'Share') : null, show), code);
+    h('div', { class: 'row wrap' }, navigator.share ? h('button', { class: 'btn sm', type: 'button', onclick: () => navigator.share({ url, title }).catch(() => {}) }, icon('share-network'), 'Share') : null, show), code);
 }
 
 // The same in a dialog, from anywhere in an organization.

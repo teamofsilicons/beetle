@@ -5,6 +5,7 @@ import { api, h, avatar, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
 import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
+import * as loudness from './loudness.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
 import * as devices from './devices.js';
@@ -14,6 +15,8 @@ import { homePage } from './home.js';
 import { defaultDnaPage } from './default-dna.js';
 import { every, note, toggle, pick, seg } from './hub-parts.js';
 import { ORG_SECTIONS } from './org-sections.js';
+import * as celebrations from './celebrate-settings.js';
+import { ownActivity } from './org-activity.js';
 import { readAll, asText, asJson, fileName, download } from './chat-save.js';
 
 const enc = encodeURIComponent;
@@ -26,10 +29,11 @@ export const groupsFor = (ctx) => [['', ''], ['org', ctx.me.org?.name || ''], ['
 
 // ---------- General ----------
 
-function general() {
+function general(ctx, t) {
   return [
     ['Look', [
       { id: 'text', title: 'Text size', about: 'Of the words in your chats.', words: 'font bigger smaller zoom letters appearance', prefs: ['text'], end: () => seg(prefs.SIZES, prefs.get('text'), (v) => prefs.set({ text: v }), { label: 'Text size' }) },
+      ...celebrations.rows(t),
     ]],
     ['Writing', [
       pref('enter', { title: 'Return sends', about: prefs.get('enter') ? 'Shift Return starts a new line.' : `Return starts a new line. ${CMD} Return sends.`, words: 'enter key send new line composer keyboard' }),
@@ -63,15 +67,17 @@ function notifications(ctx, t) {
   const q = chatsFor.trim().toLowerCase();
   const shown = q ? chats.filter((it) => `${it.title} ${it.id || ''}`.toLowerCase().includes(q)) : chats;
   const off = chats.filter((it) => it.muted).length;
+  const both = loudness.has(ctx);                           // the account has quiet hours of its own then: those of this browser only go on where they are used
   return [
+    ...loudness.groups(ctx, t),
     ['In this browser', [
       supported ? { id: 'notify', title: 'Notifications', about: globalThis.Notification?.permission === 'denied' ? 'This browser is blocking them. Allow notifications for this page in its site settings.' : 'For messages and calls that come while you’re elsewhere.', words: 'alerts banners push',
         end: () => toggle(notify.isOn(), async (on) => { const ok = await turn(on); t.redraw(); return ok; }, { label: 'Notifications', key: 'notify' }) }
         : { id: 'notify', title: 'Notifications', about: 'This browser can’t show them. Beetle’s app can.', words: 'alerts', href: '#/settings/updates' },
       supported ? pref('words', { title: 'Show what they say', about: 'Off: only who wrote.', words: 'preview message text privacy' }) : null,
       pref('sound', { title: 'Sound', about: 'When a message comes in.', words: 'noise ping mute silent' }),
-      pref('still', { title: 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
-      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
+      both && !still ? null : pref('still', { title: both ? 'Quiet hours in this browser' : 'Quiet hours', about: 'Messages come without a sound or a notification. Calls, and questions that wait for you, still do.', words: 'do not disturb night sleep schedule focus dnd' }),
+      still ? { id: 'stillFrom', prefs: ['stillFrom', 'stillTo'], below: true, title: 'From and to', words: 'quiet hours time', end: () => h('span', { class: 'hub-times' }, time('stillFrom', 'From'), 'to', time('stillTo', 'To')) } : null,
     ]],
     phone.installed() ? ['Your phone', [
       { id: 'phone', title: 'Keep my phone quiet while I’m at a computer', about: 'What you haven’t read reaches it when you leave.', words: 'quiet phone notify mobile', end: () => toggle(quiet, async (on) => { const ok = await phoneHears(on ? 'waits' : 'always'); t.redraw(); return ok; }, { label: 'Keep my phone quiet while I’m at a computer', key: 'phone' }) },
@@ -231,8 +237,8 @@ function help() {
 
 const looksAt = (ctx, t) => { ctx.onLeave(phone.onChange(t.redraw)); if (!phone.state()) phone.load(); };
 export const SECTIONS = [
-  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard', groups: general },
-  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
+  { id: 'general', group: '', label: 'General', icon: 'sliders-horizontal', words: 'look writing keyboard celebrations', groups: general, open: (ctx, t) => celebrations.load(t) },
+  { id: 'notifications', group: '', label: 'Notifications', icon: 'bell', words: 'alerts sounds mute quiet', groups: notifications, open: (ctx, t) => { looksAt(ctx, t); loudness.open(ctx, t); here.systemState().then((s) => { system = s; if (s === 'ask') t.redraw(); }); } },
   { id: 'calls', group: '', label: 'Calls', icon: 'phone', words: 'ring video camera recording', groups: calls, open: (ctx, t) => lookForCameras(t) },
   { id: 'storage', group: '', label: 'Storage', icon: 'hard-drives', words: 'space files export save', groups: storage, open: (ctx, t) => measure(t) },
   { id: 'home', group: 'silicons', label: 'Home', icon: 'house-simple', words: 'ai accounts usage limits claude chatgpt models', has: (ctx) => ctx.me.can?.home ?? ctx.me.member, under: (ctx) => (ctx.me.can?.settings ? 'org-home' : ''), whole: true, page: (ctx, box) => homePage(ctx, box),
@@ -253,6 +259,7 @@ export const SECTIONS = [
       ...(phone.state()?.devices || []).filter((d) => d.computer).map((d) => ({ id: d.id, title: `What silicons may do on ${d.name}`, words: 'permissions allow deny terminal files screen control clipboard apps' })),
     ] },
   { id: 'account', group: 'account', label: 'Account', icon: 'user-circle', words: 'profile sign out name photo', groups: account, open: (ctx, t) => readAccess(t) },
+  { id: 'privacy', group: 'account', label: 'Privacy', icon: 'lock-simple', words: 'what admins see about me activity', has: (ctx) => !!ctx.me.org, page: ownActivity },
   { id: 'devices', group: 'account', label: 'Devices', icon: 'devices', words: 'phone tablet computer', page: (ctx, box, t) => ctx.onLeave(devices.mount(box, { at: t.at, titled: t.titled })),
     things: () => [
       { id: 'every', title: 'All devices at once', about: 'Who may use a part on every device.', words: 'permissions location calendar contacts photos everyone' },

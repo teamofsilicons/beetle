@@ -60,3 +60,5 @@ const where = new Map([ZONES, OLD].flatMap((t) => Object.entries(t).flatMap(([co
 export const countryOf = (zone) => where.get(zone) || null;
 // A zone as we may say it: one that there is, by its name, or null.
 export const zoneOf = (zone) => (where.has(zone) ? zone : null);
+// And a time zone of each country, the first of its list: for the day it is there (celebrations-admin.js).
+export const ZONE_OF = Object.fromEntries(Object.entries(ZONES).map(([country, zones]) => [country, zones.split(' ')[0]]));

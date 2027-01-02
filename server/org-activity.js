@@ -3,7 +3,8 @@
 //
 //   data/org-activity/<org_id>/<day>.jsonl   one line for each person, kind of device, silicon and day (UTC):
 //     { who, uuid, device, app, silicon, sent, got, calls, seconds, first, last }      `silicon` null: Beetle was open. 90 days
-//   data/org-log/<org_id>/<month>.jsonl      { id, at, by: { uuid, id, name }, what, about, text }, newest last. 12 months
+//   data/org-log/<org_id>/<month>.jsonl      { id, at, by: { uuid, id, name }, what, about, text }, newest last. 12 months. Who `text`
+//     names besides `by` is in `about`: `person` (a uuid), `guest` or `who` (an id), and `name`, as it was then
 //
 // Only what somebody does in Beetle in their work account is in either. What they do in their individual account isn't, whatever
 // device it is on, and neither is what a guest does in their own.
@@ -52,7 +53,7 @@ const lastDevice = new Map();              // uuid -> the kind of device they us
 // Counts something of a person in an organization. `add`: { sent, got, calls, seconds }. Anyone else isn't counted.
 export function count(account, { device, app, silicon = null, ...add } = {}) {
   const org = orgs.orgOf(account?.id);
-  if (!org || !account.uuid || (silicon && orgs.orgOf(`si:${silicon}`) !== org)) return;
+  if (!org || !account.uuid || !orgs.keeps(account) || (silicon && orgs.orgOf(`si:${silicon}`) !== org)) return;
   const kind = device || lastDevice.get(account.uuid) || 'web';
   if (device) lastDevice.set(account.uuid, device);
   const lines = linesOf(org, dayOf());
@@ -138,7 +139,9 @@ export const watch = (fn) => { listeners.add(fn); return () => listeners.delete(
 // One line of an organization's log. `by`: an account; `about`: { person: uuid, silicon: handle, team, link… }, what it can be filtered by.
 export function log(org, by, what, text, about = {}) {
   if (!orgs.ORG_ID.test(String(org))) return null;
-  const e = { id: id(8), at: now(), by: by ? { uuid: by.uuid, id: by.id, name: by.display_name || by.name || by.id } : null, what, about, text };
+  if (by && !orgs.keeps(by)) return null;
+  let e = { id: id(8), at: now(), by: by ? { uuid: by.uuid, id: by.id, name: by.display_name || by.name || by.id } : null, what, about, text };
+  for (const p of [about.guest && { id: about.guest, name: about.name }, about.who && { id: about.who, name: about.name }, ...Object.values(orgs.look(org)?.people || {})]) if (p && !orgs.keeps(p)) e = without(e, p, [p.name, p.id]);
   const file = path.join(logDir(org), `${e.at.slice(0, 7)}.jsonl`);
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -146,6 +149,18 @@ export function log(org, by, what, text, about = {}) {
   } catch (err) { console.error(`[beetle] The log of ${org} was not written: ${err.message}`); }
   for (const fn of listeners) { try { fn(org, e); } catch { /* its own trouble */ } }
   return e;
+}
+// A line as if somebody had never been named in it.
+const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function without(e, { uuid, id: who }, names) {
+  const about = { ...e.about };
+  if ((uuid && about.person === uuid) || [about.guest, about.who].includes(who)) for (const k of ['person', 'guest', 'who', 'name']) delete about[k];
+  const theirs = !!uuid && e.by?.uuid === uuid;
+  const all = [...new Set(names)].filter((n) => typeof n === 'string' && n.length > 1).sort((a, b) => b.length - a.length);
+  // Somebody else with the same name, who did it, goes on having done it.
+  const from = !theirs && e.by && all.includes(e.by.name) && e.text.startsWith(e.by.name) ? e.by.name.length : 0;
+  const text = all.length ? e.text.slice(0, from) + e.text.slice(from).replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${all.map(escaped).join('|')})(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'gu'), (_, at) => (at + from ? 'somebody' : 'Somebody')) : e.text;
+  return { ...e, by: theirs ? { uuid: null, id: null, name: 'Somebody' } : e.by, about, text };
 }
 // Beetle's own lines, newest first, older than the one named `before`, for which `may(line)` is true.
 export function logged(org, { before, limit = 100, may = () => true }) {
@@ -181,11 +196,11 @@ const SAYS = {
 // A line of it as one of Beetle's. An address in an invitation is never shown.
 export function fromOrganizations(org, e) {
   const look = orgs.look(org);
-  const named = (uuid) => look?.people?.[uuid]?.name || (uuid === 'invitation-recipient' ? 'Who was invited' : 'Somebody who left');
+  const named = (uuid, nobody = 'Somebody') => look?.people?.[uuid]?.name || orgs.left(org, uuid)?.name || (uuid === 'invitation-recipient' ? 'Who was invited' : nobody);
   const d = e.data || {};
-  const n = { by: named(e.actor), who: e.member ? named(e.member) : '', team: look?.teams?.[e.team]?.name || d.name || 'a team', org: orgs.nameOf(org) };
+  const n = { by: named(e.actor), who: e.member ? named(e.member, /^silicon\./.test(e.kind) ? 'a silicon' : undefined) : '', team: look?.teams?.[e.team]?.name || d.name || 'a team', org: orgs.nameOf(org) };
   const say = SAYS[e.kind];
-  const p = look?.people?.[e.actor];
+  const p = look?.people?.[e.actor] || orgs.left(org, e.actor);
   return {
     id: `o${e.id}`, at: new Date((e.occurred_at || 0) * 1000).toISOString(), by: { uuid: e.actor, id: p?.id || null, name: n.by }, what: e.kind,
     about: { ...(e.member ? { person: e.member } : {}), ...(e.team ? { team: e.team } : {}) },
@@ -193,9 +208,48 @@ export function fromOrganizations(org, e) {
   };
 }
 
+// Some of what is done in Beetle is in Organizations' log too, as what Beetle did there for it. Beetle's line says more, so it is the one
+// that is shown: `done(line)` says yes to a line of theirs that one of `ours` has already.
+const SAME = {
+  'org.made': (e) => e.kind === 'org.created',
+  'silicon.made': (e, l) => ['silicon.created', 'member.joined'].includes(e.kind) && !!l.about.uuid && e.member === l.about.uuid,
+  // By a link they are invited and accept in one step. Who joins again later joined twice.
+  'link.joined': (e, l) => ['invite.accepted', 'member.joined'].includes(e.kind) && e.member === l.about.person && Math.abs(e.occurred_at * 1000 - Date.parse(l.at)) < 10 * 60000,
+};
+export function already(org, may) {
+  const ours = logged(org, { limit: Infinity, may: (l) => !!SAME[l.what] && may(l) });
+  return (e) => ours.some((l) => SAME[l.what](e, l));
+}
+
+// Somebody of whom nothing may stay (org-forget.js): how much they used Beetle goes, and the log goes on without them. `names`: what they
+// are known to have been called.
+export function forgetPerson(who, names = []) {
+  flush();
+  lastDevice.delete(who.uuid);
+  const write = (file, lines) => { fs.writeFileSync(`${file}.tmp`, lines.map((l) => `${JSON.stringify(l)}\n`).join(''), { mode: 0o600 }); fs.renameSync(`${file}.tmp`, file); };
+  const filesOf = (root) => { try { return fs.readdirSync(path.join(config.dataDir, root), { recursive: true }).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(config.dataDir, root, f)); } catch { return []; } };
+  for (const file of filesOf('org-activity')) {
+    const lines = readJsonl(file, Infinity);
+    const rest = lines.filter((l) => l?.uuid !== who.uuid);
+    if (rest.length !== lines.length) write(file, rest);
+  }
+  for (const lines of days.values()) for (const [k, l] of lines) if (l.uuid === who.uuid) lines.delete(k);
+  const logs = filesOf('org-log').map((file) => [file, readJsonl(file, Infinity)]);
+  const called = [...names];
+  for (const [, lines] of logs) for (const e of lines) {
+    if (e.by?.uuid === who.uuid) called.push(e.by.name, e.by.id);
+    if (e.about?.person === who.uuid || [e.about?.guest, e.about?.who].includes(who.id)) called.push(e.about.name);
+  }
+  for (const [file, lines] of logs) {
+    const next = lines.map((e) => without(e, who, called));
+    if (next.some((e, i) => JSON.stringify(e) !== JSON.stringify(lines[i]))) write(file, next);
+  }
+}
+
 // ---------- kept so long ----------
 
 export function prune(at = Date.now()) {
+  orgs.pruneLeft(new Date(at - KEEP_MONTHS * 31 * DAY).toISOString());
   const oldest = dayOf(at - (KEEP_DAYS - 1) * DAY);
   const d = new Date(at);
   const month = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - KEEP_MONTHS, 1)).toISOString().slice(0, 7);

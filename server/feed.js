@@ -90,34 +90,39 @@ function hand(stream, event) {
   if (stream.closed) return;
   try { stream.sink(event); } catch (e) { console.error('[beetle] a phone could not take an event:', e); }
 }
-const send = (stream, event) => {
+const send = (stream, event, besides) => {
   if (stream.sink) { hand(stream, event); return; }
   if (!stream.main) { write(stream, `data: ${JSON.stringify(event)}\n\n`); return; }
-  if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...(event.type === 'message' ? { chat: chatOf(stream.hub, event.key) } : {}) })}\n\n`);
+  if (OTHERS.has(event.type)) write(stream, `data: ${JSON.stringify({ ...event, for: stream.hub.carbon, ...besides })}\n\n`);
 };
-function emit(hub, event, only) {
+// `besides`: what only the pages hear that are in another account of the same device.
+function emit(hub, event, only, besides) {
   let text = null;
-  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink || s.main) send(s, event); else write(s, text ||= `data: ${JSON.stringify(event)}\n\n`); }
+  for (const s of hub.streams) if (s.ready && (!only || only(s))) { if (s.sink || s.main) send(s, event, besides); else write(s, text ||= `data: ${JSON.stringify(event)}\n\n`); }
 }
-// A chat of an account whose list the page doesn't have: what a notification shows of it.
-function chatOf(hub, key) {
-  const i = hub.told?.items.get(key);
-  if (!i) return undefined;
-  const { kind, title, id: who, uuid, seed, pfp, muted } = JSON.parse(i);
-  return { key, kind, title, id: who || null, uuid: uuid || null, seed: seed || null, pfp: pfp || null, muted: !!muted };
+// The chat of a message, for a page that doesn't have that account's list: what a notification shows of it. `says`: the words as
+// the list has them.
+function chatOf(item, says) {
+  if (!item) return undefined;
+  const { key, kind, title, id: who, uuid, seed, pfp, muted } = item;
+  return { chat: { key, kind, title, id: who || null, uuid: uuid || null, seed: seed || null, pfp: pfp || null, muted: !!muted, says } };
 }
+const toldOf = (hub, key) => { const i = hub.told?.items.get(key); return i ? JSON.parse(i) : null; };
+// The same for a chat that comes into the list only with this message: the pages haven't been told of it yet.
+const newOf = async (hub, key) => (await current(hub).catch(() => null))?.list.find((i) => i.key === key) || null;
 // A chat on screen is seen while someone is there: one left open at an empty desk stays unread.
 const focused = (hub, cid) => [...hub.streams].some((s) => s.focus === cid && attention.sees(s));
 
 function open(session, tab, req, res, { says = false, beside = null } = {}) {
   res.writeHead(200, SSE);
   res.on('error', () => {});
-  const main = enter(session, { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), res, agent: req.headers?.['user-agent'], says, main: null, others: [], beside: !!beside });
+  const main = enter(session, { tab: TAB.test(String(tab || '')) ? String(tab) : id(6), res, agent: req.headers?.['user-agent'], says, main: null, others: [], blocked: new Set(), beside: !!beside });
   // A sign-in that ends (signed out on another page, or by Silicon Accounts) ends its streams too:
   // the page asks again, hears 401 and starts over, rather than going on hearing the carbon's events.
   const beat = setInterval(() => {
     if (!auth.signedIn(session)) { clearInterval(beat); res.destroy(); return; }
     for (const s of [...main.others]) if (!auth.signedIn(s.session)) part(s);
+    for (const s of main.blocked) auth.unblock(s, 300000).catch(() => {});
     write(main, ': keep\n\n');
   }, 25000);
   req.on('close', () => { clearInterval(beat); for (const s of [...main.others]) part(s); main.closed = true; leave(main.hub, main); });
@@ -126,7 +131,8 @@ function open(session, tab, req, res, { says = false, beside = null } = {}) {
 
 // Another account of the device joins the stream of the one in use. It goes on by itself when one of them can't.
 async function join(main, session) {
-  if (auth.blockedOf(session) || guard.rests(session.account)) return;
+  if (auth.blockedOf(session)) { main.blocked.add(session); return; }
+  if (guard.rests(session.account)) return;
   try { await orgs.ready(session); } catch (e) {
     if (e.code === 'not_in_organization') send(main, goneOf(session.account, 'removed'));
     return;
@@ -248,6 +254,20 @@ auth.onEnd(({ sid, account, why }) => {
     if (s.main) { send(s.main, goneOf(account, why)); part(s); continue; }
     if (!s.session.old) send(s, goneOf(account, why));
     s.res.end();
+  }
+});
+// Their organization doesn't allow an app Beetle needs: the same, but the sign-in is kept, and comes back into the stream as soon
+// as the app is allowed.
+auth.onBlocked(({ sid, account, app }) => {
+  for (const hub of app ? [hubs.get(account?.id)].filter(Boolean) : hubs.values()) for (const s of [...hub.streams]) {
+    if (s.sink || s.closed) continue;
+    if (!app) {
+      const session = !s.main && [...s.blocked].find((x) => x.sid === sid);
+      if (session) { s.blocked.delete(session); send(s, { type: 'accounts' }); join(s, session); }
+    } else if (s.session.sid === sid) {
+      if (!s.session.old) send(s.main || s, goneOf(account, 'blocked'));
+      if (s.main) { s.main.blocked.add(s.session); part(s); } else s.res.end();
+    }
   }
 });
 // The pages of a device read the list of its accounts again: one of them is something else now.
@@ -597,8 +617,8 @@ function onSilicon(hub, handle, e) {
   if (e.type === 'doing') { emit(hub, { type: 'doing', handle, doing: e.doing }); return; }
   if (hub.dm || e.carbon !== hub.carbon) return;    // over DM a chat's messages come from the DM feed
   const key = `s:${handle}`;
-  if (e.type === 'message' && e.entry?.role === 'user') emit(hub, { type: 'message', cid: null, key, entry: chats.localEvent(handle, e).entry });
-  else if (e.type === 'turn.end' && e.entry?.text) emit(hub, { type: 'message', cid: null, key, entry: e.entry });
+  if (e.type === 'message' && e.entry?.role === 'user') emit(hub, { type: 'message', cid: null, key, entry: chats.localEvent(handle, e).entry }, null, chatOf(toldOf(hub, key), chats.saysOf(e.entry)));
+  else if (e.type === 'turn.end' && e.entry?.text) emit(hub, { type: 'message', cid: null, key, entry: e.entry }, null, chatOf(toldOf(hub, key), chats.saysOf(e.entry)));
   else return;
   soon(hub);
 }
@@ -657,9 +677,10 @@ async function onMessage(hub, page, cid, key, code, only) {
   const changed = got.changed || (unseen && handedAgain(hub, cid, m));
   if (!changed && !only) for (const fn of hearing) fn(hub.session, { message: got.entry, key });
   settle(hub);
+  const besides = only ? { request: true } : chatOf(toldOf(hub, key) || await newOf(hub, key), social.lastOf(m, hub.session, rail.kept(hub.session, cid)?.participants).text);
   // `seen`: it is on screen somewhere, in front of them: nothing sounds for it anywhere.
   const seenNow = !only && !changed && got.entry.role !== 'user' && focused(hub, cid);
-  emit(hub, { type: 'message', cid, key, entry: changed ? { ...got.entry, changed: true } : got.entry, ...(changed ? { changed: true } : {}), ...(seenNow ? { seen: true } : {}) }, only);
+  emit(hub, { type: 'message', cid, key, entry: changed ? { ...got.entry, changed: true } : got.entry, ...(changed ? { changed: true } : {}), ...(seenNow ? { seen: true } : {}) }, only, besides);
   if (seenNow) { hub.unsaw.delete(cid); chats.markRead(signIn(hub), cid, [got.entry]); }    // it is on screen
   // On screen with nobody at it: read as soon as someone is, which may be before the list has it.
   else if (!only && !changed && got.entry.role !== 'user' && [...hub.streams].some((s) => s.focus === cid)) hub.unsaw.set(cid, got.entry);

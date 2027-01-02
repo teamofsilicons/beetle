@@ -16,6 +16,7 @@ import * as asking from './measure-asking.js';
 import { ALWAYS, CAME, DEVICE, EVENTS, LIST, MARKS, RECORDS } from './measure-list.js';
 import * as people from './measure-people.js';
 import * as measure from './measure.js';
+import * as orgs from './orgs.js';
 import { HttpError, bad } from './util.js';
 
 const QUIET = 30 * 60e3;                   // no word for this long: the session is over
@@ -74,8 +75,8 @@ const settledFor = (why) => (why === 'age' || why === 'organization' ? why : nul
 // `on`: how the switch in Settings stands. `settled`: why there is no switch: 'not_here' (this Beetle counts nothing, or not
 // yet), 'age' (the age step was not passed), 'organization' (its owner turned it off for everyone); on our site also 'browser'
 // (it asks not to be tracked). `some`: something was counted before.
-function answerWith(settled, card, on, counting, { where = 'card', some = false, text = {} } = {}) {
-  return { card: settled ? null : card, counting: !settled && counting, on: !settled && on, settled, words: asking.WORDS, text: { card: settled || !card ? null : asking.words(where, card, some), settings: asking.settings(!settled && on), ...text } };
+function answerWith(settled, card, on, counting, { where = 'card', some = false, org = null, text = {} } = {}) {
+  return { card: settled ? null : card, counting: !settled && counting, on: !settled && on, settled, words: asking.WORDS, text: { card: settled || !card ? null : asking.words(where, card, some), settings: asking.settings(!settled && on, org), ...text } };
 }
 // The same for a visitor of our site, whose answer is in their browser. `choices`: what the foot of the page opens, whatever
 // was answered: how it stands now, and the card once more.
@@ -99,7 +100,12 @@ function stateFor({ session, req, res, zone }) {
   if (p && zone !== undefined && p.first !== first) { p.first = first; people.save(p); }      // they are somewhere else now
   const now = p || { first };
   const why = asking.silence(account, now);
-  return answerWith(ready ? settledFor(why) || (why === 'nobody' ? 'not_here' : null) : 'not_here', asking.accountCard(account, now), !why, measure.maySay(account), { some: !!p?.sent });
+  return answerWith(ready ? settledFor(why) || (why === 'nobody' ? 'not_here' : null) : 'not_here', asking.accountCard(account, now), !why, measure.maySay(account), { some: !!p?.sent, org: whereAtWork(account) });
+}
+// The name of their organization, for the words in Settings. Beetle's own team needs none: theirs does see what is counted.
+function whereAtWork(account) {
+  const { account: kind, who } = people.whose(account);
+  return kind === 'work' && who !== 'team' ? orgs.nameOf(orgs.orgOf(account.id)) : null;
 }
 
 // ---------- sessions ----------

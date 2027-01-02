@@ -459,6 +459,30 @@ export function forget(handle) {
   write(d);
 }
 
+// Whoever asked to talk to a silicon and goes from Beetle waits no more. Answers the names they gave.
+export function forgetAsked({ uuid, id: whose }) {
+  const d = read();
+  const theirs = d.asked.filter((a) => a.who.uuid === uuid || a.who.id === whose);
+  if (theirs.length) { d.asked = d.asked.filter((a) => !theirs.includes(a)); write(d); }
+  return theirs.map((a) => a.who.name);
+}
+// Somebody of whom nothing may stay (org-forget.js): the links they made to an organization's silicons go, and that they let somebody
+// in. That they are a guest themself ends with `removeGuest`. Answers the names they had.
+export function forgetPerson({ uuid, id: whose }) {
+  const d = read();
+  const names = [];
+  const is = (x) => !!x && ((!!x.uuid && x.uuid === uuid) || x.id === whose);
+  const theirs = d.invites.filter((i) => is(i.by));
+  d.invites = d.invites.filter((i) => !theirs.includes(i));
+  names.push(...theirs.map((i) => i.by.name));
+  for (const list of Object.values(d.guests)) for (const [id_, g] of Object.entries(list)) {
+    if (id_ === whose) names.push(g.name);
+    if (is(g.by)) { names.push(g.by.name); delete g.by; }
+  }
+  if (names.length) write(d);
+  return names;
+}
+
 // The silicon a request began with, read again: null when it was removed while another service was
 // asked, or removed and made again with its id (another one: its own uuid and time it was made).
 function stillHere(spec) {
@@ -479,7 +503,7 @@ function letIn(d, spec, account, via, by = null, self = false) {
   spec.guests = cur.guests;
   d.guests[spec.handle] = d.guests[spec.handle] || {};
   if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via, ...(by ? { by: { uuid: by.uuid || null, id: by.id, name: by.name || by.id } } : {}) };
-  if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', self && by ? `${account.name || account.id} came in by ${by.name || by.id}’s link, to ${spec.displayName || spec.id}.` : `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id });
+  if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', self && by ? `${account.name || account.id} came in by ${by.name || by.id}’s link, to ${spec.displayName || spec.id}.` : `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id, name: account.name || account.id });
   return fresh;
 }
 
@@ -655,7 +679,7 @@ export function removeGuest(session, spec, carbon, origin) {
   const d = read();
   const name = d.guests[spec.handle]?.[v]?.name || v;
   if (d.guests[spec.handle]) { delete d.guests[spec.handle][v]; write(d); }
-  if (was && isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'guest.out', `${session.account.display_name || session.account.id} took ${name} out of ${spec.displayName || spec.id}.`, { silicon: spec.handle, guest: v });
+  if (was && isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'guest.out', `${session.account.display_name || session.account.id} took ${name} out of ${spec.displayName || spec.id}.`, { silicon: spec.handle, guest: v, name });
   for (const fn of left) fn(spec, v);
   return stateOf(d, spec, origin, session.old);
 }
@@ -761,6 +785,6 @@ export function answerAsked(session, spec, which, yes, origin) {
   d.asked = d.asked.filter((x) => x !== a);
   write(d);
   if (yes) for (const fn of letThem) fn(spec, a.who);
-  else if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'asked.no', `${session.account.display_name || session.account.id} said no to ${a.who.name || a.who.id}, who asked to talk to ${spec.displayName || spec.id}.`, { silicon: spec.handle });
+  else if (isOrg(spec.owner)) activity.log(orgIn(spec.owner), session.account, 'asked.no', `${session.account.display_name || session.account.id} said no to ${a.who.name || a.who.id}, who asked to talk to ${spec.displayName || spec.id}.`, { silicon: spec.handle, who: a.who.id, name: a.who.name || a.who.id });
   return stateOf(d, spec, origin, session.old);
 }

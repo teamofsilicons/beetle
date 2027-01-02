@@ -127,6 +127,42 @@ test('a page has one stream: all of the account in use, and what the others noti
   assert.ok(!p.events.some((e) => !e.for && /For the work account/.test(JSON.stringify(e))), 'nothing of theirs without saying whose');
   p.close();
 });
+test('a message of another account says which chat it is of, also where that one is new, and in the words of the list; a request says that it is one', async () => {
+  const p = await page(['c:dev.globex', 'c:dev'], { beside: true });
+  await p.heard('rail.unread', from('c:dev'));
+  const heard = (text) => p.heard('message', (e) => e.for === 'c:dev' && e.entry?.text === text);
+  // The list has a message a moment after the pages heard of it.
+  const inList = async (key, starts) => {
+    for (const last = Date.now() + 15000; ; await new Promise((r) => { setTimeout(r, 50); })) {
+      const it = (await ok('c:dev', 'GET', '/api/rail')).items.find((i) => i.key === key);
+      if (it?.last?.text?.startsWith(starts)) return it;
+      if (Date.now() > last) throw new Error(`The list never had "${starts}": ${JSON.stringify(it)}`);
+    }
+  };
+  const kim = await ok('c:dev', 'POST', '/api/contacts', { id: 'c:kim' });
+  await say('c:dev', 'The first I write to you', 'c:kim');
+  const first = await heard('The first I write to you');
+  const { title, kind, id, uuid: of } = await inList(first.key, 'The first I write');
+  assert.deepEqual(first.chat, { key: first.key, kind, title, id, uuid: of, seed: null, pfp: null, muted: false, says: 'The first I write to you' });
+  assert.deepEqual([first.chat.id, first.request], ['c:kim', undefined], JSON.stringify(kim));
+
+  const marked = '**Two** new ones, says @c:kim:\n\n- by the `park`';
+  await say('c:dev', marked, 'si:scout');
+  const scout = await heard(marked);
+  assert.equal(scout.chat.says, (await inList('s:scout', 'Two new ones, says')).last.text);
+  assert.ok(scout.chat.says.startsWith('Two new ones, says @Kim'), scout.chat.says);
+  const dm = w.dms.of('c:dev');
+  const cid = dm.direct('c:kim');
+  const { code } = dm.put(cid, 'c:kim', { message: '', attachments: ['https://files.example/garden.jpg'] });
+  dm.emit({ type: 'message', conversation_id: cid, message_id: code });
+  const photo = await p.heard('message', (e) => e.for === 'c:dev' && e.entry?.attachments?.length);
+  assert.deepEqual([photo.entry.text, photo.chat.says], ['', 'Photo']);
+
+  await say('c:dev', 'We have not met', 'c:noor');
+  const asked = await heard('We have not met');
+  assert.deepEqual([asked.request, 'chat' in asked], [true, false]);
+  p.close();
+});
 test('without asking for the others a page hears of one account, as before', async () => {
   const p = await page(['c:dev', 'c:dev.acme']);
   await say('c:dev.acme', 'Nobody here listens');
@@ -273,8 +309,30 @@ test('an organization that doesn’t allow one of Beetle’s apps is said, and t
   assert.deepEqual(list.accounts.map((a) => a.state), ['blocked', 'ok', 'ok']);
   assert.equal(list.accounts[0].why, 'silicon-contacts');
   assert.equal((await ok('c:dev', 'GET', '/api/me')).account.id, 'c:dev');
+  // Nothing of Beetle is open to that account, and it says why. It is no sign-in that ended.
+  const no = await w.as(three, 'GET', '/api/rail');
+  assert.deepEqual([no.status, no.body.error.code, no.body.error.message.replace(' Labs', ''), no.body.error.hint], [403, 'organization_blocks_app', 'Acme hasn’t allowed an app that Beetle needs.', 'An owner or admin can turn it on.']);
+  const me = await ok(three, 'GET', '/api/me');
+  assert.deepEqual([me.account.id, me.org.state], ['c:dev.acme', 'blocked']);
   await ok(three, 'POST', '/api/dev/orgs', { blocked: false });
   assert.equal((await ok(three, 'GET', '/api/device/accounts')).accounts[0].state, 'ok');
+  assert.ok((await ok(three, 'GET', '/api/rail')).items.length);
+});
+test('a page open while that happens goes on with the other accounts, and has it back once it is allowed', async () => {
+  const mine = await page('c:dev.acme');
+  const other = await page(['c:dev', 'c:dev.acme'], { beside: true });
+  await ok('c:dev.acme', 'POST', '/api/dev/orgs', { blocked: 'ring' });
+  await mine.until((e, over) => over);
+  const gone = (p) => p.events.filter((e) => e.type === 'account.gone').map((e) => [e.for, e.why]);
+  assert.deepEqual(gone(mine), [['c:dev.acme', 'blocked']]);
+  await other.heard('account.gone');
+  assert.deepEqual(gone(other), [['c:dev.acme', 'blocked']]);
+  assert.equal(other.over(), false);
+  assert.match((await w.as('c:dev.acme', 'GET', '/api/rail')).body.error.message, /^Acme( Labs)? hasn’t allowed Ring, and Beetle needs it\.$/);
+  await ok('c:dev.acme', 'POST', '/api/dev/orgs', { blocked: false });
+  await other.heard('accounts');
+  await other.until((all) => all.slice(all.findIndex((e) => e.type === 'accounts')).some((e) => e.type === 'rail.unread' && e.for === 'c:dev.acme'));
+  mine.close(); other.close();
 });
 test('who was removed at Organizations’ own site is out here as well, and is told why', async () => {
   const mila = await page('c:mila.acme');

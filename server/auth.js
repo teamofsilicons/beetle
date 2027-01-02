@@ -211,6 +211,7 @@ function renew(sids, account, mode, tokens) {
   const { blocked, ...old } = sessions[sid];
   sessions[sid] = { ...old, account, tokens };
   save();
+  if (blocked) saidNo(sid, null);
   return sid;
 }
 
@@ -292,9 +293,24 @@ function remember(sid, s, why) {
 }
 function endedFor(sid) { over ||= readJson(endedFile, {}); return (!sessions[sid] && over[sid]?.account?.id && over[sid]) || null; }
 function forgetEnded(sid) { delete over[sid]; writeJson(endedFile, over); }
+// Whoever goes from Beetle (org-forget.js). Answers the names they had.
+export function forgetEndedOf({ uuid, id: who }) {
+  over ||= readJson(endedFile, {});
+  const theirs = Object.entries(over).filter(([, e]) => e.account?.uuid === uuid || (!e.account?.uuid && e.account?.id === who));
+  for (const [sid] of theirs) delete over[sid];
+  if (theirs.length) writeJson(endedFile, over);
+  return theirs.map(([, e]) => e.account.display_name);
+}
 export const endedHere = (req) => (config.dev ? [] : sidsOf(req).map(endedFor).filter(Boolean));
 // The organization of a sign-in doesn't allow an app Beetle needs, as of its last renewal: { org, app, at }.
 export const blockedOf = (session) => sessions[session?.sid]?.blocked || null;
+// fn({ sid, account, app }): an organization stopped allowing that app, or allows it again (`app` null). The sign-in isn't over.
+const blocking = [];
+export const onBlocked = (fn) => { blocking.push(fn); };
+const saidNo = (sid, app) => { for (const fn of blocking) { try { fn({ sid, account: sessions[sid]?.account, app }); } catch (e) { console.error('[beetle] a blocked app:', e); } } };
+// Nothing works for such a sign-in until the organization allows the app. Silicon Accounts is asked again at most every `after`.
+export async function unblock(session, after = 30000) { if (Date.now() - (blockedOf(session)?.at ?? Infinity) >= after) await refresh(session.sid, after); }
+export function needsApps(session) { const no = blockedOf(session); if (no) throw blocked(no); }
 
 // Ends a sign-in from here, whoever asks for it: its person is no longer in the organization, or an admin signed them out.
 // `why` is what its devices are told (onEnd).
@@ -493,7 +509,7 @@ const handoffs = new Map();               // code -> { account, mode, tokens, ch
 // The app's scheme, when the sign-in `state` names is one of the app's.
 export const appFlow = (state) => pending.get(String(state || ''))?.app?.scheme || null;
 
-export const appError = (scheme, e) => `${scheme}://signed-in?error=${encodeURIComponent(e?.code || 'failed')}&message=${encodeURIComponent(e?.message || 'The sign-in did not finish.')}`;
+export const appError = (scheme, e) => `${scheme}://signed-in?error=${encodeURIComponent(e?.code || 'failed')}&message=${encodeURIComponent([e?.message, e?.hint].filter(Boolean).join(' ') || 'The sign-in did not finish.')}`;
 
 function handOff(app, account, mode, tokens, p = null) {
   for (const [k, h] of handoffs) if (h.expires < Date.now()) handoffs.delete(k);
@@ -538,11 +554,11 @@ const refreshing = new Map();
 const isOver = (r) => r.status >= 400 && r.status < 500 && r.error.code === 'invalid_grant';
 const withTokens = (r, key) => (r.ok && typeof r.data?.[key] !== 'string' ? { ok: false, status: 502, data: null, error: { code: 'bad_answer', message: 'It answered without a token.' } } : r);
 
-async function refresh(sid) {
+async function refresh(sid, after = 30000) {
   const s = sessions[sid];
   if (!s) throw new HttpError(401, 'unauthenticated', 'Sign in again.');
   if (refreshing.has(sid)) return refreshing.get(sid);
-  if (Date.now() - (s.blocked?.at || 0) < 30000) throw blocked(s.blocked);
+  if (Date.now() - (s.blocked?.at || 0) < after) throw blocked(s.blocked);
   const work = (async () => {
     let r;
     if (s.mode === 'device') {
@@ -557,7 +573,7 @@ async function refresh(sid) {
         heard(s.account, r.data.account);
       }
     }
-    if (r.ok) delete s.blocked;
+    if (r.ok) { if (s.blocked) { delete s.blocked; if (sessions[sid] === s) saidNo(sid, null); } }
     else {
       if (isOver(r)) {
         if (sessions[sid] !== s) return;                                                      // they signed in again meanwhile: that one stands
@@ -569,8 +585,10 @@ async function refresh(sid) {
       }
       if (r.error.code === 'organization_app_not_allowed') {                 // it isn't over: it goes on once the organization allows the app
         const no = blocked(r.error.details);
+        const before = !!s.blocked;
         s.blocked = { ...no.details, at: Date.now() };
         save();
+        if (!before && sessions[sid] === s) saidNo(sid, s.blocked.app || 'an app');
         throw no;
       }
       throw new HttpError(503, 'accounts_unavailable', `Silicon Accounts is not answering: ${r.error.message}`);

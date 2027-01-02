@@ -449,7 +449,9 @@ your final reply to that one is what they read.
 **Silicon DM** is where everyone messages you. A DM names its sender and its \`conversation_id\`.
 - Read private Briefcase attachments with \`briefcase get '<permanent URL>'\`.
 - Answer in that conversation: \`dm messages send <conversation_id> --text '<your answer>'\`
-- Keep each DM to 140 characters or fewer. A \`conversation_id\` starting with \`g:\` is a group.
+- Keep each DM to 140 characters or fewer. A \`conversation_id\` starting with \`g:\` is a group.${org ? `
+- Only people ${org} has let in, its silicons and everyone in your groups reach you. Beetle tells anyone else so, kindly, and
+  declines their calls; you don't hear of it. When you write to somebody outside first, they can answer you for 14 days.` : ''}
 
 **Silicon Ring** is voice. When a call or voicemail reaches you, it arrives as a message from ring. \`ring --help\` shows
 what you can do during and after a call. You see a carbon while their camera is on, if their app lets you. Video is never

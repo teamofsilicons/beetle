@@ -11,11 +11,12 @@ import * as reports from './reports.js';
 import * as report from './report.js';
 import * as machine from './machine.js';
 import * as numbers from './numbers.js';
+import * as celebrations from './celebrations.js';
 import * as log from './log.js';
 
 const PAGES = [
   ['', 'Now', 'first-aid-kit', now], ['people', 'People', 'users', people], ['reports', 'Reports', 'flag', reports], ['machine', 'Machine', 'hard-drives', machine],
-  ['numbers', 'Numbers', 'chart-line-up', numbers], ['log', 'Log', 'notebook', log],
+  ['numbers', 'Numbers', 'chart-line-up', numbers], ['celebrations', 'Celebrations', 'confetti', celebrations], ['log', 'Log', 'notebook', log],
 ];
 const app = document.getElementById('app');
 let me = null;

@@ -126,7 +126,7 @@ let away = null;
 const aways = () => (away ||= readJson(awayFile, {}) || {});
 const hashes = (account) => [account?.uuid, account?.id].filter(Boolean).map((x) => mac(`away|${String(x).toLowerCase()}`));
 const markOf = (account) => hashes(account).map((h) => aways()[h]).find((m) => m?.until > Date.now()) || null;
-const isAway = (account) => !!markOf(account);
+export const isAway = (account) => !!markOf(account);      // whoever keeps names asks this first: none of theirs may be kept
 // `by`: who said so, 'date' (they did, here), 'signal' or 'accounts'.
 function turnAway(account, by) {
   const until = Date.now() + AWAY_ACCOUNT;
@@ -406,6 +406,7 @@ export function pretend(account, p, here = false, turned = false) {
 
 // What somebody who may not use Beetle still may: these steps, their data, leaving, reports and signing out.
 const FREE = /^\/api\/(trust|my-data|reports|blocks|auth|get|apps|measure|hooks|dev)(\/|$)/;
+export const free = (pathname) => FREE.test(pathname);
 // And what somebody from before still has until BEETLE_TERMS_BY, though their new app shows them a step: their phones and
 // computers go on hearing of messages and ringing. Only using Beetle waits.
 const HEARS = /^\/api\/(feed|phone|calls|notify)(\/|$)/;

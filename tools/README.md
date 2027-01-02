@@ -7,6 +7,7 @@ Nothing here runs on the server or ships in an app. Each tool is a Node script, 
 | Folder | What it is for |
 | --- | --- |
 | [dev/](dev) | Stand-ins for Silicon DM, Ring and Briefcase with made-up people, to try chats and calls on your own computer. The admin panel with made-up people. Also a page that shows what new silicons start with. [Its README](dev/README.md) has the commands |
+| [celebrations/](celebrations) | Works out the dates of the festivals, and draws the pictures of each. Needs `rsvg-convert` and `magick`. See [docs/celebrations.md](../docs/celebrations.md) |
 | [suite/](suite) | Builds Write's and Calc's editors for Beetle's viewer |
 | [silicon-ui/](silicon-ui) | Copies the look of Silicon UI's parts for what silicons draw in a chat |
 

@@ -2,9 +2,10 @@
 // Silicon DM's; sharing a silicon is Beetle's own (who may talk to it from their Beetle).
 // The shell calls these with ctx = { me, go(hash), refresh(), onLeave(fn) }. What each dialog
 // resolves with is written above it.
-import { api, askApproval, h, icon, avatar, groupAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when } from './ui.js';
+import { api, askApproval, h, icon, avatar, groupAvatar, orgAvatar, modal, toast, oops, spinner, debounce, confirmBox, ago, when } from './ui.js';
 import { onSwitch } from './whose.js';
 import { contactLine, everyone, peopleChanged } from './people.js';
+import { OVER, OVER_TEXT, whatTheySeeOfGuest } from './org-parts.js';
 
 const enc = encodeURIComponent;
 const face = (p, size = '') => avatar({ id: p.id, uuid: p.uuid, handle: p.handle || undefined, displayName: p.name || p.title || p.id, pfp: p.pfp, seed: p.seed }, size);
@@ -130,7 +131,7 @@ const addToBeetle = (cid) => api('/api/rail', { method: 'POST', body: { cid } })
 // list shows at once; the rest joins it under those rows as it comes, with a spinner until then.
 // With `few()`, everyone the carbon knows: its empty box shows the first of them, and typing finds them
 // too. `unfit(a)` says why somebody can't be picked here, or '': they aren't shown.
-function picker({ placeholder, chats = false, kind = null, listed = () => [], extra = null, only = null, email = false, taken = () => false, few = null, unfit = () => '', onChat, onOpen = null, onPerson, onEmail, onBlank = null }) {
+function picker({ placeholder, chats = false, kind = null, listed = () => [], extra = null, only = null, email = false, taken = () => false, few = null, fewHead = '', unfit = () => '', onChat, onOpen = null, onPerson, onEmail, onBlank = null }) {
   const input = h('input', { class: 'input', type: 'text', placeholder, title: ID_TIP, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'aria-label': placeholder });
   const out = h('div', { class: 'found-list' });
   const wait = h('div', { class: 'found-wait', hidden: true }, h('span', { class: 'spin', 'aria-hidden': 'true' }));
@@ -371,7 +372,7 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
     try { list = (await few()).filter((a) => !unfit(a)); } catch (e) { if (mine === turn) show('', hint(saying(e), true)); return; }
     if (mine !== turn) return;
     const part = (title, of) => (of.length ? [head(title), of.slice(0, 8).map(personRow)] : null);
-    show('', list.length ? [part('People', list.filter((a) => a.kind !== 'silicon')), part('Silicons', list.filter((a) => a.kind === 'silicon'))] : hint('Type a name or id.'));
+    show('', list.length ? [part(fewHead || 'People', list.filter((a) => a.kind !== 'silicon')), part('Silicons', list.filter((a) => a.kind === 'silicon'))] : fewHead ? null : hint('Type a name or id.'));
   }
 
   async function showRecent(mine) {
@@ -560,7 +561,7 @@ function picker({ placeholder, chats = false, kind = null, listed = () => [], ex
 
 // ---------- start a chat or a group ----------
 
-async function startWith(ids, title) {
+export async function startWith(ids, title) {
   const chat = await api('/api/chats', { method: 'POST', body: { members: ids, title } });
   const item = await addToBeetle(chat.id).catch(() => null);
   return { id: chat.id, item };
@@ -869,8 +870,39 @@ export function invitationsDialog(ctx, rail) {
 
 // ---------- share a silicon ----------
 
+// Finds who to let in to a silicon, by name, id or email, and says what came of it. `ask(path, opts)` carries it to the server;
+// `own(person)`: true when somebody was seen to another way (org-share.js). The rest is the picker's.
+export function letInBox({ name, url, ask, say, own = async () => false, ...rest }) {
+  return picker({
+    placeholder: 'Name, id or email',
+    only: 'carbon',
+    email: true,
+    ...rest,
+    onPerson: async (a) => {
+      try {
+        if (await own(a)) return true;
+        const r = await ask(url, { method: 'POST', body: { action: 'invite', carbon: a.id } });
+        say('good', r.already ? `${a.name} can already talk to ${name}.`
+          : r.messaged ? `${a.name} can talk to ${name} now. They got a message with the link.` : `${a.name} can talk to ${name} now.`);
+        return true;
+      } catch (e) { say('bad', saying(e)); return false; }
+    },
+    onEmail: async (to) => {
+      try {
+        const r = await ask(url, { method: 'POST', body: { action: 'invite', email: to } });
+        if (r.sent) say('good', `Invite sent to ${to}.`);
+        else {
+          say('', 'Beetle couldn’t send the email. ', h('a', { href: r.mailto }, 'Send it from your mail app'), ' or ',
+            h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await copy(r.link)) toast('Their link is copied.', 'good'); } }, 'copy their link'), '.');
+        }
+        return true;
+      } catch (e) { say('bad', saying(e)); return false; }
+    },
+  });
+}
+
 // Who may talk to a silicon from their Beetle: a link anyone can use, people invited by id or by
-// email, and who is in. Resolves undefined.
+// email, and who is in. Resolves undefined. An organization's silicon has its own (org-share.js).
 export function shareDialog(ctx, silicon) {
   const handle = silicon.handle || String(silicon.id || '').replace(/^si:/, '');
   const name = silicon.displayName || silicon.name || silicon.id;
@@ -943,31 +975,7 @@ export function shareDialog(ctx, silicon) {
         try { await busy(renew, () => ask(url, { method: 'POST', body: { action: 'link', renew: true } })); toast('New link made.', 'good'); } catch (e) { oops(e); }
       });
 
-      const find = picker({
-        placeholder: 'Name, id or email',
-        only: 'carbon',
-        email: true,
-        taken: (a) => state.guests.some((g) => g.id === a.id),
-        onPerson: async (a) => {
-          try {
-            const r = await ask(url, { method: 'POST', body: { action: 'invite', carbon: a.id } });
-            say('good', r.already ? `${a.name} can already talk to ${name}.`
-              : r.messaged ? `${a.name} can talk to ${name} now. They got a message with the link.` : `${a.name} can talk to ${name} now.`);
-            return true;
-          } catch (e) { say('bad', saying(e)); return false; }
-        },
-        onEmail: async (to) => {
-          try {
-            const r = await ask(url, { method: 'POST', body: { action: 'invite', email: to } });
-            if (r.sent) say('good', `Invite sent to ${to}.`);
-            else {
-              say('', 'Beetle couldn’t send the email. ', h('a', { href: r.mailto }, 'Send it from your mail app'), ' or ',
-                h('button', { class: 'linklike', type: 'button', onclick: async () => { if (await copy(r.link)) toast('Their link is copied.', 'good'); } }, 'copy their link'), '.');
-            }
-            return true;
-          } catch (e) { say('bad', saying(e)); return false; }
-        },
-      });
+      const find = letInBox({ name, url, ask, say, taken: (a) => state.guests.some((g) => g.id === a.id) });
 
       ask(url, { method: 'POST', body: { action: 'link' } }).catch((e) => {
         linkBox.placeholder = '';
@@ -1003,7 +1011,7 @@ export async function inviteTeaser(token = tokenIn(window.location.hash)) {
   try {
     const info = await inviteInfo(token);
     return h('div', { class: 'invite-teaser' }, avatar({ id: info.silicon.id, handle: info.silicon.handle, uuid: info.silicon.uuid, displayName: info.silicon.name, pfp: info.silicon.pfp, seed: info.silicon.seed }),
-      h('div', {}, h('b', {}, `${info.by.name} invited you to talk to ${info.silicon.name}`), h('p', {}, 'Sign in to accept.')));
+      h('div', {}, h('b', {}, `${info.by.name} invited you to talk to ${info.silicon.name}`), h('p', {}, `${info.org ? `${info.silicon.name} is a silicon of ${info.org.name}. ` : ''}${info.ask ? 'Sign in to ask to be let in.' : 'Sign in to accept.'}`)));
   } catch { return null; }
 }
 
@@ -1014,48 +1022,72 @@ export async function invitePage(ctx, main, token) {
   let here = true;
   ctx.onLeave?.(() => { here = false; });
   const sheet = (...kids) => { if (here) main.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'page-in narrow' }, h('div', { class: 'invite-card' }, ...kids)))); };
+  const way = (label, run, kind = 'primary') => h('button', { class: `btn lg ${kind}`.trim(), type: 'button', onclick: run }, label);
+  const line = (...kids) => h('div', { class: 'row', style: { justifyContent: 'center' } }, ...kids);
+  const home = () => ctx.go('#/');
   sheet(spinner());
   let info;
   try { info = await inviteInfo(token); } catch (e) {
-    return sheet(h('span', { class: 'invite-ic' }, icon('link-break')), h('h1', {}, 'This invite doesn’t work'), h('p', {}, saying(e)),
-      h('div', {}, h('button', { class: 'btn', type: 'button', onclick: () => ctx.go('#/') }, 'Back')));
+    const over = ['link_over', 'invite_gone'].includes(e.code) || e.status === 404;
+    return sheet(h('span', { class: 'invite-ic' }, icon('link-break')), h('h1', {}, over ? OVER : 'That didn’t work'), h('p', {}, over ? OVER_TEXT : saying(e)), h('div', {}, way('Back', home, '')));
   }
   const s = info.silicon;
+  const { org } = info;
   if (here && s.name) document.title = `${s.name} · Beetle`;
   const open = () => ctx.go(`#/s/${s.handle}`);
   const pic = avatar({ id: s.id, handle: s.handle, uuid: s.uuid, displayName: s.name, pfp: s.pfp, seed: s.seed }, 'xl');
+  const of = org ? h('p', { class: 'invite-org' }, orgAvatar(org, 'xs'), h('span', {}, h('b', {}, s.name), `, a silicon of ${org.name}`)) : null;
+  const title = `${info.by.name} invited you to talk to ${s.name}`;
   if (!info.me) {
-    return sheet(pic, h('h1', {}, `${info.by.name} invited you to talk to ${s.name}`),
-      h('div', {}, h('button', { class: 'btn primary lg', type: 'button', onclick: () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; } }, 'Sign in to accept')));
+    return sheet(pic, h('h1', {}, title), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })));
   }
-  if (info.me?.role) {
-    return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can already talk to ${s.name}`),
-      h('div', {}, h('button', { class: 'btn primary lg', type: 'button', onclick: open }, `Open ${s.name}`)));
-  }
-  const problem = h('div', { class: 'note bad', hidden: true });
-  const accept = h('button', { class: 'btn primary lg', type: 'button' }, 'Accept');
-  accept.addEventListener('click', async () => {
+  if (info.me?.role && !ctx.items?.().some((x) => x.key === `s:${s.handle}`)) Promise.resolve(ctx.refresh?.()).catch(() => {});      // let in just now: into the list
+  if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
+  // Waiting for a yes: looked for while this page is on screen, and the silicon is in the list once it came.
+  const asked = () => {
+    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here as soon as you’re let in.'), h('div', {}, way('OK', home)));
+    const look = async () => {
+      if (!here) return;
+      const now = document.hidden ? null : await inviteInfo(token).catch(() => null);
+      if (!here) return;
+      if (!now?.me?.role) { setTimeout(look, 5000); return; }
+      invitePage(ctx, main, token);
+    };
+    setTimeout(look, 5000);
+  };
+  if (info.me.state === 'asked') return asked();
+  const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
+  const note = info.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to talk to it' }) : null;
+  const accept = way(info.ask ? 'Ask to be let in' : 'Accept', async () => {
     if (isBusy(accept)) return;
     problem.hidden = true;
+    let got;
     try {
       await busy(accept, async () => {
-        await api(`/api/invites/${enc(token)}/accept`, { method: 'POST', body: {} });
-        await Promise.resolve(ctx.refresh?.()).catch(() => {});   // the list catches up a moment later anyway
+        got = await api(`/api/invites/${enc(token)}/accept`, { method: 'POST', body: note?.value.trim() ? { note: note.value.trim() } : {} });
+        if (got.state !== 'asked') await Promise.resolve(ctx.refresh?.()).catch(() => {});   // the list catches up a moment later anyway
       });
     } catch (e) {
-      problem.textContent = saying(e);
-      problem.hidden = false;
+      // Somebody of that very organization: they don't come as a guest, and what the server says is for who lets them in.
+      if (e.code === 'in_organization' && org) sheet(pic, h('h1', {}, `You’re in ${org.name}, but ${s.name} isn’t for you yet`), h('p', { class: 'invite-about' }, `Ask an owner or admin of ${org.name} to let you use ${s.name}.`), h('div', {}, way('OK', home)));
+      else if (e.code === 'link_over') invitePage(ctx, main, token);
+      else { problem.textContent = saying(e); problem.hidden = false; }
       return;
     }
-    if (here) open();
+    if (!here) return;
+    if (got.state === 'asked') asked(); else open();
   });
   return sheet(pic,
-    h('h1', { title: s.id }, `${info.by.name} invited you to talk to ${s.name}`),
+    h('h1', { title: s.id }, title),
+    of,
     s.description ? h('p', { class: 'invite-about' }, s.description) : null,
     // The one thing most people arriving here don't know yet.
-    h('p', { class: 'invite-about muted' }, `${s.name} is a silicon: an AI with an account of its own. ${info.by.name} runs it, so they may see what you send it.`),
+    h('p', { class: 'invite-about muted' }, org ? `${s.name} is a silicon: an AI with an account of its own. You talk to ${s.name} from your own account, and you don’t become a member of ${org.name}.`
+      : `${s.name} is a silicon: an AI with an account of its own. ${info.by.name} runs it, so they may see what you send it.`),
+    org ? h('section', { class: 'they-see', 'aria-labelledby': 'they-see' }, h('h2', { id: 'they-see' }, `What ${org.name} can see`), h('p', {}, whatTheySeeOfGuest(org.name, s.name))) : null,
+    note ? h('label', { class: 'field invite-note' }, h('span', { class: 'field-label' }, 'A word to who lets you in'), note) : null,
     problem,
-    h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'btn lg ghost', type: 'button', onclick: () => ctx.go('#/') }, 'Not now'), accept));
+    line(way('Not now', home, 'ghost'), accept));
 }
 
 // What a group's page (group.js) uses of these dialogs.
