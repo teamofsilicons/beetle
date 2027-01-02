@@ -663,6 +663,7 @@ export function newSilicon(ctx, main) {
   });
 
   main.replaceChildren(h('div', { class: 'page create-page' }, h('div', { class: 'page-in narrow' },
+    ctx.silicons.length ? null : ctx.firstSteps?.(2),     // the first one: after the Home it lives in
     h('div', { class: 'page-head' }, h('h1', {}, 'New silicon'),
       form.request ? h('p', {}, `${form.request.by} asked for this one. Change what you like, then create it. `, h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { kept = aside; aside = null; newSilicon(ctx, main); } }, 'Start an empty one')) : null),
     fields, moreAt, area,

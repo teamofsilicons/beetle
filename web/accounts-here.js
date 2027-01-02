@@ -41,6 +41,9 @@ export const ready = () => all().filter((a) => a.state === 'ok');
 // More than one Beetle in this browser: what an account is called is then said where it matters.
 export const several = () => all().length > 1;
 export const individual = () => now.accounts.find((a) => a.space.kind === 'individual' && a.state === 'ok') || null;
+// Whether there is an organization of theirs to open, to sign in to or to join.
+export const hasOrgs = () => now.orgs.length + now.invites.length > 0 || all().some((a) => a.space.kind === 'organization');
+export const openOne = (id, hash) => does.open(id, hash);
 export const elsewhere = () => others().reduce((n, a) => n + (a.state !== 'ok' || a.notify.muted ? 0 : a.unread.chats + a.unread.calls), 0);
 
 export function took(next) {
@@ -93,6 +96,13 @@ export function signInAs(want, { title = '', text = '', back = '#/', href = '' }
     body: h('p', { class: 'lead' }, text ? `${text} ` : null, 'Choose ', h('b', {}, bare(want)), ' on the next page.'),
     actions: [{ label: 'Cancel' }, { label: 'Continue', kind: 'primary', run: () => leave(href || signInAddress(want, back)) }],
   });
+}
+// A sign-in from before organizations: Silicon Accounts has to be asked once more, for all apps. Answers what to show, or null
+// when the error is about something else.
+export function askedAgain(e, back = '#/') {
+  if (e?.code !== 'organizations_sign_in') return null;
+  const go = () => leave(`${e.details?.start || '/auth/start?again=1'}&back=${enc(`${whose.pageOf(whose.account(), back)}`)}`);
+  return h('div', { class: 'note org-again' }, h('p', {}, 'To show your organizations, Silicon Accounts asks once more.'), h('button', { class: 'btn primary', type: 'button', onclick: go }, 'Continue'));
 }
 // One this browser knows nothing of. An individual account is told from a work account by its name.
 export function signInOther({ individual: own = false, back = '#/' } = {}) {

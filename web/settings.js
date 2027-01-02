@@ -239,10 +239,10 @@ async function removeBox(ctx, s) {
   const done = await modal({
     title: `Remove ${s.displayName}?`,
     body: h('div', { class: 'stack' },
-      h('p', { class: 'lead' }, 'It’s stopped and taken out of your Home. Its conversations in Beetle go with it.'),
-      dev ? null : h('label', { class: 'check-row' }, also, h('span', {}, h('b', {}, `Also delete the account ${s.id}`), h('span', { class: 'field-hint' }, 'Gone for good. Leave this off to bring it back later.'))),
+      h('p', { class: 'lead' }, `It stops, and its memory, its files and ${s.org ? 'every chat with it go too, for everyone who uses it' : 'your chat with it go too'}. You can’t get them back.`),
+      dev ? null : h('label', { class: 'check-row' }, also, h('span', {}, h('b', {}, `Give up its id, ${s.id}, too`), h('span', { class: 'field-hint' }, 'Leave this off if you may want to make a silicon with this id again. It would start with an empty memory.'))),
       field(`Type ${s.id} to confirm`, typed)),
-    actions: [{ label: 'Cancel' }, { label: 'Remove', kind: 'danger', run: async () => {
+    actions: [{ label: 'Keep it' }, { label: `Remove ${s.displayName}`, kind: 'danger', run: async () => {
       if (typed.value.trim() !== s.id) { toast(`Type ${s.id} to confirm.`, 'bad'); return false; }
       await api(url(s), { method: 'DELETE', body: { confirm: s.id, deleteAccount: also.checked } });
       return true;
@@ -250,7 +250,7 @@ async function removeBox(ctx, s) {
   });
   if (!done) return;
   ctx.dropped(s.handle);
-  toast(`${s.displayName} was removed.`);
+  toast(`${s.displayName} is gone.`);
 }
 
 // ---------- models ----------

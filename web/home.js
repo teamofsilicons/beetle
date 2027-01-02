@@ -320,8 +320,10 @@ function activity(view) {
 }
 
 export async function homePage(ctx, main) {
-  document.title = 'Home · Beetle';
-  const sheet = h('div', { class: 'page-in wide home-page' });
+  // `first`: the first step of making a silicon (app.js). It says what a Home is, and goes on once an account is connected.
+  const { first: setUp = null } = ctx;
+  document.title = `${setUp?.title || 'Home'} · Beetle`;
+  const sheet = h('div', { class: `page-in ${setUp ? 'setup' : 'wide'} home-page` });
   main.replaceChildren(h('div', { class: 'page' }, sheet));
   let view = ctx.home?.carbon === homeKey(ctx.me) ? ctx.home : null;
   let alive = true;
@@ -358,6 +360,14 @@ export async function homePage(ctx, main) {
     const last = view?.checkedAt ? new Date(view.checkedAt) : null;
     const recent = last && Date.now() - last.getTime() < 100000;
     const label = error ? 'Offline' : !view ? 'Connecting' : !view.live ? 'Offline' : !recent ? 'Last known' : view.standIn ? 'Stand-in' : 'Live';
+    if (setUp) {
+      title.replaceChildren(h('h1', {}, setUp.title));
+      refresh.hidden = !error || !!view;
+      refresh.replaceChildren('Try again');
+      refresh.disabled = !!loading;
+      message.replaceChildren(error ? h('div', { class: 'note bad' }, error) : !view ? spinner('Looking at what there is to connect…') : view.omni ? null : h('div', { class: 'note bad' }, 'This Beetle can’t run any models yet: Omni isn’t installed on it.'));
+      return;
+    }
     title.replaceChildren(h('h1', {}, 'Home'),
       h('span', { class: 'home-live' + (label === 'Live' ? ' good' : label === 'Offline' ? ' bad' : '') },
         h('i', {}), label),
@@ -571,10 +581,15 @@ export async function homePage(ctx, main) {
     const had = [at?.dataset.key, acct && `name:${acct}`, col && `add:${col}`, ...offered].filter(Boolean);
     const cols = view.providers.filter((p) => p.known || p.accounts.length || shown.has(p.id));
     const rest = view.providers.filter((p) => !cols.includes(p));
-    const first = !ctx.silicons.some((s) => s.role !== 'guest');
+    const first = !ctx.silicons.some((s) => s.role !== 'guest' || s.org);
     const count = view.connected.length;
     const any = cols.some((p) => p.accounts.length);
-    sheet.replaceChildren(header, message,
+    if (setUp) {
+      sheet.replaceChildren(setUp.steps, header, h('p', { class: 'home-intro' }, setUp.text), message,
+        h('div', { class: 'board' }, cols.map(column)), rest.length ? moreMenu(rest) : null,
+        h('div', { class: 'home-foot' }, h('div', { class: 'grow' }, count ? h('span', { class: 'home-ok' }, icon('check-circle', 'fill'), `${count} account${count === 1 ? '' : 's'} connected`) : h('span', {}, 'Connect at least one.')),
+          h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'go', disabled: !view.ready, onclick: setUp.done }, setUp.make)));
+    } else sheet.replaceChildren(header, message,
       view.standIn ? h('p', { class: 'home-sample' }, 'Accounts, replies and activity are simulated in stand-in mode.') : null,
       any || advanced ? null : h('p', { class: 'home-intro' }, 'Connect the AI accounts you already pay for. Your silicons think with them.'),
       tabs(rest),
@@ -597,7 +612,7 @@ export async function homePage(ctx, main) {
     }
   }
 
-  if (view) draw(); else sheet.replaceChildren(header, message);
+  if (view) draw(); else sheet.replaceChildren(...(setUp ? [setUp.steps, header, h('p', { class: 'home-intro' }, setUp.text)] : [header]), message);
   // Settings → Home → “Which model does what” opens on that.
   if (ctx.at === 'models') { advanced = true; openBoard(); }
   load();

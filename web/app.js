@@ -31,6 +31,9 @@ import * as group from './group.js';        // a group's own page, and the page 
 import { makeHub, isSection } from './hub.js';     // Settings: everything that is not a chat
 import { footPanel } from './foot.js';
 import * as accounts from './accounts-here.js';     // everybody signed in on this device
+import { inviteDialog } from './org-invite.js';
+import { inNote } from './org-join.js';
+import { oneHome } from './org-parts.js';
 import { makeBegin } from './start.js';     // the pages that fill the window: another account, the first choice, an organization to make or join
 import './glide.js';                         // the sliding hover of every list here (the chats, menus, pickers)
 import * as dock from './dock.js';           // the side window: what is opened inside Beetle, beside the chat
@@ -716,7 +719,9 @@ const ctx = {
   // For Settings: the chats of the list, their pictures, and the way out.
   items: () => app.rail.items,
   picOf: (it) => picOf(it),
-  signOut: () => signOut(),
+  signOut: (all) => signOut(all),
+  tookMe: (m) => tookMe(m),
+  firstSteps: (at) => firstSteps(at),
 };
 
 // What a message with no words says in the chat list: what it carries.
@@ -1073,7 +1078,7 @@ async function signOut(everyone = false) {
   // Drafts and messages not sent go too, as the list does. Being signed out (a session that ran out)
   // keeps them: the carbon did not choose to leave, and gets them back on signing in again.
   await Promise.all([...gone.map((id) => tabhost.forgetKept(id)), forgetOpened()]);
-  for (const id of gone) { dropSnap(id); try { localStorage.removeItem(`beetle:last:${id}`); } catch { /* nothing kept */ } }
+  for (const id of gone) { dropSnap(id); for (const k of ['last', 'in']) { try { localStorage.removeItem(`beetle:${k}:${id}`); } catch { /* nothing kept */ } } }
   await accounts.load().catch(() => {});
   if (left?.next && !everyone) {
     await switchTo(left.next, '#/', { leaving: true });
@@ -1551,6 +1556,8 @@ function renderList() {
     const [kind] = kinds;
     kids.push(h('button', { class: 'side-more', type: 'button', 'data-key': 'browse', onclick: () => addTo(kind), onpointerenter: (e) => warmAdd(e, kind) },
       icon('plus'), 'Browse on Silicon DM'));
+  } else if (!kids.length && all && narrow() && !app.silicons.length) {
+    kids.push(h('div', { class: 'welcome side-first' }, firstThing()));
   } else if (!kids.length) {
     kids.push(h('div', { class: 'side-none' }, all ? 'No chats yet' : requests ? 'No requests' : kinds.has('unread') ? 'Nothing unread' : 'No chats here'));
   }
@@ -1865,14 +1872,63 @@ async function openInvitations(items) {
 function welcomePage(box) {
   document.title = 'Beetle';
   const name = firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''));
-  box.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' },
-    logo('big'),
-    h('h1', {}, `Hello, ${name}`),
-    member()
-      ? h('div', { class: 'row' },
-        h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), mine().length ? 'New silicon' : 'Create your first silicon'),
-        app.rail.dm ? h('button', { class: 'btn lg', type: 'button', onclick: () => newChat(false) }, 'New chat') : null)
-      : h('div', {}, h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.')))));
+  box.replaceChildren(h('div', { class: 'welcome' }, app.silicons.length && member()
+    ? h('div', { class: 'welcome-in' }, logo('big'), h('h1', {}, `Hello, ${name}`), h('div', { class: 'row' },
+      makes() ? h('button', { class: 'btn primary lg', type: 'button', onclick: () => go('#/new') }, icon('sparkle'), 'New silicon') : null,
+      app.rail.dm ? h('button', { class: 'btn lg', type: 'button', onclick: () => newChat(false) }, 'New chat') : null))
+    : firstThing()));
+}
+// What there is to do while there is no silicon yet: beside the empty list on a wide screen, in its place on a narrow one.
+function firstThing() {
+  const { org } = app.me;
+  const chat = (words) => (app.rail.dm ? h('p', { class: 'welcome-or' }, 'or ', h('button', { class: 'link', type: 'button', 'data-key': 'first-chat', onclick: () => newChat(false) }, words)) : null);
+  const main = (label, run, mark = null) => h('button', { class: 'btn primary lg', type: 'button', 'data-key': 'first', onclick: run }, mark ? icon(mark) : null, label);
+  const box = (...kids) => h('div', { class: 'welcome-in' }, org ? orgAvatar(org, 'xl') : logo('big'), ...kids);
+  if (!member()) return box(h('h1', {}, `Hello, ${firstName(app.me.account.display_name || app.me.account.id.replace(/^c:/, ''))}`), h('p', {}, guestNote()), app.rail.items.length ? null : h('p', {}, 'A silicon someone shares with you shows up here.'));
+  if (org && makes()) {
+    return box(h('h1', {}, `Make ${org.name}’s first silicon`), h('p', {}, WHAT_IS_IT), h('div', { class: 'row wrap' }, main('Make a silicon', () => go('#/new'), 'sparkle'),
+      can('invite') ? h('button', { class: 'btn lg', type: 'button', 'data-key': 'first-invite', onclick: () => inviteDialog({ me: app.me }) }, 'Invite people') : null));
+  }
+  if (org) return box(h('h1', {}, `${org.name} has no silicons for you yet`), can('ask') ? main('Ask for a silicon', () => go('#/new')) : null, chat(`start a chat with someone in ${org.name}`));
+  return box(h('h1', {}, 'Make your first silicon'), h('p', {}, WHAT_IS_IT), main('Make a silicon', () => go('#/new'), 'sparkle'), chat('start a chat with someone you know'));
+}
+const WHAT_IS_IT = 'A silicon is an AI agent with a name, a memory and work of its own.';
+// Nothing of theirs can think yet: there is no Home, or no model account in it.
+const noHome = () => !(app.me.org ? app.silicons : mine()).length && (app.me.home_made === false || (!!app.home && !app.home.ready));
+
+// The first silicon has two steps, and the first of them is the Home it lives in.
+async function homeFirst(box, still) {
+  const { org } = app.me;
+  const whose = org ? `${org.name}’s` : 'Your';
+  if (!can('configure')) {
+    document.title = 'New silicon · Beetle';
+    box.replaceChildren(h('div', { class: 'welcome' }, h('div', { class: 'welcome-in' }, org ? orgAvatar(org, 'xl') : logo('big'), h('h1', {}, `${whose} Home isn’t ready`), h('p', {}, 'Ask an owner or admin.'), h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: () => go('#/') }, 'Back')))));
+    return undefined;
+  }
+  return homePage(Object.create(ctx, { first: { value: {
+    title: `${whose} Home`, make: org ? `Make ${org.name}’s Home` : 'Make my Home',
+    text: org ? `${org.name}’s silicons live in this Home and think with the model accounts you connect here. ${oneHome(org.name)}` : 'Your silicons live in your Home and think with the model accounts you connect there.',
+    steps: firstSteps(1),
+    done: async () => { app.me = { ...app.me, home_made: true }; readMe(); if (still()) route(); },
+  } } }), box);
+}
+// "1 Your Home · 2 Your silicon", with the one they are at.
+const firstSteps = (at) => h('ol', { class: 'first-steps' }, [app.me.org ? `${app.me.org.name}’s Home` : 'Your Home', 'Your silicon'].map((name, i) => h('li', { 'aria-current': i + 1 === at ? 'step' : null, class: i + 1 < at ? 'done' : null }, h('i', {}, i + 1 < at ? icon('check') : String(i + 1)), name)));
+
+// "You're in Acme", once on this browser: after joining, and for who was let in lately and opens it here for the first time.
+async function welcomeIn(joined = false) {
+  const { account, org } = app.me;
+  const key = `beetle:in:${account.id}`;
+  try { if (!org || localStorage.getItem(key)) return; } catch { return; }
+  if (!joined) {
+    const got = await api('/api/org').catch(() => null);
+    if (!got) return;
+    if (!(Date.now() - Date.parse(got.me.joined_at) < 3 * 86400000) || got.me.role === 'owner') { try { localStorage.setItem(key, '1'); } catch { /* asked again the next time */ } return; }
+  }
+  await app.fresh;
+  if (app.me?.account?.id !== account.id || parseRoute().name === 'begin') return;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { return; }   // both ways in end here
+  inNote(app.me, app.silicons, { go });
 }
 // Making silicons here is for the members. A guest is told who those are, so they know who to ask.
 function guestNote() {
@@ -1890,7 +1946,13 @@ function parseRoute(hash = location.hash) {
   if (p[0] === 'home') return { name: 'hub', section: 'home', at: p[1] || '', replace: '#/settings/home' };
   if (p[0] === 'default-dna') return { name: 'hub', section: 'silicons', at: 'default-dna', replace: '#/settings/silicons/default-dna' };
   if (p[0] === 'invite' && p[1]) return { name: 'invite', token: p[1] };
+  // The pages that fill the window (start.js).
   if (p[0] === 'accounts') return { name: 'begin', page: 'add' };
+  if (p[0] === 'start') return { name: 'begin', page: p[1] === 'org' ? 'orgs' : 'choose' };
+  if (p[0] === 'org' && (p[1] === 'new' || p[1] === 'welcome')) return { name: 'begin', page: p[1] === 'new' ? 'make' : 'welcome' };
+  if (p[0] === 'org' && p[1] === 'join' && p[2]) return { name: 'begin', page: 'join', token: p[2] };
+  if (p[0] === 'org' && p[1] === 'invite' && p[2]) return { name: 'begin', page: 'invited', id: p[2] };
+  if (p[0] === 'org' && p[1] === 'in') return { name: 'in' };
   // Back from Silicon Accounts with another account than the one that was wanted.
   if (p[0]?.startsWith('signed-in')) return { name: 'signed-in', want: new URLSearchParams(hash.split('?')[1] || '').get('want') || '' };
   if (p[0] === 'join' && p[1]) return { name: 'join', token: p[1] };
@@ -1971,13 +2033,16 @@ async function route({ files } = {}) {
   // A silicon that asks for a silicon, from a notification: over whatever Beetle opens with.
   if (r.name === 'signed-in') { accounts.notWanted(r.want); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
   if (r.name === 'request') { wishes.look(r.id); history.replaceState(history.state, '', '#/'); r = { name: 'start' }; }
-  // The first thing a new member does is set up their Home: nothing can think without an account in it.
-  const needsHome = member() && app.home && !app.home.ready && !mine().length;
+  // The first time in an organization, the silicons there are for them, over whatever Beetle opens with.
+  if (r.name === 'in') { history.replaceState(history.state, '', '#/'); r = { name: 'start' }; welcomeIn(true); }
+  // Who is new says first how they use Beetle; who came by a link to one silicon, once they want one of their own.
+  const choose = app.me.start === 'choose' ? !['begin', 'invite', 'join'].includes(r.name) : app.me.start === 'later' && (r.name === 'new' || (r.name === 'hub' && r.section === 'home'));
+  if (choose) r = { name: 'begin', page: 'choose', then: r.name === 'new' || r.section === 'home' ? '#/new' : '', replace: '#/start' };
+  if (r.name === 'begin' && r.page === 'choose' && app.me.org) r = { name: 'start', replace: '#/' };
   // A narrow screen starts at the list; a wide one opens a chat beside it.
-  if (r.name === 'start') r = narrow() ? { name: 'list' } : needsHome ? { name: 'home' } : startRoute();
-  // Theirs to set up yet, it is the whole page, not a part of Settings.
-  if (needsHome && r.name === 'hub' && r.section === 'home') r = { name: 'home' };
-  if (needsHome && r.name === 'new') { r = { name: 'home', replace: '#/home' }; toast('Set up your Home first.'); }
+  if (r.name === 'start') r = narrow() ? { name: 'list', replace: r.replace } : startRoute();
+  // While there is no Home with an account in it, setting it up is the first step of making a silicon.
+  if (noHome() && makes() && r.name === 'hub' && r.section === 'home') r = { name: 'new', replace: '#/new' };
   if (!makes() && r.name === 'new') r = { name: 'welcome' };
   // Settings with no section named: its list on a narrow screen, the section open last on a wide one.
   if (r.name === 'hub' && ((!r.section && !narrow()) || (r.section === 'home' && !seesHome()))) {
@@ -2052,8 +2117,7 @@ async function route({ files } = {}) {
       }
       return undefined;
     }
-    if (r.name === 'home') return await homePage(ctx, box);
-    if (r.name === 'new') return newSilicon(ctx, box);
+    if (r.name === 'new') return noHome() ? await homeFirst(box, still) : newSilicon(ctx, box);
     if (r.name === 'welcome') return welcomePage(box);
     if (r.name === 'invite') return await social.invitePage(ctx, box, r.token);
     if (r.name === 'join') return await group.joinPage(ctx, box, r.token);
@@ -2226,6 +2290,7 @@ async function boot(known = null) {
   const snap = loadSnap();
   if (!snap) { delete root.dataset.pane; root.replaceChildren(h('div', { class: 'signin' }, spinner(me.org ? `Opening ${me.org.name}…` : 'Opening Beetle…'))); }
   const homeRead = loadHome();
+  const wasNoHome = noHome();
   const fresh = Promise.all([loadSilicons().catch(oops), loadRail()]);
   app.fresh = fresh.finally(() => { app.fresh = null; });
   if (!snap) await fresh;
@@ -2234,9 +2299,9 @@ async function boot(known = null) {
   dock.start({ root, items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
   openFeed();
   fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
-  homeRead.then(() => {
-    if (run === boots && app.route?.name === 'welcome' && parseRoute().name === 'start' && !app.home?.ready && member() && !mine().length) route();
-  });
+  // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.
+  homeRead.then(() => { if (run === boots && app.route?.name === 'new' && noHome() !== wasNoHome) route(); });
+  if (me.org && !snap) fresh.then(() => { if (run === boots) welcomeIn(); });
   // The photo may arrive a moment after sign-in.
   if (!me.account.pfp_url) setTimeout(() => { if (run === boots) readMe(); }, 4000);
   // An invite link opened before signing in comes back once signed in.

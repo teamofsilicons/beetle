@@ -7,12 +7,15 @@
 //   t.title(text)      the heading, and the name in the tab     t.still()    whether it is still the one on screen
 //   t.back(fn|null)    the button at the top left               t.leave(fn)  runs as it goes
 //   t.foot(...nodes)   the bar at the foot: one way on, at the right
-import { h, icon, menu, topLayer } from './ui.js';
+import { api, h, icon, menu, spinner, topLayer } from './ui.js';
 import { card, row, label } from './hub-parts.js';
 import * as accounts from './accounts-here.js';
+import { failed, list } from './org-parts.js';
+import { makePage, welcomePage } from './org-make.js';
+import { invitedPage, joinPage } from './org-join.js';
 
 const enc = encodeURIComponent;
-const PAGES = { add: addPage };
+const PAGES = { add: addPage, choose: choosePage, orgs: orgsPage, make: makePage, welcome: welcomePage, invited: invitedPage, join: joinPage };
 export const isPage = (name) => name in PAGES;
 
 export function makeBegin({ root, ctx, close, go }) {
@@ -78,6 +81,72 @@ export function makeBegin({ root, ctx, close, go }) {
     close();
   });
   return { get on() { return !!node; }, show, shut };
+}
+
+// ---------- the first choice (#/start) ----------
+
+// An organization that waits for an answer, with the one thing to do about it.
+const invitesCard = (invites, t) => card(invites.map((i) => h('div', { class: 'hub-row' }, accounts.orgFace({ org_id: i.org_id, name: i.org_name, logo_url: i.logo_url }),
+  h('div', { class: 'hub-words' }, h('b', {}, `${i.org_name} invited you`), h('small', {}, [i.by?.name ? `From ${i.by.name}` : '', i.teams?.length ? `To ${list(i.teams.map((x) => x.name || x))}` : ''].filter(Boolean).join('. ') || i.handle)),
+  h('button', { class: 'btn', type: 'button', 'data-key': `invite:${i.id}`, 'aria-label': `Join ${i.org_name}`, onclick: () => t.go(`#/org/invite/${enc(i.id)}`) }, 'Join'))));
+
+function choosePage(box, t) {
+  t.title('How will you use Beetle?');
+  const say = h('div', { 'aria-live': 'polite' });
+  const waiting = h('div', {});
+  let busy = false;
+  const way = (key, name, text, mark, run) => h('button', { class: 'way', type: 'button', 'data-key': key, onclick: async (e) => {
+    if (busy) return;
+    const b = e.currentTarget;
+    busy = true;
+    say.replaceChildren();
+    b.setAttribute('aria-busy', 'true');
+    try { await run(); } catch (err) { say.replaceChildren(failed(err)); }
+    b.removeAttribute('aria-busy');
+    busy = false;
+  } }, h('span', { class: 'way-mark', 'aria-hidden': 'true' }, icon(mark), h('span', { class: 'spin' })), h('b', {}, name), h('span', {}, text));
+  box.replaceChildren(waiting,
+    h('div', { class: 'ways' },
+      way('individual', 'Individual', 'A Home and silicons of your own.', 'user', async () => {
+        const got = await api('/api/me/start', { method: 'POST', body: { as: 'individual' } });
+        t.ctx.tookMe({ ...t.ctx.me, ...got });             // what the choice changed, not all there is about them
+        accounts.load().catch(() => {});
+        t.go(t.r.then || '#/');
+      }),
+      way('organization', 'Organization', 'One Home and silicons shared with your team.', 'buildings', async () => { await accounts.load().catch(() => {}); t.go(accounts.hasOrgs() ? '#/start/org' : '#/org/new'); })),
+    h('p', { class: 'ways-note' }, 'You can add the other at any time.'), say);
+  const draw = () => { const { invites } = accounts.last(); waiting.replaceChildren(...(invites.length ? [invitesCard(invites, t)] : [])); waiting.className = invites.length ? 'ways-invites' : ''; };
+  draw();
+  t.leave(accounts.onChange(draw));
+}
+
+// ---------- one's organizations (#/start/org) ----------
+
+// Which one to open: those signed in here, those that only need a sign-in, and those that wait for an answer.
+function orgsPage(box, t) {
+  t.title('Your organizations');
+  t.back(() => (t.closable ? t.close() : t.go('#/start')));
+  const more = h('button', { class: 'btn', type: 'button', onclick: () => t.go('#/org/new') }, icon('plus'), 'Make a new organization');
+  const draw = (problem) => {
+    const now = accounts.last();
+    const mine = accounts.all().filter((a) => a.space.kind === 'organization');
+    const line = (face, name, about, button, run, key) => h('div', { class: 'hub-row' }, face, h('div', { class: 'hub-words' }, h('b', {}, name), h('small', {}, about)), h('button', { class: 'btn', type: 'button', 'data-key': key, 'aria-label': `${button} ${name}`, onclick: run }, button));
+    const about = (id, role) => [id.replace(/^c:/, ''), accounts.ROLE[role]].filter(Boolean).join(' · ');
+    const rows = [
+      ...mine.map((a) => line(accounts.orgFace(a.space), a.space.name, about(a.account.id, a.role), a.state === 'ok' ? 'Open' : 'Sign in', () => (a.state === 'ok' ? accounts.openOne(a.account.id) : accounts.opened(a)), a.account.id)),
+      ...now.orgs.map((o) => line(accounts.orgFace(o), o.name, about(o.work_account.id, o.role), 'Sign in', () => accounts.signInAs(o.work_account.id, { title: `Open ${o.name}` }), o.org_id)),
+    ];
+    box.replaceChildren(
+      ...(problem ? [problem] : []),
+      ...(now.invites.length ? [invitesCard(now.invites, t)] : []),
+      ...(rows.length ? [card(rows)] : []),
+      ...(now.away ? [h('p', { class: 'hub-note' }, 'Silicon Organizations isn’t answering, so some of your organizations may be missing here.')] : []),
+    );
+    t.foot(more);
+  };
+  if (accounts.hasOrgs()) draw(); else box.replaceChildren(spinner('Looking for your organizations…'));
+  const own = accounts.individual();
+  (own ? api('/api/orgs', { as: own.account.id }) : Promise.resolve()).then(() => accounts.load()).then(() => { if (!t.still()) return; if (accounts.hasOrgs()) draw(); else t.go('#/org/new'); }, (e) => { if (t.still()) draw(accounts.askedAgain(e, '#/start/org') || failed(e, () => orgsPage(box, t))); });
 }
 
 // ---------- another account (#/accounts/add) ----------
