@@ -497,6 +497,7 @@ fun ChatScreen(
         val open by Beetle.calls.open.collectAsState()
         val onCall = Beetle.calls.now.collectAsState().value?.over == false
         if (!onCall && m.group) open.firstOrNull { it.key == key }?.let { CallGoingBar(it) { call() } }
+        if (!bubble && m.silicon) com.teamofsilicons.beetle.ui.SiliconAskCards(m.who.id, nav)
         own.banners.forEach { BannerStrip(it, host(it)) }
         if (features.pins && pinned.isNotEmpty()) PinnedBar(pinned, pinAt, { e -> pinAt = (pinAt + 1).mod(pinned.size); jump(e.id) }) { finding = "pins" }
         Box(Modifier.weight(1f).fillMaxWidth()) {

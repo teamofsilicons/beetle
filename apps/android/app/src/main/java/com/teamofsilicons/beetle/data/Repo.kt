@@ -240,6 +240,7 @@ class Repo(
             "hello" -> {
                 com.teamofsilicons.beetle.Beetle.here.hello()
                 if (onScreen != null) scope.launch { focusNow() }
+                SiliconAsks.load()
                 val before = said.value
                 loadRail()
                 if (opened > 1) caughtUp(before)
@@ -248,6 +249,8 @@ class Repo(
             "attention" -> com.teamofsilicons.beetle.Beetle.here.attention(ev.str("how"))
             // A silicon sent this phone something, or changed its places or rules.
             "phone" -> com.teamofsilicons.beetle.Beetle.let { b -> b.scope.launch { b.phone.sync() } }
+            // A silicon asked for a new silicon, or one of those was answered.
+            "silicon-requests" -> SiliconAsks.load()
             // Something changed in what silicons do on the carbon's computers.
             "computer" -> com.teamofsilicons.beetle.Beetle.computers.changed()
             "rail" -> ev.obj("item")?.let { runCatching { it.decode<RailItem>() }.getOrNull() }?.let { next ->
@@ -420,6 +423,7 @@ class Repo(
         atWork.forget()
         People.clear()
         _invitations.value = emptyList()
+        SiliconAsks.forget()
         _inboxRead.value = false
         com.teamofsilicons.beetle.open.Apps.forget()
         _home.value = null

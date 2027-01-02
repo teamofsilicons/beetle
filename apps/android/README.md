@@ -112,6 +112,7 @@ waits to be sent and the last lists on the phone, in the app's own storage. Ever
   the sheets): Reply, Copy, Forward, Edit, Select (several at once), Info, Inspect, Delete. Forward, Edit and Delete
   are Silicon DM's, so only for a message it holds, on a sign-in that carries it (`/api/chat/features`).
   `ui/Create.kt`: a new silicon, from its name and creature to deployed (and one left unfinished, picked up again).
+  `ui/SiliconAsks.kt`: one that a silicon asks for, in Requests, on its chat and as a page; `data/SiliconAsks.kt` keeps them.
 - `call/`: calls through Silicon Ring (LiveKit). Who rings when a call comes in, Ring's app or Beetle, is Beetle's
   server's to say (`Rings.kt`); a call Beetle rings is a phone call to Android too (`SystemPhone.kt`). A call on
   another device can be moved here, and one here sent to another device, which is asked first (`Handoff.kt`, `Offers.kt`).

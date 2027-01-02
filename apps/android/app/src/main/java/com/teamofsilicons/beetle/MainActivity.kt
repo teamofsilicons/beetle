@@ -305,11 +305,12 @@ class MainActivity : FrontWindow() {
             }
             intent.getStringArrayListExtra(SETUP)?.let { Beetle.phone.owedDone(); model.setup.run(it) }
         }
-        val screen = when (intent?.getStringExtra(SCREEN)) {
+        val named = intent?.getStringExtra(SCREEN)
+        val screen = when (named) {
             "usage" -> Screen.Usage
             "settings" -> Screen.Settings
             "devices" -> Screen.Devices
-            else -> null
+            else -> named?.takeIf { it.startsWith("requests/") }?.let { Screen.SiliconAsk(it.removePrefix("requests/")) }
         }
         if (screen != null) {
             if (Beetle.repo.me.value != null) { if (model.nav.top != screen) model.nav.go(screen) } else model.openScreen = screen
@@ -441,6 +442,7 @@ private fun Root(m: RootModel) {
                         Screen.NewChat -> NewChatScreen(nav)
                         Screen.NewGroup -> NewChatScreen(nav, group = true)
                         is Screen.NewSilicon -> NewSiliconScreen(screen, nav)
+                        is Screen.SiliconAsk -> com.teamofsilicons.beetle.ui.SiliconAskScreen(screen.id, nav)
                         Screen.Usage -> UsageScreen(nav)
                         Screen.Settings -> SettingsScreen(nav)
                         Screen.PhoneTools -> PhoneToolsScreen(nav)
@@ -465,5 +467,6 @@ private fun Root(m: RootModel) {
     // Over whatever page is open: what a silicon asks to use, and a call of theirs sent to this phone.
     AccessPrompt(m.setup, answering = m.allowing)
     com.teamofsilicons.beetle.call.OfferPrompt()
+    com.teamofsilicons.beetle.ui.SiliconAsksHost(m.nav)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { com.teamofsilicons.beetle.ui.ToldBar() }
 }

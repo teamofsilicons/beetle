@@ -10,6 +10,8 @@ sealed interface Screen {
     data object NewGroup : Screen
     /** Making a silicon; with [resume], finishing one that was made and never deployed. [visit] tells one opening from the next. */
     data class NewSilicon(val resume: String? = null, val visit: Long = 0) : Screen
+    /** A silicon's request for a new silicon: all of it, and the answer. */
+    data class SiliconAsk(val id: String) : Screen
     data object Usage : Screen
     data object Settings : Screen
     data object PhoneTools : Screen
