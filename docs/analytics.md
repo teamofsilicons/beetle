@@ -1,6 +1,7 @@
 # What Beetle counts, and why
 
-Last updated: 2 January 2027. This is the plan. Nothing here is built yet, and Beetle counts nothing today.
+Last updated: 2 January 2027. The list, the checks, the sending, the off switch and the script for the dashboards are
+built. The places that call them are not ([the hooks](#the-hooks)), so Beetle counts nothing today.
 
 Beetle counts so that the people who make it can answer one question: **does talking with a silicon become a habit, and
 if not, where does it stop?** Everything below serves that. What answers no question is not counted.
@@ -19,17 +20,20 @@ manager keeps those.
    not on it, or a value that is not allowed, is refused whole. There is no property that holds free text.
 3. **A person is their account's uuid**, and nothing else. Beetle's own server puts a name to it, for Beetle's team
    alone.
-4. **Anyone can turn it off**, on every platform, for good. It is kept with the account on the server, so it holds on
+4. **Nobody is counted before they were told.** Nothing is sent about an account until it was shown the notice. An older
+   app that can't show it changes nothing about that. What happened before is not sent later.
+5. **Anyone can turn it off**, on every platform, for good. It is kept with the account on the server, so it holds on
    all their devices. Turning it off also deletes what was counted before.
-5. **Visitors of the site are never told apart.** Beetle adds up pages and sends sums. No cookie, no id, no banner.
-6. **Counting never gets in the way.** It is never waited for. If PostHog is slow, broken or gone, nobody can tell.
-7. **One way out.** Only Beetle's server talks to PostHog. Apps and pages tell Beetle's server, which checks.
-8. **No key, no counting.** Without `BEETLE_POSTHOG_TOKEN` nothing is sent. Dev mode never sends.
+6. **Visitors of the site are never told apart.** Beetle adds up pages and sends sums. No cookie, no id, no banner.
+7. **Counting never gets in the way.** It is never waited for. If PostHog is slow, broken or gone, nobody can tell.
+8. **One way out.** Only Beetle's server talks to PostHog. Apps and pages tell Beetle's server, which checks.
+9. **No key, no counting.** Without `BEETLE_POSTHOG_TOKEN` nothing is sent, and nothing from before the day in
+   `BEETLE_POSTHOG_FROM`. Dev mode never sends.
 
 What to know about rule 3: a uuid without a name is still personal data, because Beetle can put the name to it. So the
 off switch, the deletion and the privacy page are duties, not courtesies.
 
-What to know about rule 5: without telling visitors apart there is no number of "unique visitors", and no path of one
+What to know about rule 6: without telling visitors apart there is no number of "unique visitors", and no path of one
 visitor through the site. That is the price of having no banner, and it is a fair one.
 
 ## What kind of product this is
@@ -114,7 +118,7 @@ Beetle's own team uses Beetle all day. Its accounts (those of the organization t
 `BEETLE_ADMIN_ORG`, and the host's owners) are marked `who: team` and left out of every number here.
 
 Accounts that were here before counting began have no first sign-in on record. They are in every number except the way
-in.
+in. So are those who came with an older app and were shown the notice more than a day later.
 
 ## The path
 
@@ -157,16 +161,18 @@ There are 17: thirteen about an account, and four that are only sums. All come f
 
 And for PostHog itself: `$geoip_disable: true`. PostHog only ever sees the address of Beetle's server.
 
+Where a list of values has `other` in it, a word we don't know becomes `other`. Anywhere else it is refused.
+
 ### About an account
 
 | Event | When exactly | Properties of its own | The question |
 | --- | --- | --- | --- |
-| `signed_in` | A new sign-in ended well. Signing in again on the same device says nothing. | `visit`: `first` `again` · `door`: `home` `power_users` `guides` `blog` `about` `all_features` `get` `invite` `app` `other` | Who arrives, and through which door? |
+| `signed_in` | A new sign-in ended well. Signing in again on the same device says nothing. A first one waits up to a day for the notice, and is then dated when it was. | `visit`: `first` `again` · `door`: `home` `power_users` `guides` `blog` `about` `all_features` `get` `invite` `app` `other` | Who arrives, and through which door? |
 | `setup_step_seen` *window* | A step of setting up is on screen for the first time. Once for each step, and never after the first answer. | `step`: `welcome` `connect` `new_silicon` `first_chat` | Where do people stop who never get an answer? |
 | `ai_account_tried` | Signing in to an AI account ended, or nothing came for 30 minutes | `outcome`: `connected` `failed` `left` · `provider`: `claude` `chatgpt` `antigravity` `other` | Does connecting work, for each provider? |
 | `silicon_started` | A new silicon's first start ended. Later updates of it say nothing. | `outcome`: `running` `failed` · `stage` (when it failed): `account` `files` `check` `apps` `start` · `source`: `form` `request` `adopted` · `took` | Does making one work, and how long do people wait? |
 | `silicon_talked` | The first time in a day that a silicon answered them. Once a day for each `way`. | `way`: `chat` `group` `call` · `whose`: `own` `organization` `shared` | **The one number**, staying, leaving |
-| `answer_failed` | They wrote and no answer came. At most once an hour for each `reason`. | `reason`: `signed_out` `limit` `error` `silent` · `provider` as above | Do people leave after this? Who needs help today? |
+| `answer_failed` | They wrote to a silicon alone and no answer came. At most once an hour for each `reason`. In a group nobody has to answer. | `reason`: `signed_out` `limit` `error` `silent` · `provider` as above | Do people leave after this? Who needs help today? |
 | `beetle_opened` | The first time in a day that Beetle is in front of them. Once a day for each platform. | `notices`: `on` `off` `unknown` (can this device tell them something?) | Who comes and doesn't talk? Which versions are in use? |
 | `features_used` | Once a week, for accounts that opened Beetle in it | `features`: a list of ids from `server/features.js`, and nothing else. Without `health` and `where`: that someone shares these is already private. | What do people who stay use, and what does nobody find? |
 | `call_ended` | A call they made or were rung for is over | `how`: `answered` `missed` `declined` `unanswered` `failed` · `whom`: `silicon` `people` `both` · `minutes`: `0` `1_5` `6_20` `21_up` · `why` (when it failed): `no_microphone` `no_connection` `other` | Do calls reach people, and do they last? |
@@ -176,7 +182,7 @@ And for PostHog itself: `$geoip_disable: true`. PostHog only ever sees the addre
 | `app_broke` *window* | An app or page hit an error nobody caught, or ended badly last time. Once a day for each place. | `kind`: `error` `crash` · `place`: one of our own files and a line, `app.js:120`, or `start` `running` · `build`, on the web | Which release breaks, and where? Never the error's words, which could hold a name. |
 
 `silent` means: ten minutes went by without a single step or word. A silicon that works for an hour and shows it is not
-silent.
+silent. If an answer comes after all, they talked that day.
 
 `took` is always one of `under_5s` `under_15s` `under_60s` `under_5m` `longer`.
 
@@ -185,16 +191,18 @@ sends.
 
 ### Sums, about nobody
 
-The server adds these up in memory and sends the sums once an hour. Each has `times` (how often). They are sent with
-`process_person_profile: false` and a new random id each time, so they belong to no account and make no person in
-PostHog.
+The server adds these up in memory and sends the sums at every full hour. Each has `times` (how often) and `list`. They
+are sent with `process_person_profile: false` and a new random id each time, so they belong to no account and make no
+person in PostHog. What someone did who turned counting off, or was not told of it yet, is not in the sums either.
 
 | Event | What is added up | Properties | The question |
 | --- | --- | --- | --- |
 | `site_pages` | Pages of the site that were served | `page`: one of our own pages, or `other` · `source`: `search` `social` `ai` `other_site` `beetle` `direct` | What do people read before they sign in? |
 | `sign_in_steps` | Sign-ins, before we know whose they are | `step`: `started` `finished` `refused` `expired` `failed` · `platform` · `door` as above | Do people who begin also arrive? |
-| `answers` | Every answer a silicon gave or failed to give | `outcome`: `answered` `stopped` `failed` `silent` · `reason` and `provider` as above · `took` | Is the heart of Beetle healthy and fast? |
-| `requests` | What Beetle's server was asked | `result`: `ok` `refused` `broken` · `route`: as written in our code, such as `POST /api/silicons/:h/chat`, only for broken or slow ones, otherwise `all` · `code`: one of our own error codes, or `other` · `took` · `build` | Does a release make Beetle slower or break something? |
+| `answers` | Every answer a silicon gave or failed to give, except to our own team | `outcome`: `answered` `stopped` `failed` `silent` · `reason` (when it failed or was silent) as above · `provider` as above · `took` | Is the heart of Beetle healthy and fast? |
+| `requests` | What Beetle's server was asked | `result`: `ok` `refused` `broken` · `route`: as written in our code, such as `POST /api/silicons/:h/chat`, only for broken or slow ones, otherwise `all` · `code` (for the same ones, when it was not ok): one of our own error codes, or `other` · `speed`: `quick` `slow` `very_slow` · `build` | Does a release make Beetle slower or break something? |
+
+`speed`: `quick` is under a second, `very_slow` is five or more.
 
 `source` is worked out on the server from the page a visitor came from, and only the word is kept. Robots are left out.
 So are browsers that ask not to be tracked (`Sec-GPC: 1` or `DNT: 1`). That is also how a visitor says no.
@@ -322,9 +330,9 @@ bet.
 
 ### The queries
 
-They are written in PostHog's SQL (HogQL) and were tried on invented data in ClickHouse, which PostHog runs on.
-PostHog's own parser has not seen them yet. The project's time zone is UTC. `on_day` is a day number, so
-`dateDiff('day', toDate('1970-01-01'), today())` is today's.
+They are written in PostHog's SQL (HogQL). All 20 were tried on invented data in ClickHouse, which PostHog runs on, and
+PostHog itself takes every one of them. The project's time zone is UTC. `on_day` is a day number, so `dateDiff('day',
+toDate('1970-01-01'), today())` is today's.
 
 ```sql
 -- name: regulars_now
@@ -766,7 +774,15 @@ This is how we read the rules. It is not legal advice, and somebody who knows th
   names, told beforehand, easy to refuse. They are told on the sign-in page, on the privacy page and in Settings.
 - **What a window tells** (the two *window* events, and a call that failed) comes from the person's own device, and that
   is closer to what the cookie rule means. Until somebody who knows the law has said it is fine, it is not sent for
-  accounts whose time zone is in the EU, Norway, Iceland, Liechtenstein, the UK or Switzerland.
+  people in the EU, Norway, Iceland, Liechtenstein, the UK or Switzerland.
+  - **How the server knows that, without keeping it.** A sign-in brings the time zone somebody set at Silicon Accounts.
+    The server looks at it in the moment a page asks or tells something. It writes nothing about it into the account's
+    record and sends nothing of it. The internet address is not looked at.
+  - It rather takes too many for Europeans than too few: every zone that begins with `Europe/`, the parts of these
+    countries elsewhere (`Atlantic/Canary`, `America/Martinique`, `Asia/Nicosia` and so on), and everybody whose zone is
+    missing or names no place, such as `UTC`.
+  - The page is told that it may say nothing (`window: false`), so nothing leaves the device in the first place. The
+    server would not pass it on either.
 - **The data goes to the US** (PostHog's US Cloud). PostHog's data processing agreement covers that and can be signed on
   the free plan. It has to be signed before the first event.
 - **See, correct, delete:** the off switch deletes. For a copy, the team exports an account's events in PostHog.
@@ -812,6 +828,12 @@ it better. Never what you write, your names or your files.* – link: *What is c
 
 Words below the sign-in button: *Beetle counts how it is used, never what you write. What is counted*
 
+**The notice**, for everyone who was not told when they signed in: the same words in a bar on top, with **Turn off** and
+**OK**. Before the day in `BEETLE_POSTHOG_FROM` it begins *From 1 February on, Beetle counts …*. It counts as shown when
+it was in front of them for four seconds, or they pressed OK. It is never put over a call. When what it says changes,
+`NOTICE` in `server/measure.js` goes up, and nobody is counted until they were shown the new one. An app says which one
+it showed.
+
 ## How it is built
 
 No SDK anywhere. The server knows nearly everything that matters, because every message, call and sign-in passes through
@@ -825,12 +847,13 @@ send the full report, to Beetle's server and not to PostHog, because a report ca
 
 | File | What is in it |
 | --- | --- |
-| `server/measure-list.js` | **The list**: each event, its properties, the allowed values, and why it exists. Nothing else. |
-| `server/measure.js` | `say(session, event, properties)` and `add(event, properties)` for sums. Checks against the list, adds what goes with every event, holds the off switch, "once a day" and "once an hour". |
+| `server/measure-list.js` | **The list**: each event, its properties, the allowed values, and the question it answers. Nothing else. |
+| `server/measure.js` | `say(session, event, properties, req)` and `add(event, properties)` for sums. Checks against the list, adds what goes with every event, holds the notice, the off switch, "once a day" and "once an hour". Helpers that keep a hook to one line. |
 | `server/posthog.js` | The queue, the sending and the deleting. Knows nothing of Beetle. |
-| `server/measure-people.js` | `data/records/people/<uuid>.json`: uuid, id, since when, off or on. Tells the admin panel whose a uuid is, also for guests, who have no Home. If organizations already keep a record for each account, it goes in there. |
+| `server/measure-people.js` | `data/records/people/<uuid>.json`: uuid, id, since when, told, off or on. `idOf(uuid)` tells the admin panel whose a uuid is, also for guests, who have no Home. **`whose(account)`** is the one function that says `account`, `org` and `who`: the organizations' work fills it in. |
 | `server/admin-numbers.js` | The queries above, under the same names, and the asking. It belongs to the admin panel ([`docs/admin.md`](admin.md)). |
-| `web/measure.js` | The two *window* events, on the web |
+| `web/measure.js` | The notice, the two *window* events on the web, and the switch for Settings |
+| `tools/dev/posthog-dashboards.js` | Makes the dashboards and the alerts from this document |
 | `test/measure.test.js`, `test/standins/posthog.js` | The tests, and a PostHog that runs on this machine |
 
 Settings of the host, in `server/config.js`. Without them nothing is sent, asked or deleted.
@@ -839,29 +862,37 @@ Settings of the host, in `server/config.js`. Without them nothing is sent, asked
 | --- | --- |
 | `BEETLE_POSTHOG_TOKEN` | Sending: the project's token |
 | `BEETLE_POSTHOG_SEND_URL` | Sending: `https://us.i.posthog.com` unless set |
-| `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL`, `BEETLE_POSTHOG_READ_KEY` | The admin panel's: the project's number, `https://us.posthog.com` unless set, and the key that may only read |
-| `BEETLE_POSTHOG_DELETE_KEY` | Deleting what was counted: a key that may change persons, and nothing else (`person:write`) |
+| `BEETLE_POSTHOG_FROM` | The day it begins: `2027-02-01` (midnight UTC), or a moment, `2027-02-01T09:00+01:00`. Nothing is sent from before it, and the notice names it while it is ahead. Left out: there is no such day, and it begins for each account with the notice. If it can't be read, nothing is sent at all. |
+| `BEETLE_POSTHOG_PROJECT`, `BEETLE_POSTHOG_URL` | For reading and deleting: the project's number, and `https://us.posthog.com` unless set |
+| `BEETLE_POSTHOG_READ_KEY` | The admin panel's: a key that may only read |
+| `BEETLE_POSTHOG_DELETE_KEY` | Deleting what was counted: a key that may change persons, and nothing else (`person:write`). Without it a deletion waits. |
+| `BEETLE_MEASURE_SHOW` | `1` prints what goes out, or why it doesn't. For trying it in dev mode. |
 
 The project token is made to be public, but no app needs it here, so it is written down nowhere. Whoever has it can send
 false numbers.
 
-### Where the server already knows
+### The hooks
 
-| Event | The place |
-| --- | --- |
-| `signed_in`, `sign_in_steps` | `auth.js`: `interfaceStart`, `interfaceCallback`, `open`, `appRedeem`. `door` travels with the sign-in's `state`, which the server keeps. |
-| `ai_account_tried` | `home.js`: `connect`, `next`. What was begun is remembered for 30 minutes, in memory. |
-| `silicon_started` | the deploy route in `index.js`, and adopting |
-| `silicon_talked`, `answer_failed`, `answers` | `supervisor.js`, where a turn ends (`turn.end`). It sees every client. `blocked.classify` gives the reason. In groups: `feed.js`, a silicon's message within ten minutes of theirs. |
-| `beetle_opened` | `feed.here`: every page and app says each half minute whether it is in front |
-| `features_used` | `explored.js`, asked for an account, once a week |
-| `call_ended` | `ringing.js` and `calllog.js`, when Ring's log says a call is over |
-| `invite_made`, `invite_accepted` | `routes-social.js`, `group-links.js`, and organizations |
-| `site_pages` | `site.serve` |
-| `requests` | `handle` in `index.js`, with the route as written in the code. Never the address asked for, which holds ids. |
+Where the server already knows that something happened. Each is one line, after the work is done, and hands over values
+from the list, never an object that holds more. None of them is in place yet.
 
-A hook is one line, and it comes after the work is done. It hands over values from the list, never an object that holds
-more.
+| Event | The place | The line |
+| --- | --- | --- |
+| `signed_in` | `auth.js`: `open` and `appRedeem`, for a new sign-in and not for one more on the same device | `measure.arrived(account, { door, told, req })`. Both travel with the sign-in's `state`, which the server keeps: `door` is `measure.door(where they were)`, `told` the number of the notice the sign-in page showed. |
+| `sign_in_steps` | `auth.js`: `interfaceStart`, `interfaceCallback`, `appStart`, `appRedeem` | `measure.add('sign_in_steps', { step, door, platform: measure.from(req).platform })` |
+| `ai_account_tried` | `home.js`: `connect`, and `next` when it ended | `measure.trying(session, provider, req)`, then `measure.tried(session, provider, 'connected')`. Half an hour without an end is `left` by itself. |
+| `silicon_started` | the deploy route in `index.js`, and adopting | `measure.say(session, 'silicon_started', { outcome, source, took: measure.took(ms) }, req)`, with `stage` when it failed |
+| `silicon_talked`, `answer_failed`, `answers` | where a message to a silicon is taken; `supervisor.js`, at each step and where a turn ends (`endTurn`). It sees every client. | `measure.wrote(session, { chat, whose, provider }, req)` · `measure.working(chat)` · `measure.answered(chat, { outcome, reason, provider })`. `chat` only finds the one who waits and goes nowhere. `blocked.classify` gives the reason. A message from another app comes with no `req`. |
+| the same in groups | `feed.js`: their message, and a silicon's within ten minutes | `measure.wrote(session, { chat, way: 'group', whose }, req)` · `measure.answered(chat)` |
+| `beetle_opened`, `features_used` | `feed.here`: every page and app says each half minute whether it is in front | `measure.opened(session, { notices }, req)`. `explored.js` is given to `measure.know({ features })` and asked once a week. |
+| `call_ended`, and `silicon_talked` by `call` | `ringing.js` and `calllog.js`, when Ring's log says a call is over | `measure.say(id, 'call_ended', { how, whom, minutes: measure.minutes(ms) })` |
+| `invite_made`, `invite_accepted` | `routes-social.js`, `group-links.js`, and organizations | `measure.say(session, 'invite_made', { what }, req)` |
+| `organization_made` | organizations | `measure.say(session, 'organization_made', {}, req)` |
+| `site_pages` | `site.serve`, for a page that is ours | `measure.page(req, path)` |
+| `requests` | `handle` in `index.js`, not for what streams or uploads. The route as written in the code, never the address asked for, which holds ids: `on` has to keep it. | `measure.request(route, { status, code, ms, who: session })` |
+| `setup_step_seen`, `app_broke` | `web/app.js` | `measure.start(onCall)` once signed in, `measure.step('welcome')` and so on |
+| beginning and ending | `index.js` | `measure.register(on)`, `measure.know({ routes, pages })` and `measure.start()` before it listens; `await measure.close()` among its goodbyes |
+| off for an organization; an account removed | organizations; wherever that will be | `measure.turnOrg(org, false)` · `measure.forget(uuid)` |
 
 ### Checking
 
@@ -870,7 +901,7 @@ value is not allowed. A value is one of a few words, a whole number, a uuid, a v
 our own build, or something that stands in our own code: a page, a route, a feature, an error code, a file with a line.
 Those are looked up, not just compared with a pattern. There is no kind for free text, and a test makes sure that none
 is ever added. In tests and in dev mode a refusal is an error. On the live server it is one line in the log with the
-names of the event and the property, never the value.
+names of the event and the property, never the value, and the same line once an hour at most.
 
 ### Sending
 
@@ -887,15 +918,18 @@ names of the event and the property, never the value.
 - 400, 401, 413: dropped, with one line in the log. 402 (the plan is used up): dropped, and next tried after an hour.
 - At most 5,000 events wait. Then the oldest go, and are counted as dropped.
 - When Beetle stops, it has one second to send what is left, next to its other goodbyes. What it can't send goes to
-  `data/measure/queue.jsonl` and out after the start. A crash loses at most ten seconds.
+  `data/measure/queue.jsonl` and out after the start. A crash loses at most ten seconds, and the sums of that hour.
 
 ### Off, and deleting
 
-- `GET` and `PUT /api/measure` `{ on }`. It is kept in the account's record. `say` and the sums look there first.
+- `GET /api/measure` answers how it stands: whether anything is counted here, whether they want it, whether they were
+  shown the notice, whether a window may tell anything. `PUT` takes `{ on }` from the switch and `{ shown }` from the
+  notice. It is kept in the account's record. `say` and the sums look there first.
 - Off means: nothing more is sent, waiting events of the account leave the queue, and PostHog is told to delete the
-  person and their events (`persons/bulk_delete`, with `delete_events`). It is asked until it says yes. Backups at
-  PostHog go about two weeks later.
-- On again starts from nothing.
+  person and their events (`persons/bulk_delete`, with `delete_events`). It is asked until it says yes, over restarts
+  too, and once more an hour later, because something may still have been on its way. Backups at PostHog go about two
+  weeks later. Who was never sent is not made known there by asking.
+- On again starts from nothing, once that deletion is done.
 - An account that is removed from Beetle, or has not been seen for a year, is deleted there in the same way. PostHog
   lets events go after a year by itself, but it keeps the person until someone deletes them. A paid plan keeps two
   years, so the privacy page changes first.
@@ -928,16 +962,20 @@ The key then needs `endpoint:read` too.
 `test/standins/posthog.js` is a small server that keeps what it was sent and can be told to be slow, silent, broken or
 full.
 
-- **The leak test.** A whole life on the stand-ins: sign in, connect, make a silicon, write, send a file, call, share,
-  fail. All names, texts, handles and files have a mark in them. Nothing that reaches the stand-in may have the mark,
-  `c:`, `si:` or `@` in it.
+- **The leak test.** A whole life: sign in, connect, make a silicon, write, call, share, fail. All names, texts, handles
+  and files have a mark in them. Nothing that reaches the stand-in may have the mark, `c:`, `si:`, `@` or an address in
+  it. With the hooks it is done once more on a whole Beetle with stand-ins.
 - **The list test.** Every event in the code is on the list, and every one on the list is sent somewhere. Each has a
   question. No property takes free text. This document names the same events, properties and values, and has the same
   queries as `admin-numbers.js`.
 - **The quiet test.** With a PostHog that never answers, refuses or is gone, sending a message takes no longer and
   nothing fails.
 - **Once means once**, over midnight in the account's time zone, and over a restart.
-- **Off means off**, on a second device too, and it deletes.
+- **Off means off**, on a second device too, and it deletes. **Told first:** nothing before the notice, nothing from
+  before the day, nothing for an app that showed an older one.
+- **The page**, in a real browser: the notice comes once, and nothing leaves the page before it, after "Turn off", or in
+  Europe.
+- **The dashboards:** made on the stand-in, and a second run changes nothing.
 - **No token, or dev mode:** no request at all. `BEETLE_MEASURE_SHOW=1` prints what would have gone out.
 - **Idle:** `test/idle.test.js` holds as it is. A Beetle where nothing happens sends nothing.
 - The queries run on invented data in ClickHouse, by hand (`tools/dev/`), and once in PostHog. Its project is empty
@@ -982,18 +1020,20 @@ Changing what an event means: a new name, or raise `list`. Never the same name w
 
 ### In which order
 
-1. Organizations are merged. The words for them above are checked.
-2. The list, the checks, the queue, the off switch, the stand-in and the tests. Nothing is sent yet.
+1. *Done.* The list, the checks, the queue, the off switch, the notice, the stand-in, the tests and the script for the
+   dashboards. Nothing is sent yet.
+2. Organizations are merged. The words for them above are checked, and `whose` is filled in.
 3. The hooks, one file after another. The switch on the web.
 4. The privacy page and the line on the sign-in page.
-5. In PostHog: the settings above, and every query once. Nothing is sent there for trying: the free plan has one
-   project, and what is in it counts.
-6. **Make the dashboards** with a script, `tools/dev/posthog-dashboards.js`, from the queries in `admin-numbers.js`. It
-   is run by hand, from a laptop. It needs its own key that can write: `dashboard:write`, `insight:write`,
-   `alert:write`, `annotation:write`, `cohort:write`. That key never goes to the server. The panel's key can only read.
-7. Everyone who is here already is told, in Beetle's news. A week later the token is set on the server. From then on it
+5. In PostHog: the settings above. Nothing is sent there for trying: the free plan has one project, and what is in it
    counts.
-8. Each app gets the switch with its next release.
+6. **The day it begins** is set on the server, with the token. Until then the notice says it ahead.
+7. **The dashboards**, when the first events are there: `tools/dev/posthog-dashboards.js`, run by hand from a laptop. It
+   first says what it would do, and does it with `--write`. A second run changes nothing. It needs its own key that can
+   write: `dashboard:write`, `insight:write`, `alert:write`. That key never goes to the server. The panel's key can only
+   read. Where the alerts go off is in a file of the product manager's that the script is given, and not in here.
+8. Each app gets the switch and the notice with its next release. Until then whoever only uses an older app is not
+   counted. One look at Beetle on the web is enough.
 9. After two weeks: do the numbers agree with what we know? Talk with a few people and compare. If they don't, the
    counting is fixed first. The line stays as it was written down.
 

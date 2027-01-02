@@ -82,6 +82,19 @@ export const config = {
   helper: env.BEETLE_HOME_HELPER || '/usr/local/libexec/beetle/beetle-home',
   sandboxPython: env.BEETLE_SANDBOX_PYTHON || '/usr/bin/python3',
 
+  // What Beetle counts, and where it goes (docs/analytics.md). Without the token nothing is counted or sent.
+  posthog: {
+    token: env.BEETLE_POSTHOG_TOKEN || '',                                                        // the project's, which can only write
+    sendUrl: (env.BEETLE_POSTHOG_SEND_URL || 'https://us.i.posthog.com').replace(/\/$/, ''),
+    // Nothing is sent from before this day ("2027-02-01", which begins in UTC) or moment. One that can't be read: nothing at all.
+    from: env.BEETLE_POSTHOG_FROM || '',
+    // For deleting what was counted about somebody: a key that may change persons, and nothing else.
+    url: (env.BEETLE_POSTHOG_URL || 'https://us.posthog.com').replace(/\/$/, ''),
+    project: /^\d{1,12}$/.test(env.BEETLE_POSTHOG_PROJECT || '') ? env.BEETLE_POSTHOG_PROJECT : '',
+    deleteKey: env.BEETLE_POSTHOG_DELETE_KEY || '',
+    show: env.BEETLE_MEASURE_SHOW === '1',                                                        // prints what goes out, or would
+  },
+
   // Carbons allowed to use this host, e.g. "c:ana,c:bo". Empty: the first carbon to sign in
   // claims the host, and adds others from Host settings.
   // BEETLE_OPEN=1: any carbon who signs in may make a Home and silicons here, not only the owners.
