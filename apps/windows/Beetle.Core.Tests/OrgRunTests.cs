@@ -102,10 +102,10 @@ public class OrgRunTests
     [Fact]
     public void A_sign_in_is_ended_but_not_the_one_in_use() => In(async (t, hub) =>
     {
-        var all = SignedInPerson.All(O(("people", J.Arr(Person("ana", "Ana", "owner").Merge(O(("may_sign_out", true), ("items", J.Arr(O(("id", "a"), ("here", true), ("device", O(("kind", "windows")))), O(("id", "b"), ("last_seen", J.Null), ("device", O(("kind", "web"), ("name", "Chrome on Mac")))))))), Person("cy", "Cy").Merge(O(("may_sign_out", false), ("items", J.Arr(O(("id", "c"))))))))));
-        Assert.Equal([false, true], all[0].Items.Select(i => all[0].MayEnd(i, "u-ana")));
-        Assert.Equal([true, true], all[0].Items.Select(i => all[0].MayEnd(i, "u-dev")));
-        Assert.False(all[1].MayEnd(all[1].Items[0], "u-ana"));
+        var all = SignedInPerson.All(O(("people", J.Arr(Person("ana", "Ana", "owner").Merge(O(("may_sign_out", true), ("items", J.Arr(O(("id", "a"), ("here", true), ("this", true), ("device", O(("kind", "windows")))), O(("id", "b"), ("last_seen", J.Null), ("device", O(("kind", "web"), ("name", "Chrome on Mac")))))))), Person("cy", "Cy").Merge(O(("may_sign_out", false), ("items", J.Arr(O(("id", "c"))))))))));
+        Assert.Equal([false, true], all[0].Items.Select(all[0].MayEnd));
+        Assert.Equal("This PC", all[0].Items[0].About);
+        Assert.False(all[1].MayEnd(all[1].Items[0]));
         Assert.Equal(("Chrome on Mac", "Not here yet"), (all[0].Items[1].Name, all[0].Items[1].About));
         t.B.On("DELETE", "/api/org/members/u-ana/sign-ins/b", O(("ok", true))).On("DELETE", "/api/org/sign-ins", O(("ok", true)));
         Assert.Equal("Ana is signed out there.", (await SignOuts.One(hub, all[0].Who, all[0].Items[1])).Words);

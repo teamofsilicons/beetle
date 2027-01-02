@@ -10,12 +10,13 @@ public sealed record Did(string Words, Func<Task>? Back = null)
 /// <summary>A place where somebody is signed in to Beetle. Its id isn't the sign-in itself.</summary>
 /// <param name="Kind">"mac", "windows", "iphone", "ipad", "android" or "web".</param>
 /// <param name="Called">What it calls itself: "Chrome on Mac". Most don't.</param>
-public sealed record SignedIn(string Id, string Kind, string? App, string? Called, DateTimeOffset? Since, DateTimeOffset? Seen, bool SeenSaid, bool Here)
+/// <param name="This">The very one that asks: this account on this PC.</param>
+public sealed record SignedIn(string Id, string Kind, string? App, string? Called, DateTimeOffset? Since, DateTimeOffset? Seen, bool SeenSaid, bool Here, bool This)
 {
-    public SignedIn(J j) : this(j.S("id"), j["device"].S("kind"), j["device"].Said("app"), j["device"].Said("name") ?? j["device"]["name"].Said("name"), When.Parse(j.Said("since")), When.Parse(j.Said("last_seen")), j.Has("last_seen"), j.B("here")) { }
+    public SignedIn(J j) : this(j.S("id"), j["device"].S("kind"), j["device"].Said("app"), j["device"].Said("name") ?? j["device"]["name"].Said("name"), When.Parse(j.Said("since")), When.Parse(j.Said("last_seen")), j.Has("last_seen"), j.B("here"), j.B("this")) { }
     public string Name => Called ?? KindName(Kind);
     public string Icon => Kind switch { "mac" => "laptop", "windows" => "desktop", "iphone" or "android" => "device-mobile", "ipad" => "device-tablet", _ => "globe" };
-    public string About => string.Join(" · ", new[] { App is null ? null : $"Beetle {App}", OrgWords.LastHere(Here, Seen, SeenSaid).OrNull(), Since is { } t ? $"signed in {t.ToLocalTime():d MMM}" : null }.OfType<string>());
+    public string About => string.Join(" · ", new[] { App is null ? null : $"Beetle {App}", This ? "This PC" : OrgWords.LastHere(Here, Seen, SeenSaid).OrNull(), Since is { } t ? $"signed in {t.ToLocalTime():d MMM}" : null }.OfType<string>());
     public static string KindName(string? kind) => kind switch { "mac" => "Mac", "windows" => "Windows computer", "iphone" => "iPhone", "ipad" => "iPad", "android" => "Android phone", "web" => "Browser", _ => "Device" };
 }
 
@@ -24,8 +25,8 @@ public sealed record SignedInPerson(Who Who, string Role, bool MaySignOut, List<
 {
     public SignedInPerson(J j) : this(new Who(j.S("id"), j.Said("name") ?? AccountMenu.Bare(j.S("id")), j.Said("pfp"), "carbon", j.S("uuid")), j.Said("role") ?? "member", j.B("may_sign_out"), j.List("items", x => new SignedIn(x))) { }
     public static List<SignedInPerson> All(J answer) => answer.List("people", x => new SignedInPerson(x));
-    /// <summary>One's own that is in use now may be this very one: that is ended from the account menu.</summary>
-    public bool MayEnd(SignedIn i, string? me) => MaySignOut && !(Who.Uuid == me && i.Here);
+    /// <summary>The one on this PC is ended from the account menu, where it is said what goes with it.</summary>
+    public bool MayEnd(SignedIn i) => MaySignOut && !i.This;
 }
 
 /// <summary>A silicon somebody can use, and why.</summary>

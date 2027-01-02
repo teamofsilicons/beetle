@@ -163,4 +163,124 @@ public class OrgLiveTests
         await Until.True(() => m.IdOk, m.Hint, 15);
         Assert.Equal($"si:{m.Handle}.acme is free.", m.Hint);
     });
+
+    /// <summary>People, teams, links, guests, sign-ins, owners and what was done, as the server answers them. What is changed is put back.</summary>
+    [OrgsFact]
+    public void An_organization_is_run_by_who_owns_it() => With(["c:theo.acme", "c:dev.acme"], async a =>
+    {
+        var (theo, dev) = (a.Find("c:theo.acme")!, a.Find("c:dev.acme")!);
+        var id = theo.Repo.Me!.Account!.Uuid!;
+        using (var all = new OrgRead(dev, new Need("members", "/api/org/members")))
+        {
+            await all.Again();
+            Assert.Equal(["Theo Park"], new MembersLook { Find = "theo" }.Of(Member.All(all["members"])).Select(m => m.Name));
+        }
+        using (var p = new OnePerson(dev, id))
+        {
+            await p.Read.Again();
+            Assert.Equal((OrgRead.At.Here, true, true), (p.Read.State, p.MayRole, p.MayChange));
+            Assert.NotEmpty(p.Who.SignIns!);
+            Assert.DoesNotContain(p.Who.SignIns!, i => i.This);
+            Assert.Equal("Theo Park is an admin now.", (await p.Role(true)).Words);
+            await theo.Repo.Load();
+            Assert.True(theo.Repo.Me!.Can.Settings);
+            await p.Role(false);
+            await theo.Repo.Load();
+            Assert.False(theo.Repo.Me!.Can.Settings);
+            // Atlas is only for some: he is let in, and it is taken back.
+            if (p.Free.FirstOrDefault() is { } free)
+            {
+                Assert.Equal($"Theo Park can use {free.Name} now.", (await p.LetUse([free.Handle])).Words);
+                var did = await p.TakeBack(p.Who.Silicons.Single(s => s.Handle == free.Handle));
+                Assert.DoesNotContain(p.Who.Silicons, s => s.Handle == free.Handle);
+                await did.Back!();
+                Assert.Contains(p.Who.Silicons, s => s.Handle == free.Handle);
+                await p.TakeBack(p.Who.Silicons.Single(s => s.Handle == free.Handle));
+            }
+        }
+
+        // A team is made, filled, given a right, and deleted.
+        var made = await OneTeam.Make(dev, "Night shift " + Guid.NewGuid().ToString("N")[..4], "Answers at night.", [id]);
+        using (var t = new OneTeam(dev, made.Id))
+        {
+            await t.Read.Again();
+            Assert.Equal(["Theo Park"], t.People.Select(x => x.Name));
+            await t.LooksAfter(t.People[0], true);
+            Assert.Equal([id], t.Team!.Admins);
+            await t.Give(HomeRight.All.Single(r => r.Id == "home"), true);
+            await theo.Repo.Load();
+            Assert.Equal((true, true), (theo.Repo.Me!.SeesHome, theo.Repo.Me.Can.Invite));
+            // Whoever looks after a team lets people in to it, and only there.
+            using (var l = new LettingIn(theo)) { await l.Read.Again(); Assert.Equal((true, made.Name), (l.NeedsTeam, l.Teams.Single().Name)); }
+            await t.Is([]);
+            Assert.Empty(t.People);
+            await t.Delete();
+        }
+        await theo.Repo.Load();
+        Assert.False(theo.Repo.Me!.SeesHome);
+
+        using (var l = new LettingIn(dev))
+        {
+            await l.Read.Again();
+            var link = new OrgLink(await dev.Api.Post("/api/org/links", J.Obj(("ask", true), ("max", 3))));
+            await l.Read.Again();
+            var mine = l.Live.Single(x => x.Id == link.Id);
+            Assert.Contains("Used 0 of 3", l.About(mine, DateTimeOffset.UtcNow));
+            await l.Off(mine);
+            Assert.Contains(l.Over, x => x.Id == link.Id);
+        }
+
+        var signed = SignedInPerson.All(await dev.Api.Get("/api/org/sign-ins"));
+        var me = signed.Single(x => x.Who.Uuid == dev.Repo.Me!.Account!.Uuid);
+        Assert.False(me.MayEnd(me.Items.Single(i => i.This)));
+        Assert.StartsWith("http", (await dev.Api.Get("/api/org")).Said("apps_url"));
+        _ = GuestOf.All(await dev.Api.Get("/api/org/guests"));
+
+        using (var o = new Owners(dev))
+        {
+            await o.Read.Again();
+            await o.Offer_(o.Others.Single(m => m.Uuid == id));
+            Assert.Contains(o.Offers, x => x.To?.Uuid == id);
+            await theo.Org.Read("/api/org/owners");
+            Assert.True(SettingsAt.Has("org-owners", theo.Repo.Me));
+            using var his = new Owners(theo);
+            await his.Read.Again();
+            await his.Decline(his.Offers.Single(x => x.Mine));
+            await o.Read.Again();
+            Assert.DoesNotContain(o.Offers, x => x.To?.Uuid == id);
+        }
+
+        using (var w = new Activity(dev))
+        {
+            await w.Read.Again();
+            Assert.Equal(OrgRead.At.Here, w.Read.State);
+            Assert.Contains(w.Log, e => e.Text.Contains("Night shift", StringComparison.Ordinal));
+            for (var n = 0; n < 20 && w.HasMore; n++) await w.ShowMore();
+            Assert.Equal(w.Log.Count, w.Log.Select(e => e.Id).Distinct().Count());
+        }
+        using (var own = new Activity(theo, own: true)) { await own.Read.Again(); Assert.Equal(OrgRead.At.Here, own.Read.State); }
+        await Assert.ThrowsAsync<ApiError>(() => a.LeaveOrg(theo, "somebody-else"));
+        Assert.Equal(2, a.All.Count);
+    });
+
+    /// <summary>The organization takes an app away that Beetle needs, and allows it again. Nobody signs in once more.</summary>
+    [OrgsFact]
+    public void A_blocked_account_waits_and_comes_back() => With(["c:theo", "c:theo.acme"], async a =>
+    {
+        var (own, work) = (a.Find("c:theo")!, a.Find("c:theo.acme")!);
+        a.Begin();
+        await Until.True(() => work.Repo.Connected, "its feed", 15);
+        var sid = work.Session.Current!.Sid;
+        await Dev("/api/dev/orgs", J.Obj(("blocked", "dm")), sid);
+        await Until.True(() => work.Repo.Blocked is not null, "that it is blocked", 15);
+        Assert.Equal(2, a.All.Count);
+        await Until.True(() => own.Repo.Connected && !work.Repo.Connected, "the other one's feed", 15);
+        await Until.True(() => work.Repo.Blocked is { Length: > 0 }, "which app it is", 15);
+        Assert.Equal("blocked", new DeviceList(await own.Api.Get("/api/device/accounts")).Accounts.Single(x => x.Id == "c:theo.acme").State);
+        await Dev("/api/dev/orgs", J.Obj(("blocked", false)), sid);
+        for (var n = 0; n < 8 && work.Repo.Blocked is not null; n++) { await Task.Delay(1000); await work.Repo.Load(); }
+        await Until.True(() => work.Repo.Blocked is null && work.Repo.Connected, "that it is back", 20);
+        Assert.NotEmpty(work.Repo.Items);
+        Assert.Equal(sid, work.Session.Current!.Sid);
+    });
 }

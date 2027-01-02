@@ -124,7 +124,7 @@ public sealed class PersonPart : OrgPart
         if (p.SignIns is not { } all) return [];
         var may = new SignedInPerson(p.Member.Who, p.Member.Role, p.MaySignOut, all);
         return [OrgBits.Top("Signed in on", p.MaySignOut && all.Count > 1 && !p.Me ? SignedInRow.Everywhere(Hub, org.Name, p.Member.Who, _m.Read.Again) : null),
-            all.Count == 0 ? Small("Nowhere now.").Pad(4, 0) : Card([.. all.Select(i => SignedInRow.Of(Hub, p.Member.Who, i, may.MayEnd(i, Hub.Repo.Me?.Account?.Uuid), _m.Read.Again))]).Id("person-signed-in")];
+            all.Count == 0 ? Small("Nowhere now.").Pad(4, 0) : Card([.. all.Select(i => SignedInRow.Of(Hub, p.Member.Who, i, may.MayEnd(i), _m.Read.Again))]).Id("person-signed-in")];
     }
 
     private IEnumerable<FrameworkElement?> End(MyOrg org, Person p) =>

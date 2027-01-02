@@ -138,8 +138,8 @@ public sealed class SecurityPart : OrgPart
         IEnumerable<UIElement> Of(SignedInPerson p) =>
         [
             Row(9, [new Avatar(p.Who, 24), Tap(Text(p.Who.Name, 14.5, null, FontWeights.Medium, false).Pad(4, 2), () => Here.Shell.Go("org/members/" + p.Who.Uuid), 6).Called(p.Who.Name).Id("person:" + p.Who.Uuid), p.Role == "member" ? null : Small(MyOrg.Word(p.Role)),
-                new Border().Grow(), p.MaySignOut && p.Items.Count > 1 ? SignedInRow.Everywhere(Hub, org.Name, p.Who, _read.Again) : null]).Pad(2, 20, 0, 6),
-            Card([.. p.Items.Select(i => SignedInRow.Of(Hub, p.Who, i, p.MayEnd(i, me), _read.Again))]),
+                new Border().Grow(), p.MaySignOut && p.Items.Count > 1 && p.Who.Uuid != me ? SignedInRow.Everywhere(Hub, org.Name, p.Who, _read.Again) : null]).Pad(2, 20, 0, 6),
+            Card([.. p.Items.Select(i => SignedInRow.Of(Hub, p.Who, i, p.MayEnd(i), _read.Again))]),
         ];
         return Col(0, [Small($"Where people are signed in to Beetle as somebody from {org.Name}.").Pad(4, 14, 4, 0), .. all.SelectMany(Of),
             Can.Owners && all.Count > 1 ? Section("") : null, Can.Owners && all.Count > 1 ? Card(OrgBits.Way("Sign everyone out…", "sign-out", () => Try(Everyone), "out-everyone", null, true)) : null,
