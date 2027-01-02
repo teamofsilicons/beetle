@@ -28,17 +28,20 @@ final class DeviceBook {
     private(set) var caps: [Cap] = []
     private(set) var silicons: [Silicon] = []
     private(set) var known = false
+    /// Which of them is this Mac: Beetle names each by an id of its own.
+    private(set) var here: String?
     private(set) var problem: String?
 
     func device(_ id: String) -> Device? { devices.first { $0.id == id } }
 
     func read() async {
-        do { took(try await Beetle.api.get("/api/phone")); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
+        do { took(try await Beetle.api.get("/api/phone?device=\(Beetle.mac.device.enc)")); problem = nil } catch { if !(error is CancellationError) { problem = error.saying } }
     }
 
     func took(_ j: JSON) {
         guard j["devices"].arrayOrNil != nil else { return }
         devices = j.list("devices", Device.init)
+        here = j["devices"].array.first { $0.b("this") }?.s("id") ?? here
         caps = j["all_caps"].array.map { Cap(id: $0.s("id"), label: $0.s("label"), about: $0.s("about"), mode: $0.s("mode"), hereOnly: $0.b("here_only")) }
         silicons = j["silicons"].array.map { s in
             Silicon(handle: s.s("handle"), who: Who(id: s.s("id"), name: s.s("name"), pfp: s.so("pfp"), kind: "silicon", uuid: s.so("uuid"), seed: s.so("seed")), denied: Set((s["access"].object ?? [:]).filter { $0.value.string == "no" }.keys))
@@ -79,8 +82,8 @@ struct DevicesPart: View {
                 else if book.known { Empty(Ph.devices, "No devices yet", "Beetle isn’t on any of your devices yet.").padding(.top, 40) }
                 else { Dots().frame(maxWidth: .infinity).padding(60) }
             } else {
-                group("This Mac", book.devices.filter { $0.id == Beetle.mac.device })
-                group("Your other devices", book.devices.filter { $0.id != Beetle.mac.device })
+                group("This Mac", book.devices.filter { $0.id == book.here })
+                group("Your other devices", book.devices.filter { $0.id != book.here })
                 Btn("Add a device", look: .secondary, icon: Ph.plus) { SettingsPlace.shared.show(SettingsSpot(.updates)) }.padding(.top, 14)
             }
         }
@@ -93,7 +96,7 @@ struct DevicesPart: View {
             Card {
                 ForEach(these) { d in
                     ListRow(d.name, detail: book.words(d), icon: d.icon, chevron: true, divider: d.id != these.last?.id,
-                            action: { SettingsPlace.shared.show(d.id == Beetle.mac.device ? SettingsSpot(.computer) : SettingsSpot(.devices, .device(d.id))) })
+                            action: { SettingsPlace.shared.show(d.id == book.here ? SettingsSpot(.computer) : SettingsSpot(.devices, .device(d.id))) })
                 }
             }
         }
@@ -111,9 +114,9 @@ struct DevicePage: View {
                 // A computer that was turned off comes on again only there.
                 let stuck = d.off && d.computer
                 Card {
-                    ListRow(d.kind.isBlank ? d.name : d.kind, detail: stuck ? "No silicon can use anything on it. Turn it on again in Beetle there." : book.words(d) + (d.battery.map { " · \(Int(($0 * 100).rounded()))% battery" } ?? ""), icon: d.icon, divider: false) { } trailing: {
+                    ListRow(d.kind.isBlank ? d.name : d.kind, detail: stuck ? "No silicon can use anything on it. Turn it on again in Beetle there." : book.words(d) + (d.battery.map { " · \(Int(($0 * 100).rounded()))% battery" } ?? ""), icon: d.icon, divider: false, trailing: {
                         Toggler("Silicons may use \(d.name)", on: Binding { !d.off } set: { on in Task { await book.turn(d, on: on) } }).disabled(stuck)
-                    }
+                    })
                 }
                 .padding(.top, 22)
                 if !d.off { parts(d) }
@@ -133,7 +136,7 @@ struct DevicePage: View {
                 Card {
                     ForEach(book.silicons) { s in
                         let now = d.choices[s.handle]?[c.id]
-                        ListRow(s.who.label, divider: s.id != book.silicons.last?.id) { Avatar(s.who, size: 26) } trailing: {
+                        ListRow(s.who.label, divider: s.id != book.silicons.last?.id, leading: { Avatar(s.who, size: 26) }, trailing: {
                             Menu {
                                 ForEach(there ? ["deny"] : c.id == "notify" || !d.canAsk ? ["always", "deny"] : ["always", "ask", "deny"], id: \.self) { w in
                                     Toggle(Self.word(w), isOn: Binding(get: { now == w }, set: { _ in Task { await book.choose(d, c, s, w) } }))
@@ -141,7 +144,7 @@ struct DevicePage: View {
                             } label: { HStack(spacing: 4) { Text(Self.word(now)).type(Txt.small.color(now == nil ? Ui.secondary : Ui.ink)); PhIcon(Ph.caretDown, size: 11, tint: Ui.textMuted) }.padding(.horizontal, 10).frame(height: 28) }
                                 .menuStyle(.button).buttonStyle(RoundPress(background: Ui.muted)).menuIndicator(.hidden).fixedSize().disabled(s.denied.contains(c.id) || (there && now == "deny"))
                                 .accessibilityLabel("\(s.who.label), \(c.label): \(Self.word(now))")
-                        }
+                        })
                     }
                 }
                 Text(there ? "\(c.about). You allow this on \(d.name) itself; here you can deny it." : c.about).type(Txt.small).padding(.leading, 4).padding(.top, 6)

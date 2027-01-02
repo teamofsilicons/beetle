@@ -23,7 +23,7 @@ struct SiliconSettings: View {
             Card {
                 ForEach(mine) { s in
                     ListRow(s.name, detail: s.stage == "deployed" ? [SiliconWords.state(s.status?.state), s.description?.nilIfBlank].compactMap { $0 }.joined(separator: " · ") : "Not finished yet", chevron: true, divider: s.id != mine.last?.id,
-                            action: { Beetle.nav.go(s.stage == "deployed" ? .silicon(s.handle, .general) : .newSilicon(resume: s.handle)) }) { Avatar(s.who, size: 32) }
+                            action: { Beetle.nav.go(s.stage == "deployed" ? .silicon(s.handle, .general) : .newSilicon(resume: s.handle)) }, leading: { Avatar(s.who, size: 32) })
                 }
             }
         }
@@ -33,7 +33,7 @@ struct SiliconSettings: View {
         } else if mine.isEmpty && shared.isEmpty { Empty(Ph.sparkle, "No silicons here", "A silicon that is shared with you shows here.").padding(.top, 40) }
         if !shared.isEmpty {
             SectionLabel("Shared with you")
-            Card { ForEach(shared) { s in ListRow(s.name, detail: s.description?.nilIfBlank ?? s.id, chevron: true, divider: s.id != shared.last?.id, action: { Beetle.nav.openChat("s:\(s.handle)") }) { Avatar(s.who, size: 32) } } }
+            Card { ForEach(shared) { s in ListRow(s.name, detail: s.description?.nilIfBlank ?? s.id, chevron: true, divider: s.id != shared.last?.id, action: { Beetle.nav.openChat("s:\(s.handle)") }, leading: { Avatar(s.who, size: 32) }) } }
         }
         Color.clear.frame(height: 0).task { await repo.loadSilicons() }
             .beetleSheet(isPresented: $pausing, width: 380) {

@@ -12,23 +12,23 @@ struct GeneralSettings: View {
     var body: some View {
         SectionLabel("Look")
         Card {
-            ListRow("Appearance", detail: "Light, dark, or as this Mac is") { } trailing: {
+            ListRow("Appearance", detail: "Light, dark, or as this Mac is", trailing: {
                 Segments([("system", "As this Mac"), ("light", "Light"), ("dark", "Dark")], $prefs.appearance).onChange(of: prefs.appearance) { Appearance.apply() }
-            }.setting("look")
-            ListRow("Text size", detail: "Of the words in your chats", divider: false) { } trailing: {
+            }).setting("look")
+            ListRow("Text size", detail: "Of the words in your chats", divider: false, trailing: {
                 Segments(ChatSize.allCases.map { ($0, $0.label) }, Binding { prefs.chatSize } set: { ChatSize.use($0) })
-            }.setting("text")
+            }).setting("text")
         }
         SectionLabel("Writing")
         Card {
-            ListRow("Return sends", detail: prefs.enterSends ? "Shift-Return starts a new line" : "Return starts a new line, Command-Return sends", divider: false) { } trailing: { Toggler("Return sends", on: $prefs.enterSends) }.setting("enter")
+            ListRow("Return sends", detail: prefs.enterSends ? "Shift-Return starts a new line" : "Return starts a new line, Command-Return sends", divider: false, trailing: { Toggler("Return sends", on: $prefs.enterSends) }).setting("enter")
         }
         SectionLabel("This Mac")
         Card {
-            ListRow("Open at login", detail: "So silicons can reach this Mac and you hear from them") { } trailing: {
+            ListRow("Open at login", detail: "So silicons can reach this Mac and you hear from them", trailing: {
                 Toggler("Open at login", on: Binding(get: { login }, set: { LoginItem.set($0); login = LoginItem.on }))
-            }.setting("login")
-            ListRow("Ask from anywhere", detail: "A shortcut that opens Beetle to write to someone") { } trailing: { QuickKeyField(key: $shortcut) }.setting("ask")
+            }).setting("login")
+            ListRow("Ask from anywhere", detail: "A shortcut that opens Beetle to write to someone", trailing: { QuickKeyField(key: $shortcut) }).setting("ask")
             ListRow("Keyboard shortcuts", detail: "Every key Beetle knows", chevron: true, divider: false, action: { SettingsPlace.shared.show(SettingsSpot(.help), at: "shortcuts") })
         }
     }
@@ -66,22 +66,22 @@ struct NotificationSettings: View {
             }
             SectionLabel("On this Mac")
             Card {
-                ListRow("Notify me", detail: "While Beetle is behind another app or its window is closed") { } trailing: { Toggler("Notify me", on: $prefs.notify) }.setting("notify")
-                ListRow("Show what they say", detail: "Off: only who wrote") { } trailing: { Toggler("Show what they say", on: $prefs.notifyWords) }.setting("words")
-                ListRow("Sounds", detail: "When a message comes in") { } trailing: { Toggler("Sounds", on: $prefs.sounds) }.setting("sound")
-                ListRow("Quiet hours", detail: "Messages come without a sound or a banner. Calls, and questions that wait for you, still do.", divider: prefs.still.on) { } trailing: { Toggler("Quiet hours", on: $prefs.still.on) }.setting("still")
+                ListRow("Notify me", detail: "While Beetle is behind another app or its window is closed", trailing: { Toggler("Notify me", on: $prefs.notify) }).setting("notify")
+                ListRow("Show what they say", detail: "Off: only who wrote", trailing: { Toggler("Show what they say", on: $prefs.notifyWords) }).setting("words")
+                ListRow("Sounds", detail: "When a message comes in", trailing: { Toggler("Sounds", on: $prefs.sounds) }).setting("sound")
+                ListRow("Quiet hours", detail: "Messages come without a sound or a banner. Calls, and questions that wait for you, still do.", divider: prefs.still.on, trailing: { Toggler("Quiet hours", on: $prefs.still.on) }).setting("still")
                 if prefs.still.on {
-                    ListRow("From and to", detail: MacQuiet.now ? "Quiet now" : nil, divider: false) { } trailing: {
+                    ListRow("From and to", detail: MacQuiet.now ? "Quiet now" : nil, divider: false, trailing: {
                         HStack(spacing: 8) { time($prefs.still.from, "From"); Text("to").type(Txt.small); time($prefs.still.to, "To") }
-                    }
+                    })
                 }
             }
             if let waits = Beetle.mac.phoneWaits {
                 SectionLabel("Your phone")
                 Card {
-                    ListRow("Keep my phone quiet while I’m at a computer", detail: "What you haven’t read reaches it when you leave", divider: false) { } trailing: {
+                    ListRow("Keep my phone quiet while I’m at a computer", detail: "What you haven’t read reaches it when you leave", divider: false, trailing: {
                         Toggler("Keep my phone quiet while I’m at a computer", on: Binding { waits } set: { Beetle.mac.phone(waits: $0) })
-                    }.setting("phone")
+                    }).setting("phone")
                 }
             }
             chats
@@ -98,9 +98,9 @@ struct NotificationSettings: View {
             SectionLabel("Each chat")
             Card {
                 ForEach(shown) { it in
-                    ListRow(it.name, divider: it.id != shown.last?.id) { Avatar(it.who, size: 28, group: it.isGroup) } trailing: {
+                    ListRow(it.name, divider: it.id != shown.last?.id, leading: { Avatar(it.who, size: 28, group: it.isGroup) }, trailing: {
                         Toggler("Notify me of \(it.name)", on: Binding { !(Beetle.repo.item(it.key)?.muted ?? false) } set: { Beetle.repo.mute(it.key, !$0) })
-                    }.setting("chat-\(it.key)")
+                    }).setting("chat-\(it.key)")
                 }
             }
             if shown.count < all.count { Btn("Show all \(all.count)", look: .ghost) { every = true }.padding(.top, 6) }
@@ -129,9 +129,9 @@ struct CallSettings: View {
         let who = Beetle.store.owner, agreed = prefs.agreedToCalls(who)
         SectionLabel("On this Mac")
         Card {
-            ListRow("Ring on this Mac", detail: Calls.ringInstalled && !Beetle.calls.ringsHere ? "The Silicon Ring app rings for you" : "Off: a call rings on your other devices", divider: false) { } trailing: {
+            ListRow("Ring on this Mac", detail: Calls.ringInstalled && !Beetle.calls.ringsHere ? "The Silicon Ring app rings for you" : "Off: a call rings on your other devices", divider: false, trailing: {
                 Toggler("Ring on this Mac", on: Binding { Beetle.calls.ringsHere } set: { prefs.ringHere = $0 })
-            }.setting("rings")
+            }).setting("rings")
         }
         SectionLabel("Camera and microphone")
         Card {
@@ -140,18 +140,18 @@ struct CallSettings: View {
         }.setting("camera")
         SectionLabel("Recording")
         Card {
-            ListRow("Calls are recorded and transcribed", detail: agreed ? "You said yes to this, and to silicons seeing your video while your camera is on." : "Beetle tells you all of it before your first call, and asks.", divider: false) { } trailing: {
+            ListRow("Calls are recorded and transcribed", detail: agreed ? "You said yes to this, and to silicons seeing your video while your camera is on." : "Beetle tells you all of it before your first call, and asks.", divider: false, trailing: {
                 if agreed { Btn("Ask me again", look: .secondary) { prefs.agreeToCalls(who, false); again += 1; Toast.show("Beetle asks you again before your next call.") } }
-            }.setting("recording")
+            }).setting("recording")
         }
         .id(again)
     }
 
     private func sense(_ kind: AVMediaType, _ name: String, _ icon: String, _ pane: String, divider: Bool) -> some View {
         let s = AVCaptureDevice.authorizationStatus(for: kind)
-        return ListRow(name, detail: s == .authorized ? "macOS lets Beetle use it in a call" : s == .notDetermined ? "macOS asks you at the first call" : "macOS doesn’t let Beetle use it", icon: icon, divider: divider) { } trailing: {
+        return ListRow(name, detail: s == .authorized ? "macOS lets Beetle use it in a call" : s == .notDetermined ? "macOS asks you at the first call" : "macOS doesn’t let Beetle use it", icon: icon, divider: divider, trailing: {
             if s == .denied || s == .restricted { Btn("Open System Settings", look: .secondary) { Permission.settings(pane) } }
-        }
+        })
     }
 }
 
@@ -206,7 +206,7 @@ struct HelpSettings: View {
         SectionLabel("Keyboard shortcuts").setting("shortcuts")
         Card {
             ForEach(Array(Self.keys.enumerated()), id: \.offset) { i, k in
-                ListRow(k.0, divider: i < Self.keys.count - 1) { } trailing: { Text(k.1).type(Txt.small.color(Ui.ink)).padding(.horizontal, 8).padding(.vertical, 3).background(Ui.muted, in: Squircle(7)) }
+                ListRow(k.0, divider: i < Self.keys.count - 1, trailing: { Text(k.1).type(Txt.small.color(Ui.ink)).padding(.horizontal, 8).padding(.vertical, 3).background(Ui.muted, in: Squircle(7)) })
             }
         }
     }

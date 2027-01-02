@@ -20,9 +20,9 @@ struct ComputerPage: View {
                 Card {
                     ListRow(mac.grants.off ? "Everything is off" : allowed.isEmpty ? "Nothing is allowed" : "On for \(allowed.count == 1 ? allowed[0].name : "\(allowed.count) silicons")",
                             detail: mac.grants.off ? "What you allowed is kept for when you turn it on" : allowed.isEmpty ? "A silicon asks you the first time it needs something" : mac.online ? "They reach this Mac while Beetle is open" : "Offline now",
-                            icon: mac.grants.off || allowed.isEmpty ? Ph.shield : Ph.shieldCheck, iconTint: mac.grants.off || allowed.isEmpty ? Ui.secondary : Ui.green.fill, divider: false) { } trailing: {
+                            icon: mac.grants.off || allowed.isEmpty ? Ph.shield : Ph.shieldCheck, iconTint: mac.grants.off || allowed.isEmpty ? Ui.secondary : Ui.green.fill, divider: false, trailing: {
                         Btn(mac.grants.off ? "Turn on" : "Turn everything off", look: mac.grants.off ? .accent : .danger) { mac.setOff(!mac.grants.off) }
-                    }
+                    })
                 }
                 .padding(.top, 8).setting("off")
                 if mac.hasTerminals || all.count > 0 {
@@ -66,7 +66,7 @@ struct ComputerPage: View {
         if !missing.isEmpty {
             SectionLabel("macOS has to allow this too")
             Card {
-                ForEach(missing) { p in ListRow(p.name, detail: p.why, icon: Ph.warningCircle, iconTint: Ui.warning, divider: p != missing.last) { } trailing: { Btn("Open Settings", look: .secondary) { p.open() } } }
+                ForEach(missing) { p in ListRow(p.name, detail: p.why, icon: Ph.warningCircle, iconTint: Ui.warning, divider: p != missing.last, trailing: { Btn("Open Settings", look: .secondary) { p.open() } }) }
             }
         }
     }
@@ -103,7 +103,7 @@ struct ComputerPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 Fine().padding(14)
                 Ui.borderSubtle.frame(height: 1).padding(.leading, 14)
-                ListRow("Answer from my phone", detail: "Say yes to a command in Beetle on your phone too") { } trailing: { Toggler("Answer from my phone", on: Binding(get: { mac.phoneAsks }, set: { mac.setPhoneAsks($0) })) }
+                ListRow("Answer from my phone", detail: "Say yes to a command in Beetle on your phone too", trailing: { Toggler("Answer from my phone", on: Binding(get: { mac.phoneAsks }, set: { mac.setPhoneAsks($0) })) })
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Secrets commands may have").type(Txt.label)
                     Text("Variables that look like keys or passwords are kept from commands, unless you name them here.").type(Txt.small)
