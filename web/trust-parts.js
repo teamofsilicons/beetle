@@ -21,11 +21,12 @@ export const filled = (text, values) => String(text || '').replace(/\{(\w+)\}/g,
 export const boldStart = (text) => { const at = text.indexOf(':'); return at < 0 ? [text] : [h('b', {}, text.slice(0, at + 1)), text.slice(at + 1)]; };
 
 // ---------- the mark "AI" ----------
-// It stands beside the name of a silicon that isn't one's own, where somebody may not know yet what it is (docs/trust.md, "The
-// mark AI"). app.js says which are one's own.
+// It stands beside the name of a silicon that somebody else made, where one may not know yet what it is (docs/trust.md, "The
+// mark AI"): in an organization also on a colleague's. app.js says which are one's own, and which of them one made.
 let own = () => false;
-export const ownIs = (fn) => { own = fn; };
+let made = () => false;
+export const ownIs = (fn, madeIt) => { own = fn; made = madeIt; };
 // `of`: for another account of this browser than the page's own.
 export const isOwn = (id, of = '') => own(String(id || ''), of);
-export const needsMark = (id, of = '') => /^si:/.test(String(id || '')) && !isOwn(id, of);
+export const needsMark = (id, of = '') => /^si:/.test(String(id || '')) && !made(String(id || ''), of);
 export const aiMark = (id, of = '') => (needsMark(id, of) ? [' ', h('span', { class: 'ai-mark' }, 'AI')] : null);

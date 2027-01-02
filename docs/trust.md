@@ -109,9 +109,10 @@ twice: `BEETLE_ASK_FIRST=EEA,GB,CH,IN` is the default.
 
 #### The mark "AI"
 
-It stands beside a silicon’s name where somebody may not know yet: in the head of a chat with a silicon that isn’t one’s own, in
-calls, in groups, on invitations and at a first message. Not in the list of chats, and not on one’s own silicons: whoever made
-one knows what it is, and the duty falls away where it is obvious.
+It stands beside a silicon’s name where somebody may not know yet: in the head of a chat with a silicon that somebody else made,
+in calls, in groups, on invitations and at a first message. Not in the list of chats, and not on one’s own silicons: whoever made
+one knows what it is, and the duty falls away where it is obvious. In an organization everybody but its maker sees the mark, its
+owners and admins too.
 
 That is enough. The Commission’s guidelines ask for one clear notice before or at the first contact (40), and that an agent says
 what it is and for whom it acts when somebody meets it elsewhere (31). The second is in what every silicon is told: a silicon can

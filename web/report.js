@@ -57,11 +57,15 @@ export async function report(about, { signedIn = true } = {}) {
           if (e.details?.ask) area.querySelector(`[data-ask="${CSS.escape(e.details.ask)}"]`)?.focus();
         }
       } }, k.send);
+      // A kind with a line of its own over the field needs words: until there are some, there is nothing to send.
+      const ready = () => { send.disabled = !!kind.words && !now.words?.trim(); };
+      if (kind.words) area.oninput = ready; else area.oninput = null;
+      ready();
       screen(k.sent.title, kind.help ? h('p', { class: 'report-help', tabindex: '-1', 'data-first': '' }, kind.help) : null,
         h('p', { class: 'lead', tabindex: '-1', ...(kind.help ? {} : { 'data-first': '' }) }, got.text),
         h('dl', { class: 'report-sent' }, got.sends.map((s) => h('div', { 'data-kind': s.kind || null }, h('dt', {}, s.label), h('dd', { dir: 'auto' }, String(value(s)))))),
         got.can?.without && words ? h('button', { class: 'btn sm', type: 'button', onclick: () => look(kind, { words: false, typed: now }) }, k.sent.without) : null,
-        asks, field('words', k.words, { long: true }), problem,
+        asks, field('words', kind.words || k.words, { long: true }), problem,
         acts(h('button', { class: 'btn', type: 'button', onclick: () => close() }, k.cancel), send));
     }
     function done({ thanks, block, help, key }) {

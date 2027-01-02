@@ -972,7 +972,8 @@ function jumpNow(key) {
   app.jump = null;
 }
 // Of another account Beetle knows them from when it was open here last. Not known: the mark stands.
-ownIs((id, of) => ((of ? snapped(of)?.silicons : app.silicons) || []).some((s) => s.role !== 'guest' && (s.id === id || `si:${s.handle}` === id)));
+const ownOnes = (id, of) => ((of ? snapped(of)?.silicons : app.silicons) || []).filter((s) => s.role !== 'guest' && (s.id === id || `si:${s.handle}` === id));
+ownIs((id, of) => ownOnes(id, of).length > 0, (id, of) => ownOnes(id, of).some((s) => !s.org || s.maker?.id === (of || app.me?.account?.id)));
 // Who a mention is: a card, from where they can be written to or saved.
 async function whoIs(id) {
   const r = await people.personDialog(app.me.account.id, id, { changed: loadRail });
