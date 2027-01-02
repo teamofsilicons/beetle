@@ -111,3 +111,13 @@ test('Settings → Privacy: the switch, and deleting asks first', T, async () =>
     assert.deepEqual(win.said, []);
   } finally { await win.close(); }
 });
+
+test('signing in says which page of ours led there, by its path alone', T, async () => {
+  const win = await openWindow(`${world.url}/guides/first-silicon?utm_source=x#part`);
+  try {
+    await win.until(() => { const a = document.querySelector('a[href="/signin"]'); a?.click(); return !!a; });
+    await win.until(() => document.querySelector('.signin-continue'));
+    await win.run(() => { navigation.addEventListener('navigate', (e) => { window.went = e.destination.url; e.preventDefault(); }); document.querySelector('.signin-continue').click(); });
+    assert.equal(new URL(await win.until(() => window.went)).search, '?from=%2Fguides%2Ffirst-silicon');
+  } finally { await win.close(); }
+});

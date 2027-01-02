@@ -32,6 +32,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `trust*.js`, `report.js`, `blocks.js`, `my-data.js`, `trust.css` | When somebody was born, the terms, an account that is stopped, reporting, blocking, one's own data, and the mark "AI". See [docs/trust.md](../docs/trust.md) |
 | `ask-notify.js`, `notify.js` | Beetle's own question before the browser asks about notifications, and the notifications |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
+| `counted.js` | What is counted beside the buttons (`data-count`): what a finished request did, and choices changed. Names from `server/measure-names.json` only |
 | `home*.js`, `create.js`, `settings.js`, `minds.js`, `default-dna.js` | The Home, making a silicon, its settings, its prompts |
 | `silicon-requests.js` | Silicons that silicons ask for: the row, the card above a chat (outside its frame), the page with the answers |
 | `tabhost.js`, `tab/` | Chats: the frame, and the page in it |
