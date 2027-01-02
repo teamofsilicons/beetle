@@ -7,6 +7,7 @@
 //   world.down = 'organizations' | 'accounts'     they don't answer
 //   world.posthog = 'on' | 'empty' | 'refused' | 'away' | 'busy'
 //   seed(data, { secret })                        people, Homes, silicons, sign-ins and devices, in a data folder
+//   seedTrust(data)                               reports of several kinds, decisions, an objection, and who leaves
 //   await signIn(host, world, 'olu')              the whole way in, as a browser goes it: { cookie, location }
 //   envFor(world, { data, admin })                what Beetle has to be started with
 //   createWorld({ pretty: true })                 a sign-in page to choose who to be and who is down, for trying it by hand
@@ -219,6 +220,48 @@ export function seed(data, { secret = 'what was said', more = 0 } = {}) {
   return { sids, stk, sessions };
 }
 
+// What people reported, what was decided, and who leaves (docs/trust.md), as reports.js and the trust-*.js files keep it.
+// `words`: planted wherever a reporter, the team or somebody who objects wrote something. Answers the reports' ids by name.
+export function seedTrust(data, { words = 'You are worth nothing, and I know where you live', hidden = 'grooming words nobody may read' } = {}) {
+  const ids = {};
+  const on = (p) => ({ id: p.id, name: p.name });
+  const olu = { id: WHO.olu.id, name: WHO.olu.name };
+  const ada = { id: WHO.ada.id, name: WHO.ada.name };
+  const person = (h) => { const i = PEOPLE.findIndex((p) => p.h === h); return { id: `c:${h}`, uuid: uuid(i + 1), name: PEOPLE[i].name, kind: 'carbon' }; };
+  let n = 0;
+  const report = (name, { kind, min, about, sends, by = person('ana'), said = '', asks = {}, sent = {}, steps = [], safety = false }) => {
+    n += 1;
+    const id = `r_${String(n).padStart(16, '0')}`;
+    ids[name] = id;
+    const dir = path.join(data, 'trust', safety ? 'safety' : 'reports', id);
+    put(path.join(dir, 'report.json'), { id, no: `R-TEST${String(n).padStart(3, '0')}`, at: ago(min), kind, about, sent, sends, words: said, asks, by: by && on(by), reach: by ? null : 'somebody@example.org', on: { platform: 'web' } });
+    put(path.join(dir, 'steps.jsonl'), [{ at: ago(min), what: 'arrived', by: null }, ...steps].map((s) => JSON.stringify(s)).join('\n').concat('\n'));
+  };
+  const message = (from, text, more = {}) => ({
+    about: { type: 'message', id: `m${n}`, name: `${from.name} (${from.id})`, chat: 'g:harbour', by: { id: from.id, name: from.name, kind: from.kind } },
+    sends: [{ label: 'Written by', value: `${from.name} (${from.id})`, kind: 'person' }, { label: 'When', value: ago(90), kind: 'time' }, { label: 'Where', value: 'The group Harbour walks', kind: 'text' }, { label: 'The message', value: text, kind: 'words' }], ...more });
+  report('hate', { kind: 'hate', min: 20 * 60, ...message(person('gus'), words), said: `It goes on since Monday. ${words}` });
+  report('intimate', { kind: 'intimate', min: 66, ...message(person('farid'), `A picture of me. ${words}`), by: person('hana'), said: 'I never agreed to this.' });
+  report('child', { kind: 'child', min: 50, safety: true, ...message(person('ivo'), hidden), by: person('ema'), said: hidden });
+  report('scam', { kind: 'scam', min: 50 * 60, about: { type: 'silicon', id: 'si:flint', name: 'Flint' }, sends: [{ label: 'Which silicon', value: 'Flint (si:flint)', kind: 'person' }, { label: 'Whose it is', value: 'c:ben', kind: 'person' }], said: `It wrote the same to forty people. My key was ${POSTHOG_KEY}`, by: person('chika'),
+    steps: [{ at: ago(40 * 60), what: 'opened', by: ada }, { at: ago(40 * 60), what: 'looking', by: ada }, { at: ago(39 * 60), what: 'note', by: ada, words: `Asked Chika for the other messages. ${words}` }] });
+  report('group', { kind: 'copyright', min: 5 * 60, about: { type: 'group', id: 'g:prints', name: 'Free prints' }, sent: { group: { id: 'g:prints', name: 'Free prints', owners: [{ id: 'c:dev2', name: 'Devika Rao' }] } }, sends: [{ label: 'Which group', value: 'Free prints (g:prints)', kind: 'text' }], by: null, said: 'My posters are shared there.',
+    asks: { work: 'My poster series “Tides”', name: 'Sam Reyes', reach: 'sam@example.org', faith: true, right: true } });
+  report('fake', { kind: 'impersonation', min: 3 * 24 * 60, about: { type: 'person', id: 'c:kit', name: 'Kit Moore' }, sends: [{ label: 'Who', value: 'Kit Moore (c:kit)', kind: 'person' }], said: 'This isn’t me.', by: person('ana'),
+    steps: [{ at: ago(3 * 24 * 60 - 20), what: 'looking', by: olu }, { at: ago(3 * 24 * 60 - 40), what: 'done', by: olu, result: 'closed', words: 'Thank you for telling us.', acts: [] }] });
+  report('again', { kind: 'other', min: 9 * 24 * 60, ...message(person('gus'), 'Buy my course'), said: 'He writes this every day.', steps: [{ at: ago(8 * 24 * 60), what: 'looking', by: olu }, { at: ago(8 * 24 * 60), what: 'done', by: olu, result: 'nothing', words: '', acts: [] }, { at: ago(3 * 60), what: 'again', by: null, words: 'It is twenty times a day.' }] });
+  const act = (k, a) => put(path.join(data, 'trust/acts', `a_${String(k).padStart(16, '0')}.json`), { id: `a_${String(k).padStart(16, '0')}`, until: null, by: olu, report: null, state: 'on', over: null, object: null, ...a });
+  const acct = (p) => ({ whom: { uuid: p.uuid, id: p.id }, about: { type: 'person', id: p.id, uuid: p.uuid, name: p.name } });
+  act(1, { at: ago(2 * 24 * 60), what: 'account_paused', ...acct(person('june')), rule: 'scam', words: `On 30 December, your silicon wrote the same message to 400 people. Our rule is “No scams, no spam”. That’s why we paused your account. ${words}`, object: { at: ago(200), words: `They had all asked for it. ${words}`, answer: null } });
+  act(2, { at: ago(30 * 24 * 60), what: 'warned', ...acct(person('gus')), rule: 'hate', words: `A word about a message of yours. ${words}`, by: ada });
+  act(3, { at: ago(4 * 24 * 60), what: 'silicon_paused', whom: { uuid: uuid(3), id: 'c:chika' }, about: { type: 'silicon', id: 'si:reed', uuid: null, name: 'Reed' }, rule: 'child', words: hidden, report: ids.child, object: { at: ago(100), words: hidden, answer: null } });
+  const leaves = (k, id, more) => put(path.join(data, 'trust/leaving', `${uuid(k)}.json`), { uuid: uuid(k), id, why: 'asked', at: ago(5 * 24 * 60), on: new Date(Date.now() + 9 * 86400e3).toISOString(), silicons: 'keep', tries: 0, ...more });
+  leaves(8, 'c:hana', {});
+  leaves(40, 'c:kofi', { why: 'closed', at: ago(31 * 24 * 60), on: ago(20 * 60), tries: 5, stuck: 'home' });
+  put(path.join(data, 'trust/holds.json'), { [uuid(41)]: { at: ago(600), by: olu, words: `Police of Pune, letter 2026/118. ${hidden}`, until: null } });
+  return ids;
+}
+
 // Beetle starts its silicons' runners with Python: this one starts the stand-in of a silicon instead, and real Python for
 // everything else.
 export function pythonIn(data) {
@@ -231,6 +274,7 @@ export const envFor = (world, { data, admin, secret = '' }) => ({
   BEETLE_DEV: '0', BEETLE_FAKE_OMNI: '1', BEETLE_OPEN: '0', BEETLE_OWNERS: 'c:ana', BEETLE_PYTHON: pythonIn(data), BEETLE_INTERPRETER: path.join(here, 'admin-runner.py'), BEETLE_TEST_SECRET: secret,
   BEETLE_ADMIN_URL: admin, BEETLE_INTERFACE_ID: INTERFACE.id, BEETLE_INTERFACE_SECRET: INTERFACE.secret,
   ...Object.fromEntries(['ACCOUNTS_URL', 'ACCOUNTS_API_URL', 'ORGANIZATIONS_API_URL', 'SILICON_APPS_URL', 'STARTER_API_URL', 'RING_URL', 'RING_API_URL', 'DM_URL', 'DM_API_URL', 'BRIEFCASE_API_URL', 'BEETLE_POSTHOG_URL'].map((k) => [k, world.url])),
+  BEETLE_ADMIN_SAFETY: world.people.olu.uuid, BEETLE_ADMIN_NOTICES: world.people.olu.uuid,
   BEETLE_POSTHOG_PROJECT: '1', BEETLE_POSTHOG_READ_KEY: POSTHOG_KEY,
 });
 

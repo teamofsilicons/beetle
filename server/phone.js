@@ -1807,6 +1807,18 @@ export function showOnPhones(carbon, spec, item) {
   nudge(carbon, true, made.id);
 }
 
+// From Beetle itself and not from a silicon: a notice on each of their devices at once, wherever they are right now. Answers
+// how many could be told at once; a computer, and a phone that no push reaches, show it when they next look.
+export function fromBeetle(carbon, { title, text, link = null }) {
+  const made = change(carbon, (r) => addToInbox(r, { id: `n_${id(6)}`, kind: 'notify', silicon: null, handle: null, title: clip(title, 80), text: clip(text, 500), link, chat: null }));
+  feed.tell(carbon, { type: 'phone' });
+  sendOn(carbon, `item:${made.id}`, { type: 'phone', item: made.id }).catch((e) => console.error('[beetle] a push:', e));
+  return told(carbon);
+}
+// On how many of their devices a notice sounds at once, and what the clock says where they are.
+export const told = (carbon) => devicesOf(peek(carbon)).filter(([, d]) => push.reaches(d) && d.can?.notify !== false).length;
+export const clockOf = (carbon, at) => localTime(at, zoneOf(peek(carbon)));
+
 // Wakes the phone to read what changed: at once when it can be pushed to, else at its next look.
 // `show`: what changed is something to show the carbon, the id of its inbox item (an iPhone is
 // then sent a notification its app fills in with that item, since iOS may not wake the app for less).
