@@ -112,6 +112,7 @@ html.narrow .hub-head { padding: 0 8px 0 6px; }
 html.narrow .hub-crumbs .dim { display: none; }
 html.narrow .hub-in { padding: 20px 14px 48px; }
 html.narrow .hub-row { flex-wrap: wrap; }
+html.narrow .hub-row:has(> .seg) > .hub-words { flex-basis: 100%; }
 html.narrow .hub-row:has(> .switch), html.narrow .hub-row:is(button, a) { flex-wrap: nowrap; }
 /* A silicon's own way back leads to its chat; here the one above it is enough. */
 html.narrow .hub-body .settings-nav > .nav-item.back { display: none; }

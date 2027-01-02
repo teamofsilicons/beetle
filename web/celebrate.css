@@ -43,7 +43,7 @@
    grows upwards, so the buttons below stay where they are. */
 .today { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 14px; }
 .today.on { height: var(--mark); }
-.today.on.greets { height: 139px; }
+.today.on.greets { height: calc(var(--mark) + 14px + 26px * 1.1); }      /* the mark, the gap and "Hello, Dev" */
 .welcome .today-words { color: var(--foreground); }
 .today:not(.greets) .today-in { width: 250px; }
 .today.waits > * { visibility: hidden; }
@@ -63,3 +63,9 @@
 .today-row b { flex: 1; min-width: 0; font-size: 17px; line-height: 1.2; font-weight: 500; letter-spacing: -.02em; text-wrap: balance; }
 .today-row .today-close { color: var(--text-muted); }
 .today-row.over { visibility: hidden; }
+
+/* Settings, General: the birthday. */
+.hub-acts:has(.switch) { align-items: center; gap: 12px; }
+.hub-row.born { justify-content: flex-end; }
+.hub-row.born label { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
+html.narrow .hub-row.born { justify-content: flex-start; }

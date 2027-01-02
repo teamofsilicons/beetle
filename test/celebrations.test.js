@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import * as days from '../server/celebrations-days.js';
+import { isDay } from '../server/measure-list.js';
 import { startTrust } from './standins/trust.js';
 
 // ---------- the table ----------
@@ -218,6 +219,10 @@ test('one celebration, one country, or everything is off at once, until it is ov
   assert.throws(() => off.switchOff({ country: 'BR', until: 'over', by }), /Nothing is on there now/);
   assert.throws(() => off.switchOff({ celebration: 'nope', by }), /no such celebration/);
   assert.throws(() => off.switchOff({ celebration: 'diwali' }), /Say who/);
+});
+
+test('no name of a celebration can be counted', () => {
+  for (const x of days.ALL) for (const name of [x.id, x.name, x.look]) assert.ok(isDay(name), `${name}: add it in server/measure-list.js`);
 });
 
 test('of a celebration that comes twice, the one that is meant can be switched off', async () => {

@@ -11,8 +11,8 @@ New Year. Each person can have it where they are, from everywhere, or not at all
 | The pictures | `web/celebrate/`, drawn by `tools/celebrations/draw.mjs` from `tools/celebrations/art/` |
 | What is on, for whom, and the choice in Settings | `server/celebrations.js`, words in `celebrations-words.js` |
 | Switching it off for everybody | `server/celebrations-admin.js` |
-| What the web does with it | `web/celebrate.js`, `web/celebrate.css` |
-| The tests | `test/celebrations.test.js` |
+| What the web does with it | `web/celebrate.js`, `web/celebrate-settings.js`, `web/celebrate.css` |
+| The tests | `test/celebrations.test.js`, `test/celebrations-work.test.js` |
 
 ## Who sees what
 
