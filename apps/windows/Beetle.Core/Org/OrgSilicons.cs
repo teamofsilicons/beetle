@@ -33,13 +33,6 @@ public sealed record AsksIn(string Id, Who Who, string Handle, string? Note, str
     public static List<AsksIn> All(J answer) => answer.List("asked", x => new AsksIn(x));
 }
 
-/// <summary>An owner who wants to hand on, or share, what they own.</summary>
-public sealed record Offer(string Id, Who By, bool Mine)
-{
-    public Offer(J j) : this(j.S("id"), new Who(j["by"]) with { Kind = "carbon" }, j.B("mine")) { }
-    public static List<Offer> All(J answer) => answer.List("offers", x => new Offer(x));
-}
-
 /// <summary>An organization's last 30 days in three numbers.</summary>
 public sealed record OrgNumbers(int People, int Sent, int Calls)
 {

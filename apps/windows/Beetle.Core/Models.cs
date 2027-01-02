@@ -18,6 +18,8 @@ public sealed record Me(Account? Account, string? Mode, bool Member, bool Dev, b
     /// <summary>The organization of this account. Null: it is an individual's.</summary>
     public MyOrg? Org { get; init; }
     public Can Can { get; init; } = Can.None;
+    /// <summary>An owner of their organization wants them to own it too, and waits for an answer.</summary>
+    public bool Offered { get; init; }
     /// <summary>A guest has no Home, and in an organization it is a right to see it.</summary>
     public bool SeesHome => Member && Can.Home;
     /// <summary>False: there is no Home yet, and the first silicon begins with it.</summary>

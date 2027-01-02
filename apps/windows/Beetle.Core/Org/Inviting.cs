@@ -124,7 +124,7 @@ public sealed class Inviting
 /// <summary>A link that lets people in, or into one silicon (docs/organizations.md, 4.13).</summary>
 public sealed record OrgLink(string Id, string Url, List<TeamPick> Teams, string? By, string? ById, bool Ask, int? Max, int Used, DateTimeOffset? Ends, string State, string? Why)
 {
-    public OrgLink(J j) : this(j.S("id"), j.S("url"), j.List("teams", x => x.IsText ? new TeamPick(x.Text!, x.Text!) : new TeamPick(x)), j["by"].Said("name"), j["by"].Said("id"), j.B("ask"), j.Io("max"), j.I("used"), When.Parse(j.Said("ends_at")), j.Said("state") ?? "on", j.Said("why")) { }
+    public OrgLink(J j) : this(j.S("id"), j.S("url"), j.List("teams", x => x.IsText ? new TeamPick(x.Text!, x.Text!) : new TeamPick(x)), j["by"].Said("name"), j["by"].Said("uuid"), j.B("ask"), j.Io("max"), j.I("used"), When.Parse(j.Said("ends_at")), j.Said("state") ?? "on", j.Said("why")) { }
     public bool On => State is "on" or "by_hand";
 
     /// <summary>"Into Design · Used 3 of 10 · Ends in 4 days · Asks first"</summary>

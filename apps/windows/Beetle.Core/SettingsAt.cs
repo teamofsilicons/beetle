@@ -14,15 +14,24 @@ public static class SettingsAt
         new("general", "", "General", "sliders-horizontal", "look writing keyboard startup"), new("notifications", "", "Notifications", "bell", "alerts sounds mute quiet"), new("calls", "", "Calls", "phone", "ring video camera recording"), new("storage", "", "Storage", "hard-drives", "space files export save"),
         new("home", "Silicons", "Home", "house-simple", "ai accounts usage limits claude chatgpt models"), new("silicons", "Silicons", "Your silicons", "sparkle", "agents ais"), new("widgets", "Silicons", "Widgets", "squares-four", "desktop"),
         new("computer", "This PC", "Computer use", "desktop", "permissions rules terminals commands screen files control pc"),
-        new("account", "Account", "Account", "user-circle", "profile sign out name photo"), new("devices", "Account", "Devices", "devices", "phone tablet computer"), new("updates", "Account", "Updates and apps", "arrow-circle-down", "version download install mac windows iphone android"), new("help", "Account", "Help", "question", "guide docs support shortcuts"),
+        new("account", "Account", "Account", "user-circle", "profile sign out name photo"), new("privacy", "Account", "Privacy", "lock-simple", "what admins see about me activity"), new("devices", "Account", "Devices", "devices", "phone tablet computer"), new("updates", "Account", "Updates and apps", "arrow-circle-down", "version download install mac windows iphone android"), new("help", "Account", "Help", "question", "guide docs support shortcuts"),
     ];
 
     /// <summary>The parts of an organization, for the account that is in it. They stand together under its name, after the first ones.</summary>
     public static readonly IReadOnlyList<SettingsSection> OfOrg =
     [
         new("org", Its, "Overview", "buildings", "organization dashboard"),
+        new("org-profile", Its, "Profile", "identification-card", "name photo picture logo id"),
+        new("org-members", Its, "Members", "users", "people person role admin owner handle remove"),
+        new("org-teams", Its, "Teams", "users-three", "group groups department"),
+        new("org-invites", Its, "Invitations and links", "envelope-simple", "invite add people join link qr code email"),
         new("org-silicons", Its, "Silicons", "sparkle", "agents ais who can use make ask bring"),
         new("org-home", Its, "Home and usage", "house-simple", "rights who can see limits model accounts make silicons"),
+        new("org-guests", Its, "Guests", "user-plus", "outside visitor outsiders"),
+        new("org-activity", Its, "Activity", "chart-bar", "usage log history who when messages calls download csv"),
+        new("org-security", Its, "Security", "shield-check", "sign out signed in devices sessions"),
+        new("org-owners", Its, "Ownership", "crown-simple", "owner vote step down hand over"),
+        new("org-leave", Its, "Leave", "sign-out", "quit go exit"),
     ];
     private const string Its = "org";
 
@@ -36,8 +45,14 @@ public static class SettingsAt
         // (Nothing was said of them yet: what most people have.)
         "home" => me?.SeesHome ?? true,
         "silicons" => me?.Org is null,
-        "org" or "org-silicons" => me?.Org is not null,
-        "org-home" => me is { Org: not null, Can.Settings: true },
+        // What an organization sees of its members they can look at themselves.
+        "privacy" => me?.Org is not null,
+        "org-home" or "org-guests" => me is { Org: not null, Can.Settings: true },
+        "org-invites" => me is { Org: not null, Can.Invite: true },
+        "org-activity" => me is { Org: not null, Can.Activity: "all" or "teams" },
+        "org-security" => me is { Org: not null, Can.Security: true },
+        "org-owners" => me is { Org: not null } and ({ Can.Owners: true } or { Offered: true }),
+        "org" or "org-silicons" or "org-profile" or "org-members" or "org-teams" or "org-leave" => me?.Org is not null,
         _ => true,
     };
     /// <summary>A part that isn't in the list, as another one leads to it: an organization's Home stands under its rights.</summary>
@@ -46,7 +61,9 @@ public static class SettingsAt
     public static string Silicons(Me? me) => me?.Org is null ? "silicons" : "org-silicons";
 
     /// <summary>Whether a place in Settings is theirs to open. A silicon's own settings are, also where they have no list of "Your silicons": Beetle says for each what they may do with it.</summary>
-    public static bool Opens(string at, Me? me) => Has(Section(at).Id, me) || Section(at).Id == "silicons" && at.Contains('/', StringComparison.Ordinal);
+    public static bool Opens(string at, Me? me) => Has(Section(at).Id, me) || Section(at).Id == "silicons" && at.Contains('/', StringComparison.Ordinal)
+        // (Ownership may have been offered a moment ago: the page asks.)
+        || Section(at).Id == "org-owners" && me?.Org is not null;
     /// <summary>The part whose name is marked in the list while one is at a place.</summary>
     public static string Marked(string at, Me? me) => Section(at).Id is var id && id == "silicons" ? Silicons(me) : Under(id, me) ?? id;
     /// <summary>Where somebody lands who asked for a place. What isn't theirs says so in an organization; a guest has no such parts at all.</summary>

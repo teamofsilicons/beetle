@@ -102,14 +102,23 @@ public abstract class OrgPart(string title) : RowsPart(title)
     /// <summary>At once: something was opened or closed on it.</summary>
     protected void Show() => _view?.Now();
 
-    protected void Shows(OrgRead read, Func<FrameworkElement> draw, string gone = "It isn’t here any more")
+    /// <param name="read">What it is drawn from.</param>
+    /// <param name="draw">The page, once all it needs is known.</param>
+    /// <param name="gone">What is said when the thing it is about isn't there any more.</param>
+    /// <param name="top">What stands above it and isn't drawn again with it: a search.</param>
+    protected void Shows(OrgRead read, Func<FrameworkElement> draw, string gone = "It isn’t here any more", FrameworkElement? top = null)
     {
         _view = new OrgView(read, () => Org.Name, draw, gone);
-        Body.Child = _view;
-        While(read, r => r.Changed += Redraw, r => { r.Changed -= Redraw; _view.Close(); });
+        Body.Child = top is null ? _view : Col(0, top, _view);
+        // (What it is about may be known by its name only now.)
+        void Heard() { Redraw(); Above<SettingsHub>(this)?.Named(); }
+        While(read, r => r.Changed += Heard, r => { r.Changed -= Heard; _view.Close(); });
         _view.Now();
         _ = read.Again();
     }
+
+    /// <summary>Does something, says what came of it, and draws what is so now: also when it didn't work.</summary>
+    protected void Try(Func<Task<Did>> what) => Here.Do(async () => { try { OrgBits.Done(await what()); } finally { Redraw(); } });
 }
 
 /// <summary>Small things the pages of an organization are made of.</summary>
@@ -121,6 +130,13 @@ public static class OrgBits
     /// <summary>A small button that changes something, and says what went wrong.</summary>
     public static Press Act(string words, Func<Task> run, string? icon = null, Kind kind = Kind.Second, string? name = null) => Btn(words, kind, icon).With(b => { b.MinHeight = 30; b.Padding = new(11, 0, 11, 0); }).Does(run).Called(name ?? words).Changes();
 
+    public static Press Act(string words, Func<Task<Did>> run, string? icon = null, Kind kind = Kind.Second, string? name = null) => Act(words, async () => { Done(await run()); }, icon, kind, name);
+
+    /// <summary>A row that leads somewhere, or begins something that changes it.</summary>
+    public static FrameworkElement Way(string title, string icon, Action go, string id, string? about = null, bool danger = false) => ListRow(title, about, icon, null, null, go, danger).Changes().Id(id);
+
+    public static Task<bool> Sure((string Title, string Text, string Yes) w, bool danger = false) => Here.Shell.Confirm(w.Title, w.Text, w.Yes, danger);
+
     /// <summary>The heading of a part, with what can be done to all of it at its end.</summary>
     public static FrameworkElement Top(string words, params FrameworkElement?[] end)
     {
@@ -130,6 +146,15 @@ public static class OrgBits
     /// <summary>To the page that has all of it.</summary>
     public static Press More(string words, string to) => new Press { Background = Skin.Clear, Padding = new(9, 0, 7, 0), MinHeight = 28, Content = Row(5, Small(words, Skin.Second, false), Icon("caret-right", 11, Skin.Faint)) }.Called(words).Id("to:" + to).With(b => b.Click += (_, _) => Here.Shell.Go(to));
     public static TextBlock Foot(string words) => Small(words).Pad(4, 8, 4, 0);
+
+    /// <summary>A few numbers beside each other, each with what it counts.</summary>
+    public static Border Numbers(IEnumerable<(string N, string Words)> all)
+    {
+        var row = Row(0);
+        foreach (var (n, words) in all)
+            row.Children.Add(new Border { BorderBrush = Skin.Line, BorderThickness = new(row.Children.Count == 0 ? 0 : 1, 0, 0, 0), Padding = new(18, 13, 12, 14), Child = Col(0, Text(n, n.Length > 0 && char.IsDigit(n[0]) ? 23 : 15, null, FontWeights.SemiBold, false).With(t => t.MinHeight = 31), Small(words)) }.Called($"{n} {words}").Grow());
+        return Round(row, Skin.White, 14, null, Skin.Line).Id("org-numbers");
+    }
 
     /// <summary>A team has no photo of its own.</summary>
     public static FrameworkElement TeamFace(double size) => Round(Icon("users-three", Math.Round(size * 0.56), Skin.Second, true), Skin.Pressed, size * 0.29).Wide(size).Tall(size).At(v: VerticalAlignment.Center);
@@ -142,5 +167,6 @@ public static class OrgBits
     public static FrameworkElement End(string words, string? about) => Col(1, Text(words, 13, Skin.Second, null, false).Right(), about.IsBlank() ? null : Tiny(about).Right()).AtMost(190).At(v: VerticalAlignment.Center);
 
     /// <summary>It was done, with the way back for ten seconds where there is one.</summary>
+    public static void Done(Did d) { if (d.Words.Length > 0) Said(d.Words, d.Back); }
     public static void Said(string words, Func<Task>? back) { if (back is null) Say.Line(words); else Say.Line(words, "Undo", () => Here.Do(back)); }
 }

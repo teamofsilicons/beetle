@@ -12,7 +12,9 @@ public sealed record Member(string Uuid, string Id, string Handle, string Name, 
     /// <summary>"Owner", "Admin", or the teams of a member.</summary>
     public string About => Runs ? MyOrg.Word(Role)! : string.Join(", ", Teams.Select(t => t.Name));
     /// <summary>"Here now", "Last here 14:20", "Not here yet". Empty when that isn't theirs to see.</summary>
-    public string Last => Here ? "Here now" : Seen is { } t ? $"Last here {When.Ago(When.Iso(t))}" : SeenSaid ? "Not here yet" : "";
+    public string Last => OrgWords.LastHere(Here, Seen, SeenSaid);
+    /// <summary>The same in a list, where the time is enough.</summary>
+    public string LastShort => !Here && Seen is { } t ? When.Ago(When.Iso(t)) : Last;
     public static List<Member> All(J answer) => answer.List("members", x => new Member(x));
 }
 
@@ -95,7 +97,7 @@ public sealed class Pick
             return q.Length == 0 ? _all : [.. _all.Where(r => Has(r.Name, q) || Has(r.Words, q))];
         }
     }
-    private static bool Has(string text, string q) => System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, q, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+    internal static bool Has(string text, string q) => System.Globalization.CultureInfo.InvariantCulture.CompareInfo.IndexOf(text, q, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
     public bool In(PickRow r) => r.Fixed || _in.Contains(r.Id);
 
     public void Press(PickRow r)

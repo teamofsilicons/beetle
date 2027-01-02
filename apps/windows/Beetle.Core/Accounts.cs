@@ -191,10 +191,12 @@ public sealed class Accounts : IDisposable
     }
 
     private readonly HashSet<Hub> _refused = [];
+    /// <summary>It is just being left here: that it is over, Beetle says a moment later too.</summary>
+    private Hub? _leaving;
     /// <summary>Beetle doesn't know its sign-in any more. Why, it says to whoever still has it.</summary>
     internal async void Refused(Hub hub)
     {
-        if (!_all.Contains(hub) || hub.Session.Current is not { } s || !_refused.Add(hub)) return;
+        if (!_all.Contains(hub) || hub == _leaving || hub.Session.Current is not { } s || !_refused.Add(hub)) return;
         var why = "ended";
         try { why = new DeviceList(await hub.Api.Request("GET", "/api/device/accounts", null, default, 5)).Accounts.FirstOrDefault(a => a.State == "ended" && (s.Uuid is not null && a.Uuid == s.Uuid || a.Id == s.AccountId))?.Why ?? why; } catch (ApiError) { }
         _refused.Remove(hub);
@@ -204,7 +206,7 @@ public sealed class Accounts : IDisposable
     /// <summary>It ended somewhere else, or Silicon Accounts ended it.</summary>
     internal void End(Hub hub, string why, string? name = null)
     {
-        if (!_all.Contains(hub) || hub.Session.Current is not { } s) return;
+        if (!_all.Contains(hub) || hub == _leaving || hub.Session.Current is not { } s) return;
         var gone = new Gone(s.AccountId, name ?? hub.Repo.Me?.Account?.Name ?? s.AccountId, hub.Repo.Space, why) { At = (_clock ?? (() => DateTimeOffset.UtcNow))() };
         // Chats of an organization they aren't in any more are not theirs to keep. Signed out from elsewhere, what they were writing waits for them.
         if (gone.Out) hub.Drafts.Clear();
@@ -288,6 +290,22 @@ public sealed class Accounts : IDisposable
         if (Before is { } first) await first(hub);
         await hub.Repo.SignOut();
         Clear(name);
+    }
+
+    /// <summary>Leaving the organization an account is of. The account is over with it, and nothing of it stays on this PC. When that is refused, everything is as it was.</summary>
+    /// <param name="hub">The account.</param>
+    /// <param name="typed">Its handle, typed to be sure.</param>
+    public async Task LeaveOrg(Hub hub, string typed)
+    {
+        if (!_all.Contains(hub)) return;
+        var (name, id, called, space) = (hub.Places.Account!, hub.Session.Current!.AccountId, hub.Repo.Me?.Account?.Name ?? "", hub.Repo.Space);
+        _leaving = hub;
+        try { await hub.Api.Post("/api/org/leave", J.Obj(("handle", typed.Trim()))); } catch (ApiError) { _leaving = null; throw; }
+        hub.Drafts.Clear();
+        hub.Repo.Forget();
+        _leaving = null;
+        Clear(name);
+        Over?.Invoke(new(id, called, space, "left") { At = (_clock ?? (() => DateTimeOffset.UtcNow))() });
     }
 
     /// <summary>All of them, the one in use last: nobody sees them go by one after the other.</summary>

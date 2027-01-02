@@ -15,6 +15,9 @@ public sealed class OrgData
     public event Action<string>? News;
     /// <summary>A silicon somebody wants to ask for, until it is sent.</summary>
     public SiliconWish Wish { get; private set; }
+    /// <summary>What is looked for on the page of its people, and how far back on that of its activity.</summary>
+    public MembersLook Members { get; private set; } = new();
+    public ActivityLook Activity { get; private set; } = new();
 
     public OrgData(Hub hub)
     {
@@ -26,7 +29,17 @@ public sealed class OrgData
     }
 
     public J? Known(string path) => _kept.GetValueOrDefault(path);
-    public J Keep(string path, J said) => _kept[path] = said;
+    public J Keep(string path, J said)
+    {
+        _kept[path] = said;
+        // Somebody who owns nothing has the page about owners only while they are asked to be one.
+        if (path == "/api/org/owners") _hub.Repo.Offers(Offer.All(said).Any(o => o.Mine));
+        return said;
+    }
+    /// <summary>Somebody's name, or a team's, from what was read already.</summary>
+    public string? PersonCalled(string uuid) => (Known("/api/org/members") is { } all ? Member.All(all).FirstOrDefault(m => m.Uuid == uuid)?.Name : null) ?? (Known($"/api/org/members/{uuid.Enc()}") is { } one ? new Member(one).Name : null)
+        ?? _kept.Where(k => k.Key.StartsWith("/api/org/activity", StringComparison.Ordinal)).SelectMany(k => k.Value["people"].Items).FirstOrDefault(p => p.S("uuid") == uuid)?.Said("name");
+    public string? TeamCalled(string id) => Known("/api/org/teams") is { } all ? Team.All(all).FirstOrDefault(t => t.Id == id)?.Name : null;
     public async Task<J> Read(string path)
     {
         var who = _hub.Session.Current;
@@ -51,7 +64,7 @@ public sealed class OrgData
         _kept.Clear();
         News?.Invoke("me");
     }
-    private void Forget() { _kept.Clear(); _may = default; Wish = new(_hub); }
+    private void Forget() { _kept.Clear(); _may = default; (Wish, Members, Activity) = (new(_hub), new(), new()); }
     internal void Wished() => Wish = new(_hub);
 }
 

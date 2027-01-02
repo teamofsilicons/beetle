@@ -34,8 +34,8 @@ public sealed class OverviewPart : OrgPart
             OrgBits.Top("Silicons", OrgBits.More("All silicons", "org/silicons")),
             silicons.Count == 0 ? Small(OrgWords.NoneYet(org.Name, can.Make)).Pad(4, 0) : OrgBits.Faces(silicons.Take(8).Select(i => (i.Who, i.Name, i.Unfinished ? "Not finished" : OrgWords.State(i.State), (Brush?)null, (Action)(() => Here.Shell.OpenChat(i.Key)), "face:" + i.Key))),
             can.Home ? OrgBits.Top("Home", can.Settings ? OrgBits.More("Who can see it", "org/home") : null) : null, can.Home ? Home(can) : null, can.Home ? OrgBits.Foot(OrgWords.OneHome(org.Name)) : null,
-            _read.Has("activity") ? Section(can.Activity == "teams" ? "Last 30 days, in the teams you look after" : "Last 30 days") : null, _read.Has("activity") ? Numbers(new OrgNumbers(_read["activity"])) : null,
-            OrgBits.Top(_read["members"]["all"].Flag == false ? "People you see" : "People"),
+            _read.Has("activity") ? Section(can.Activity == "teams" ? "Last 30 days, in the teams you look after" : "Last 30 days") : null, _read.Has("activity") ? OrgBits.Numbers(new OrgNumbers(_read["activity"]).Each.Select(x => ($"{x.N:N0}", x.Words))) : null,
+            OrgBits.Top(_read["members"]["all"].Flag == false ? "People you see" : "People", OrgBits.More("All people", "org/members")),
             OrgBits.Faces(people.Take(8).Select(p => (p.Who, p.Uuid == me.Uuid ? "You" : p.Name, p.About, p.Here ? Skin.Good : (Brush?)null, (Action)(() => Here.Shell.Go("org/members/" + p.Uuid)), "face:" + p.Uuid))));
     }
 
@@ -54,14 +54,6 @@ public sealed class OverviewPart : OrgPart
         var (title, about) = FootSay.InShort(_home.View);
         var rings = can.Usage && _home.View is { } v ? Row(6, [.. FootSay.Nearest([.. v.Providers.SelectMany(p => p.Accounts.Where(a => a.Connected).Select(a => (P: p, A: a)))], x => FootSay.Rings(x.A) is { Count: > 0 } r ? r.Min(y => y.Left) : null).Select(x => (UIElement)new UsageRings(x.P.Id, x.A))]) : null;
         return Card(ListRow(title, about, "house-simple", null, Row(12, rings, Icon("caret-right", 14, Skin.Faint)), () => Here.Shell.Go("home")).Id("org-home-row"));
-    }
-
-    private static Border Numbers(OrgNumbers n)
-    {
-        var row = Row(0);
-        foreach (var (many, words) in n.Each)
-            row.Children.Add(new Border { BorderBrush = Skin.Line, BorderThickness = new(row.Children.Count == 0 ? 0 : 1, 0, 0, 0), Padding = new(18, 13, 12, 14), Child = Col(0, Text($"{many:N0}", 23, null, FontWeights.SemiBold, false), Small(words)) }.Called($"{many:N0} {words}").Grow());
-        return Round(row, Skin.White, 14, null, Skin.Line).Id("org-numbers");
     }
 }
 

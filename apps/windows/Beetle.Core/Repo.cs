@@ -209,7 +209,7 @@ public sealed class Repo(Hub hub)
     {
         var me = new Me(j);
         if (me.Account is null) { if (SignedIn) Forget(); return false; }
-        Me = me;
+        Me = me with { Offered = Me?.Offered == true };
         hub.Session.Called(me.Account.Id, me.Account.Uuid);
         Read("me");
         if (!me.SeesHome) Read("home");
@@ -303,6 +303,7 @@ public sealed class Repo(Hub hub)
     public Space Space => Me?.Space ?? Space.Own;
     /// <summary>Whether it is muted, on all its devices.</summary>
     public Quiet Quiet { get; private set; } = Quiet.None;
+    internal void Offers(bool on) { if (Me is not { } me || me.Offered == on) return; Me = me with { Offered = on }; MeChanged?.Invoke(); }
     internal void Took(Quiet q) { if (q == Quiet) return; Quiet = q; MeChanged?.Invoke(); }
     /// <summary>Whether this account is a Beetle of its own, as the list of this PC's accounts says. Null: it hasn't been asked.</summary>
     internal bool? Choice { get; set; }

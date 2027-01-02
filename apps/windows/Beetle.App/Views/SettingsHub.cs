@@ -127,19 +127,25 @@ public sealed class SettingsHub : Grid, IDisposable
         var inside = p.ElementAtOrDefault(1);
         object made = !SettingsAt.Opens(at, Me) ? OrgView.Shut(OrgWords.Closed, "lock-simple") : p[0] switch
         {
-            "org" => new OverviewPart(), "org-silicons" => new OrgSiliconsPart(), "org-home" => new RightsPart(),
+            "org" => new OverviewPart(), "org-profile" => new ProfilePart(), "org-members" => inside is { Length: > 0 } who ? new PersonPart(who) : new MembersPart(), "org-teams" => inside is { Length: > 0 } team ? new TeamPart(team) : new TeamsPart(),
+            "org-invites" => new LettingInPart(), "org-silicons" => new OrgSiliconsPart(), "org-home" => new RightsPart(), "org-guests" => new GuestsPart(), "org-activity" => new ActivityPart(inside.OrNull()), "org-security" => new SecurityPart(), "org-owners" => new OwnersPart(), "org-leave" => new LeavePart(),
+            "privacy" => new OwnPart(),
             "notifications" => new NotificationsPart(), "calls" => new CallsPart(), "storage" => new StoragePart(), "home" => new HomePage(inside), "silicons" => inside is { Length: > 0 } h ? new SiliconPage(h, p.ElementAtOrDefault(2)) : new SiliconsPart(),
             "widgets" => new WidgetsPart(), "computer" => new PcPage(inside), "account" => new AccountPart(), "devices" => new DevicesPart(inside), "updates" => new UpdatesPart(), "help" => new HelpPart(), _ => new GeneralPart(),
         };
         return made is Page_ page ? page.InSettings() : new PlainPart((UIElement)made).InSettings();
     }
 
+    /// <summary>What is open may have its name now.</summary>
+    public void Named() { if (_named.Length == 0 && At.Contains('/')) Crumbs(); }
+    private string _named = "";
+
     private void Crumbs()
     {
         var (section, p) = (SettingsAt.Section(At), At.Split('/'));
         var inside = p.ElementAtOrDefault(1) is not { Length: > 0 } x ? null : section.Id switch
         {
-            "silicons" => Here.Repo.Silicon(x)?.Name ?? x, "devices" => Here.Pc.State["devices"].Items.FirstOrDefault(d => d.S("id") == x)?.Said("name"), _ => null,
+            "silicons" => Here.Repo.Silicon(x)?.Name ?? x, "org-members" or "org-activity" => _hub.Org.PersonCalled(x) ?? "", "org-teams" => _hub.Org.TeamCalled(x) ?? "", "devices" => Here.Pc.State["devices"].Items.FirstOrDefault(d => d.S("id") == x)?.Said("name"), _ => null,
         };
         var row = Row(6, _before.Count > 0 ? IconBtn("caret-left", "Back", Back, 30, Skin.Second).Id("settings-back") : null, Small("Settings", Skin.Soft, false), Icon("caret-right", 11, Skin.Faint));
         // What opens inside another part has that one before it: a silicon the organization's silicons, its Home who may see it.
@@ -152,6 +158,7 @@ public sealed class SettingsHub : Grid, IDisposable
             row.Children.Add(Icon("caret-right", 11, Skin.Faint));
             row.Children.Add(Text(inside, 14, null, FontWeights.Medium, false).Grow());
         }
+        _named = inside ?? "";
         if (inside is null && Usual.Of(section.Id) is { } usual) row.Children.Add(Btn("Restore defaults", Kind.Quiet, "arrow-counter-clockwise", () => Here.Do(async () =>
         {
             if (!await Here.Shell.Confirm("Restore the defaults?", usual.Words, "Restore", false)) return;
