@@ -14,8 +14,8 @@ after(async () => { await world?.close(); });
 
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button, a')].filter((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled).find((n) => n.dataset.key === t || n.getAttribute('aria-label') === t || n.textContent.trim() === t); b?.focus(); b?.click(); return !!b; }, what);
-const sure = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('.modal footer button')].find((n) => !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
-const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => n.textContent.includes(t)); b?.click(); return !!b; }, name);
+const sure = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('.modal footer button')].find((n) => !n.closest('[inert]') && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what);
+const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => !n.closest('[inert]') && n.textContent.includes(t)); b?.click(); return !!b; }, name);
 const set = (win, sel, value, event = 'change') => win.until((s, v, e) => { const n = document.querySelector(s); if (!n) return false; n.focus(); n.value = v; n.dispatchEvent(new Event(e, { bubbles: true })); return true; }, sel, value, event);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const not = (win, sel, text) => win.until((s, t) => ![...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);

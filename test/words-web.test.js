@@ -14,7 +14,7 @@ after(async () => { await world?.close(); });
 
 const open = (to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=c:dev&to=${encodeURIComponent(to)}`, size);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.getClientRects().length && n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
-const press = (win, what, within = 'body') => win.until((t, w) => { const b = [...document.querySelectorAll(`${w} button, ${w} summary`)].find((n) => n.getClientRects().length && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what, within);
+const press = (win, what, within = 'body') => win.until((t, w) => { const b = [...document.querySelectorAll(`${w} button, ${w} summary`)].find((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled && n.textContent.trim() === t); b?.click(); return !!b; }, what, within);
 const gone = (win, sel) => win.until((s) => !document.querySelector(s), sel);
 const picture = (win, name) => (process.env.PICTURES ? win.picture(`${process.env.PICTURES}/${name}.png`) : null);
 const ask = async (handle, route, body) => { const r = await world.silicon(handle, 'POST', route, body); assert.ok(r.status < 300, JSON.stringify(r.body)); };

@@ -256,7 +256,7 @@ The foot shows the sum of unread of the other accounts as a dot on the photo.
 
 | State | Text and buttons |
 | --- | --- |
-| The link asks first | The button is **Ask to join**, with a note of up to 200 characters. Then: "We've asked Acme's admins. You'll hear here and by email." **Take it back** |
+| The link asks first | The button is **Ask to join**, with a note of up to 200 characters. Then: "We've asked Acme's admins. You'll hear here when there's an answer." **Take it back** |
 | Not let in | **Acme didn't let you in** "If you think that's a mistake, talk to whoever sent you the link." **OK**. Shown until they press it. Not who said no, nor why |
 | Waiting, because the maker isn't signed in anywhere | The same page as above. The person isn't told why |
 | Ended, used up, switched off, its maker left | "This link doesn't work any more. Ask whoever sent it for a new one." One text for all four |

@@ -14,7 +14,7 @@ after(async () => { await world?.close(); });
 
 const open = (who, to = '/', size) => openWindow(`${world.url}/api/dev/accounts?as=${who}&to=${encodeURIComponent(to)}`, size);
 const press = (win, what) => win.until((t) => { const b = [...document.querySelectorAll('button, a, input[type="radio"]')].filter((n) => n.getClientRects().length && !n.closest('[inert]') && !n.disabled).find((n) => n.dataset.key === t || n.textContent.trim() === t || n.getAttribute('aria-label') === t); b?.click(); return !!b; }, what);
-const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => n.textContent.includes(t)); b?.click(); return !!b; }, name);
+const pick = (win, name) => win.until((t) => { const b = [...document.querySelectorAll('.modal .pick-row:not(:disabled)')].find((n) => !n.closest('[inert]') && n.textContent.includes(t)); b?.click(); return !!b; }, name);
 const type = (win, sel, text) => win.until((s, v) => { const n = document.querySelector(s); if (!n) return false; n.focus(); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); return true; }, sel, text);
 const shows = (win, sel, text) => win.until((s, t) => [...document.querySelectorAll(s)].some((n) => n.innerText.replace(/\s+/g, ' ').includes(t)), sel, text);
 const go = (win, hash) => win.run((to) => { location.hash = to; }, hash);
