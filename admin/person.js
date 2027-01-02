@@ -1,6 +1,7 @@
 // One person (or an organization, which has a Home just the same): how they are, and what can be done for them. It is
 // read from the top when somebody writes "my silicon doesn't answer": what is wrong first, then their silicons and AI
 // accounts, then the rest.
+import { accountCard, reportsAbout, standsBadge } from './account.js';
 import { changes, mayChange } from './change.js';
 import { ago, ask, badge, card, copier, dateOf, daysAgo, el, empty, face, facts, homeBadge, ic, live, many, meter, pairs, percent, size, span, until, when } from './ui.js';
 import { STATE } from './numbers.js';
@@ -35,12 +36,12 @@ function draw(a, { again, past }) {
   return [
     el('header', { class: 'person-head' }, face(p, 'lg'), el('div', {}, el('h1', {}, p.name || p.id),
       el('div', { class: 'ids' }, el('span', { class: 'mono' }, p.id, copier(p.id, 'Id')), p.uuid && el('span', { class: 'mono uuid' }, p.uuid, copier(p.uuid, 'Uuid'))),
-      facts(lastHere(a), !a.here && a.heard && a.heard !== a.lastHere && ['App last heard ', when(a.heard)], a.calls > 0 && badge('On a call', 'info', 'phone')))),
+      facts(lastHere(a), !a.here && a.heard && a.heard !== a.lastHere && ['App last heard ', when(a.heard)], a.calls > 0 && badge('On a call', 'info', 'phone'), standsBadge(a.trust.state)))),
     !mayChange() && el('p', { class: 'look-only' }, ic('eye'), 'You can look. An owner or admin of the team can do something.'),
-    wrong(a, again),
+    !a.stranger && wrong(a, again),
     el('div', { class: 'two' },
-      el('div', { class: 'col' }, works(a), silicons(a, again), accounts(a, again), people(a), devices(a, again)),
-      el('div', { class: 'col narrow-col' }, homeCard(a, again), use(a), el('section', { class: 'panel', 'aria-labelledby': 'card-past' }, el('header', { class: 'panel-head' }, el('h2', { id: 'card-past' }, 'Done for them here')), past))),
+      el('div', { class: 'col' }, reportsAbout(a), a.stranger ? empty('user', 'Nothing of theirs is in Beetle', 'They are known here only from a report or a decision.') : [works(a), silicons(a, again), accounts(a, again), people(a), devices(a, again)]),
+      el('div', { class: 'col narrow-col' }, !a.stranger && homeCard(a, again), accountCard(a, again), use(a), el('section', { class: 'panel', 'aria-labelledby': 'card-past' }, el('header', { class: 'panel-head' }, el('h2', { id: 'card-past' }, 'Done for them here')), past))),
   ];
 }
 
@@ -48,7 +49,7 @@ function wrong(a, done) {
   const { findings } = a;
   const serious = findings.filter((f) => f.level !== 'note').length;
   return card(serious ? 'What is wrong' : 'How it looks', { id: 'card-wrong', key: 'wrong' }, el('ul', { class: 'findings' },
-    !serious && el('li', { class: 'finding' }, el('span', { class: 'level good' }, ic('check-circle', { solid: true })), el('div', { class: 'finding-words' }, el('p', {}, 'Nothing looks wrong from here.'), el('p', { class: 'dim' }, a.silicons.some((s) => s.state === 'running') ? 'If a silicon still doesn’t do what it should, restarting it is safe: what it was told stays.' : 'They have no silicon that should be running.'))),
+    !serious && !['paused', 'closed', 'leaving'].includes(a.trust.state) && el('li', { class: 'finding' }, el('span', { class: 'level good' }, ic('check-circle', { solid: true })), el('div', { class: 'finding-words' }, el('p', {}, 'Nothing looks wrong from here.'), el('p', { class: 'dim' }, a.silicons.some((s) => s.state === 'running') ? 'If a silicon still doesn’t do what it should, restarting it is safe: what it was told stays.' : 'They have no silicon that should be running.'))),
     findings.map((f) => finding(f, { home: a.person.id, done, limits: a.home.limits, full: true }))));
 }
 
@@ -73,7 +74,7 @@ function people(a) {
 function silicons(a, done) {
   if (elsewhere(a)) return '';
   const home = a.person.id;
-  const act = (s) => s.state !== 'setup' && a.home.state !== 'paused' && el('div', { class: 'acts' },
+  const act = (s) => s.state !== 'setup' && a.home.state !== 'paused' && !s.ruled && el('div', { class: 'acts' },
     s.wanted ? [changes('Restart', { action: 'silicon.restart', home, target: s.handle, done }, { icon: 'arrow-clockwise', 'aria-label': `Restart ${s.name}` }), changes('Stop', { action: 'silicon.stop', home, target: s.handle, done }, { 'aria-label': `Stop ${s.name}` })]
       : changes('Start', { action: 'silicon.start', home, target: s.handle, done }, { icon: 'play', 'aria-label': `Start ${s.name}` }));
   const words = (s) => {
@@ -144,7 +145,8 @@ function homeCard(a, done) {
         changes('Restart', { action: 'home.restart', home, done }, { icon: 'arrow-clockwise', 'aria-label': 'Restart the Home' }),
         a.updates.homeApps && changes('Update its apps', { action: 'apps.update', home, done }, { icon: 'download-simple' })],
       l.can && changes('Set limits', { action: 'home.limit', home, limits: l, done }, { icon: 'sliders-horizontal' }),
-      h.state !== 'paused' && changes('Pause', { action: 'home.pause', home, done }, { icon: 'pause', kind: 'sm danger', 'aria-label': 'Pause the Home' })));
+      h.state !== 'paused' && changes('Pause the Home', { action: 'home.pause', home, done }, { icon: 'pause', kind: 'sm danger' })),
+    mayChange() && el('p', { class: 'dim pad hint' }, 'Pausing the Home is for trouble with the machine. For somebody who breaks the rules, pause the account.'));
 }
 
 // From PostHog, when it is connected and has something about them.

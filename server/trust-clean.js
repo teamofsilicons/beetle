@@ -1,5 +1,8 @@
 // What is kept for a time only, and goes when that is over: looked at each hour. The privacy page says the same numbers
 // (test/trust-pages.test.js compares them).
+//
+//   data/trust/cleaning.json   { since }   when this first ran: what lay in the trash before counts its days from then, so
+//                                          that nothing disappears at once
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
@@ -8,6 +11,7 @@ import * as reports from './reports.js';
 import * as acts from './trust-acts.js';
 import * as leave from './trust-leave.js';
 import * as trust from './trust.js';
+import { now, readJson, writeJson } from './util.js';
 
 const DAY = 86400e3;
 export const KEPT = {
@@ -16,13 +20,21 @@ export const KEPT = {
 };
 const names = (folder) => { try { return fs.readdirSync(folder); } catch { return []; } };
 
+const sinceFile = path.join(config.dataDir, 'trust', 'cleaning.json');
+function since() {
+  const had = Date.parse(readJson(sinceFile, null)?.since);
+  if (had) return had;
+  writeJson(sinceFile, { since: now() });
+  return Date.now();
+}
 // By the time in its name, and by its own where it says none.
 function trash(at) {
   const dir = path.join(config.dataDir, 'trash');
+  const first = since();
   let n = 0;
   for (const f of names(dir)) {
     const when = Number(/-(\d{13})(?:-[a-z]+)?$/.exec(f)?.[1]) || fs.statSync(path.join(dir, f)).mtimeMs;
-    if (at - when > KEPT.trash) { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); n += 1; }
+    if (at - Math.max(when, first) > KEPT.trash) { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); n += 1; }
   }
   return n;
 }
@@ -50,6 +62,7 @@ export async function sweep(at = Date.now()) {
 let timer = null;
 export function start() {
   if (timer) return;
+  since();
   timer = setInterval(() => { sweep(); }, 3600e3);
   timer.unref();
   setTimeout(() => sweep(), 60e3).unref();

@@ -117,6 +117,17 @@ export async function trash(carbon, dir, name) {
   return { into: path.join(config.dataDir, 'trash', name) };
 }
 
+// A Home goes for good, with its folder, its network and its Linux user: only of an account that is being deleted, whose time
+// to change their mind is over (trust-leave.js). The helper reads that for itself and refuses anything else.
+export async function remove(carbon, uuid) {
+  agents.get(carbon)?.stop();
+  if (isolated) {
+    await ensureHome(carbon);                        // one that was never walled in, or is half gone, is whole first
+    await helper(['remove', userOf(carbon), records.safe(carbon), uuid], { timeout: 300000 });
+  } else fs.rmSync(homeDirOf(carbon), { recursive: true, force: true, maxRetries: 3 });
+  ensured.delete(carbon);
+}
+
 // Every unit a Beetle before this one left running is stopped as Beetle starts.
 export async function reset() {
   if (isolated) return helper(['reset'], { timeout: 120000 });

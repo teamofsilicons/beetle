@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHost } from '../../test/standins/host.js';
-import { createWorld, envFor, seed } from '../../test/standins/admin.js';
+import { createWorld, envFor, seed, seedTrust } from '../../test/standins/admin.js';
 
 const given = (name, or) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : or; };
 const port = Number(given('port', 4870));
@@ -31,6 +31,7 @@ process.on('SIGINT', end);
 process.on('SIGTERM', end);
 try {
   seed(data, { more: Number(given('more', 0)) });
+  seedTrust(data);
   const admin = `http://admin.localhost:${port}`;
   host = await createHost({ silicons: [], data, port, env: { ...envFor(world, { data, admin }), ...(posthog === 'off' ? { BEETLE_POSTHOG_READ_KEY: '' } : {}) } });
   console.log(`The admin panel: ${admin}\nWho answers, and what PostHog says: ${world.url}/world?down=organizations  ${world.url}/world?down=  ${world.url}/world?posthog=empty\nEverybody in it is made up. Ctrl+C ends it.`);
