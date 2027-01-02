@@ -51,7 +51,10 @@ const by = (me) => ({ id: me.id, name: me.name });
 const whomOf = (p) => ({ id: p.id, uuid: p.uuid, name: p.name });
 const isOrg = (p) => p.kind === 'organization';
 const running = (p) => p.silicons.filter((s) => s.stage === 'deployed' && s.desired === 'running').length;
-const reads = (what, text = '') => ({ title: ACTS[what], text });
+// What they see above our words: one page, or one for each answer to a question ({ by, of }).
+const reads = (what, name = '') => ({ title: ACTS[what].title.replaceAll('{name}', name), text: ACTS[what].text.replaceAll('{name}', name) });
+const page = (w, text, day) => ({ title: w.title, text: text.replace('{day}', day) });
+const pausedPages = () => ({ by: 'days', of: Object.fromEntries(['', ...Object.keys(DAYS)].map((d) => [d, page(STOPPED.paused, `${STOPPED.paused.text} ${d ? STOPPED.paused.until : STOPPED.paused.open}`, d && dayOf(untilOf({ days: d })))])) });
 const own = (p) => (p.id.endsWith(`.${org}`) || p.id === `org:${org}` ? ['This is one of our own team.'] : []);
 function actOf(p, target, me) {
   const a = trusted.everyAct().find((x) => x.id === target && x.whom.id === p.id);
@@ -67,7 +70,7 @@ function siliconOf(p, target) {
 const decides = (what, me, p, more) => saying(() => acts.act(what, { whom: whomOf(p), by: by(me), ...more }));
 const LABEL = { paused: 'paused', closed: 'closed', leaving: 'being deleted' };
 
-// Each: `title`, `says` (what it does, to whom), `fields`, `reads` (what the person sees above our words), `of` what it is
+// Each: `title`, `says` (what it does, to whom), `fields`, `reads` (what the person sees), `of` what it is
 // about, `typed`: their id has to be typed, `run(p, target, { me, value, report })` does it and answers how it ended.
 export const ABOUT = {
   'trust.warn': {
@@ -77,16 +80,16 @@ export const ABOUT = {
   },
   'trust.pause': {
     title: (p) => (isOrg(p) ? 'Pause the organization' : 'Pause the account'), typed: true, interrupts: true,
-    says: (p) => (isOrg(p) ? `Its silicons stop, ${running(p)} that run now among them, and nobody can start them until this is lifted. Its people can still sign in. Nothing is deleted.`
+    says: (p) => (isOrg(p) ? `Its silicons stop, ${running(p)} that run now among them, and nobody can start them until this is lifted. Its people can still sign in. Nothing is deleted. Its owners and admins read why, and can tell us that we are wrong.`
       : `They can’t use Beetle, and their silicons stop${running(p) ? `: ${running(p)} that run${running(p) === 1 ? 's' : ''} now` : ''}. Nothing is deleted. They read why, and can tell us that we are wrong.`),
-    fields: (p, t, { kind }) => [RULE(kind), UNTIL, REASON(isOrg(p) ? 'we paused it' : 'we paused your account')], reads: () => reads('account_paused', STOPPED.paused?.text),
+    fields: (p, t, { kind }) => [RULE(kind), UNTIL, REASON(isOrg(p) ? 'we paused it' : 'we paused your account')], reads: (p) => (isOrg(p) ? reads('home_paused', p.name) : pausedPages()),
     check: (p) => { const s = trusted.stands(p)?.state; if (s === 'paused' || s === 'closed') throw new Said(409, 'stopped', `Their account is ${LABEL[s]} already.`); },
     async run(p, t, { me, value, report }) { const until = untilOf(value); await decides('account_paused', me, p, { rule: ruleOf(value), words: written(value, 'words', 10, WHY), until, report }); return `Paused${until ? ` until ${dayOf(until)}` : ''}, and nothing of theirs runs.`; },
   },
   'trust.close': {
     title: () => 'Close the account', typed: true, interrupts: true,
-    says: () => `They can’t use Beetle any more, and their silicons stop. What they have here is deleted on ${dayOf(Date.now() + 30 * DAY)}; until then they can get a copy, and you can take this back. They read why, and can tell us that we are wrong.`,
-    fields: (p, t, { kind }) => [RULE(kind), REASON('we closed your account')], reads: () => reads('account_closed', STOPPED.closed?.text?.replace('{day}', dayOf(Date.now() + 30 * DAY))),
+    says: () => `They can’t use Beetle any more, and their silicons stop. What they have here is deleted on ${dayOf(Date.now() + 30 * DAY)}; until then they can get a copy, and you can take this back. They read why, and can tell us that we are wrong: then nothing is deleted before we have answered.`,
+    fields: (p, t, { kind }) => [RULE(kind), REASON('we closed your account')], reads: () => page(STOPPED.closed, STOPPED.closed.text, dayOf(Date.now() + 30 * DAY)),
     check: (p) => {
       if (isOrg(p)) throw new Said(409, 'not_for_organizations', 'An organization can be paused here, and not closed.', 'Close the accounts of the people it is about.');
       if (trusted.stands(p)?.state === 'closed') throw new Said(409, 'stopped', 'Their account is closed already.');
@@ -96,7 +99,7 @@ export const ABOUT = {
   'trust.silicon': {
     title: (p, s) => `Stop ${nameOf(s)}`, of: siliconOf, handles: (s) => [s.handle], interrupts: true,
     says: (p, s) => `${nameOf(s)} stops, and nobody can start it until this is lifted, its person neither. Nothing of it is deleted. They read why, and can tell us that we are wrong.`,
-    fields: (p, s, { kind }) => [{ name: 'what', kind: 'choice', label: 'For now, or for good', options: [['silicon_paused', 'For now: it is paused'], ['silicon_closed', 'For good: it is closed']], start: 'silicon_paused' }, RULE(kind), REASON(`we stopped ${nameOf(s)}`)], reads: (p, s) => ({ title: ACTS.silicon_paused.replace('{name}', nameOf(s)), text: '' }),
+    fields: (p, s, { kind }) => [{ name: 'what', kind: 'choice', label: 'For now, or for good', options: [['silicon_paused', 'For now: it is paused'], ['silicon_closed', 'For good: it is closed']], start: 'silicon_paused' }, RULE(kind), REASON(`we stopped ${nameOf(s)}`)], reads: (p, s) => ({ by: 'what', of: Object.fromEntries(['silicon_paused', 'silicon_closed'].map((w) => [w, reads(w, nameOf(s))])) }),
     check: (p, s) => { if (trusted.stopped(p).has(s.id)) throw new Said(409, 'stopped', `${nameOf(s)} is stopped already.`); },
     async run(p, s, { me, value, report }) {
       if (!['silicon_paused', 'silicon_closed'].includes(value.what)) throw bad('For now, or for good?');
@@ -114,7 +117,7 @@ export const ABOUT = {
   },
   'trust.lift': {
     title: (p, a) => ({ account_closed: 'Open the account again', account_paused: 'Lift the pause', warned: 'Take it back' }[a.what] || 'Take it back'), of: actOf,
-    says: (p, a) => (a.what === 'warned' ? 'They see that we took it back.' : a.what === 'link_removed' ? 'They see that we took it back. The old links don’t come back: they make new ones.' : `It all goes on: what ran before runs again${a.what === 'account_closed' ? ', and nothing of theirs is deleted' : ''}. They read what you write.`),
+    says: (p, a) => (a.what === 'warned' ? 'They see that we took it back.' : a.what === 'link_removed' ? 'They see that we took it back. The old links don’t come back: they make new ones.' : `It all goes on: what ran before runs again${a.what === 'account_closed' ? (trusted.stands(p)?.gone ? '. What they had here was deleted already, and doesn’t come back' : ', and nothing of theirs is deleted') : ''}. They read what you write.`),
     fields: () => [{ name: 'words', kind: 'long', label: 'What they read', hint: 'What you found, in a sentence or two.', most: 2000 }],
     check(p, a) {
       if (a.state === 'over') throw new Said(409, 'over', 'This is over already.');
@@ -154,7 +157,7 @@ export const ABOUT = {
     async run(p) { await saying(() => leave.hold(p.uuid, { on: false })); return 'It is no longer kept for an authority.'; },
   },
   'trust.believe': {
-    title: () => 'Ask for their birth date again', says: () => 'They wrote that they typed the wrong date. Beetle forgets that they were turned away, and asks them again when they come back. On the device where it happened it may stay closed for a while.',
+    title: () => 'Ask for their birth date again', says: () => 'They wrote that the date was wrong. Beetle forgets that they were turned away, keeps what it was going to delete because of it, and asks them again when they come back. On the device where it happened it may stay closed for a while. A wrong date in Silicon Accounts they have to correct there first.',
     async run(p) {
       if (![p.id, p.uuid].filter(Boolean).some((x) => trust.believe(x))) throw new Said(404, 'not_turned_away', 'Nobody with that id was turned away here.', 'Look at the id they wrote, without their organization’s name or with it.');
       return 'They are asked again.';
@@ -166,6 +169,7 @@ export const ABOUT = {
 
 const FITS = { warned: ['warned'], paused: ['account_paused', 'silicon_paused'], closed: ['account_closed', 'silicon_closed'], removed: ['link_removed', 'silicon_closed', 'account_closed'] };
 const made = (r) => { const who = r.about.by || r.about; return trusted.madeFor(r, /^(c|org):/.test(who.id || '') ? { id: who.id, uuid: who.uuid || null } : null); };
+const CAME = Object.keys(RESULTS).filter((id) => id !== 'nothing_group');
 const KEPT = { days: { 365: 'One year more', 730: 'Two years more' } };
 export const REPORT = {
   'report.take': { title: (r) => `Take ${r.no}`, light: true, says: () => 'The others see that you are on it, and whoever reported it that somebody is looking.', run: (r, { as }) => { if (r.state !== 'arrived') throw new Said(409, 'taken', `${r.taken?.name || 'Somebody'} took it already.`); reports.take(as, r.id); return 'It is yours.'; } },
@@ -189,13 +193,13 @@ export const REPORT = {
   },
   'report.settle': {
     title: (r) => `Settle ${r.no}`, says: (r) => (r.by ? 'Whoever reported it reads the line of what you choose, and your words below it. They can ask once that we look again.' : 'Whoever reported it has a link of their own, and reads there what you choose and your words below it.'),
-    fields: () => [{ name: 'result', kind: 'choice', label: 'What came of it: they read this line', needed: true, options: [['', 'Choose one'], ...Object.entries(RESULTS)], start: '' }, { name: 'words', kind: 'long', label: 'Your words to them', optional: true, hint: 'Say nothing about the other one that they don’t know already.', most: 2000 }],
+    fields: (r) => [{ name: 'result', kind: 'choice', label: 'What came of it: they read this line', needed: true, options: [['', 'Choose one'], ...CAME.map((id) => [id, trusted.cameOf(id, r.about)])], start: '' }, { name: 'words', kind: 'long', label: 'Your words to them', optional: true, hint: 'Say nothing about the other one that they don’t know already.', most: 2000 }],
     check: (r) => { if (r.state === 'done') throw new Said(409, 'done', 'This one is settled.'); },
     run(r, { as, value, passed }) {
-      if (!Object.hasOwn(RESULTS, value.result || '')) throw bad('What came of it?');
+      if (!CAME.includes(value.result)) throw bad('What came of it?');
       // What they read has to be true: it was done, here, because of this report or since it came.
       const acts_ = made(r).filter((a) => FITS[value.result]?.includes(a.what));
-      if (FITS[value.result] && !acts_.length) throw new Said(409, 'not_done', `“${RESULTS[value.result]}” isn’t so yet.`, 'Do that first, or choose what fits.');
+      if (FITS[value.result] && !acts_.length) throw new Said(409, 'not_done', `“${trusted.cameOf(value.result, r.about)}” isn’t so yet.`, 'Do that first, or choose what fits.');
       if (value.result === 'passed' && !passed()) throw new Said(409, 'not_done', 'Nobody has written down yet to whom it was passed on.', 'Do that first.');
       reports.settle(as, r.id, { result: value.result, words: value.words ? written(value, 'words', 1, 'something') : '', acts: acts_.map((a) => a.id) });
       return 'It is settled, and whoever reported it can read it.';

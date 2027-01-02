@@ -56,7 +56,7 @@ function leaving(a, again) {
   const slip = el('input', { class: 'input mono', id: 'slip', placeholder: 'c:ana', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'data-key': 'slip' });
   const one = (l) => el('li', { class: 'thing' }, face({ id: l.id || l.uuid, name: l.name, kind: 'person' }), el('div', { class: 'thing-words' },
     el('div', { class: 'thing-name' }, l.id ? el('a', { href: linkTo(l.id) }, l.name) : el('b', {}, l.name), l.id && el('span', { class: 'mono' }, l.id), l.stuck && badge('Stuck', 'bad'), l.held && badge('Kept for an authority', 'warn')),
-    facts(l.words, l.held ? 'Nothing is deleted for now' : Date.parse(l.on) > Date.now() ? ['Goes ', when(l.on, until), ', on ', dateOf(l.on)] : ['Was to go on ', when(l.on, dateOf)]),
+    facts(l.words, l.held ? 'Nothing is deleted for now' : !l.on ? 'Nothing is deleted before we have answered them' : Date.parse(l.on) > Date.now() ? ['Goes ', when(l.on, until), ', on ', dateOf(l.on)] : ['Was to go on ', when(l.on, dateOf)]),
     l.stuck && el('p', { class: 'note' }, `Beetle could not delete ${l.stuck}, and tried ${many(l.tries, 'time')}. It tries again each hour; the server’s log says what is in the way.`), hold(l.hold)),
   el('div', { class: 'acts' }, l.held ? changes('End it', { action: 'trust.release', home: l.uuid, done: again }, { 'aria-label': `No longer keep what is ${l.name}’s` }) : changes('Keep it', { action: 'trust.hold', home: l.id, done: again }, { 'aria-label': `Keep everything of ${l.name}’s` })));
   const rest = a.holds.filter((h) => !h.leaves);

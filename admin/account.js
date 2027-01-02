@@ -19,7 +19,7 @@ export function accountCard(a, done) {
   const { person: p, trust: t } = a;
   const org = p.kind === 'organization';
   const home = p.id;
-  const says = { paused: t.until ? ['Paused until ', when(t.until, dateOf), '. Then it goes on by itself.'] : 'Paused until we have settled it with them.', closed: ['Closed. What they have here is deleted on ', when(t.until, dateOf), '.'], leaving: t.leaving && [`${t.leaving.words}. What they have here is deleted `, when(t.leaving.on, until), ', on ', dateOf(t.leaving.on), '.'] }[t.state];
+  const says = { paused: t.until ? ['Paused until ', when(t.until, dateOf), '. Then it goes on by itself.'] : 'Paused until we have settled it with them.', closed: t.gone ? ['Closed. What they had here was deleted on ', when(t.until, dateOf), '.'] : t.waits ? 'Closed. They don’t agree, and nothing of theirs is deleted before we have answered them.' : ['Closed. What they have here is deleted on ', when(t.until, dateOf), '.'], leaving: t.state === 'leaving' && [`${t.leaving.words}. What they have here is deleted `, when(t.leaving.on, until), ', on ', dateOf(t.leaving.on), '.'] }[t.state];
   const stopped = a.silicons.filter((s) => s.state !== 'setup' && !s.ruled);
   return card(org ? 'The organization and our rules' : 'The account', { key: 'account', side: standsBadge(t.state) },
     el('p', { class: 'pad' }, says || (t.decisions.some((d) => d.on && d.what !== 'warned') ? 'It is open. Something of theirs is stopped, below.' : 'It is open, and nothing of theirs is stopped.')),

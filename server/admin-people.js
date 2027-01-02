@@ -127,7 +127,7 @@ export function findings({ person, home, accounts, silicons, devices: on, works 
   const out = [];
   const say = (level, text, more = {}) => out.push({ level, text, ...more });
   if (home.state === 'paused') say('bad', `Beetle’s team paused this Home ${long(age(home.held.at) / 1000)} ago, so none of its silicons can run.${home.held.why ? ` Why: ${home.held.why}` : ''}`, { act: { action: 'home.lift', label: 'Lift the pause' } });
-  if (stands) say('note', `${person.kind === 'organization' && stands.state === 'paused' ? 'We paused this organization, so none of its silicons runs.' : RESTS[stands.state]}${stands.until ? ` ${stands.state === 'paused' ? 'Until' : 'What is theirs goes on'} ${new Date(stands.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.` : ''}`, { tell: stands.state === 'leaving' ? undefined : 'Open Beetle: it says why, and there you can tell us that we are wrong.' });
+  if (stands) say('note', `${person.kind === 'organization' && stands.state === 'paused' ? 'We paused this organization, so none of its silicons runs.' : RESTS[stands.state]}${stands.until ? ` ${stands.state === 'paused' ? 'Until' : stands.gone ? 'What was theirs was deleted on' : 'What is theirs goes on'} ${new Date(stands.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.` : ''}`, { tell: stands.state === 'leaving' ? undefined : 'Open Beetle: it says why, and there you can tell us that we are wrong.' });
   const should = silicons.filter((s) => s.wanted);
   const inHome = (what) => `Open Home in Beetle and ${what}.${person.kind === 'organization' ? ' An owner or admin of theirs can.' : ''}`;
   // Somebody of an organization: what is wrong for them is wrong in its Home.

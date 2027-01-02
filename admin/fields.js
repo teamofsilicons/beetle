@@ -2,7 +2,7 @@
 // for (server/admin-decide.js) and looks at the answers again; here it is drawn.
 import { el, swap } from './ui.js';
 
-// `list`: the fields. `reads`: what the person sees above our words, shown as they will see it. `had`: what was filled in
+// `list`: the fields. `reads`: what the person sees above our words, shown as they will see it; { by, of } when a field decides. `had`: what was filled in
 // before, when somebody closed this by mistake. Answers { nodes, value(), whole(), first }.
 export function form(list, { reads, had = {}, changed }) {
   const at = {};
@@ -34,7 +34,8 @@ export function form(list, { reads, had = {}, changed }) {
     if (preview) {
       const v = value();
       const rule = list.find((f) => f.name === 'rule')?.options.find(([k]) => k && k === v.rule)?.[1];
-      swap(preview, el('span', { class: 'preview-label' }, 'They see'), el('b', {}, reads.title), reads.text && el('p', {}, reads.text), rule && el('p', { class: 'preview-rule' }, rule), v.words && el('p', {}, v.words));
+      const page = reads.of ? reads.of[v[reads.by] || ''] : reads;
+      swap(preview, el('span', { class: 'preview-label' }, 'They see'), el('b', {}, page.title), page.text && el('p', {}, page.text), rule && el('p', { class: 'preview-rule' }, rule), v.words && el('p', {}, v.words));
     }
     if (tell) changed();
   }

@@ -149,7 +149,7 @@ test('pausing an account: everything of theirs stops, they read why, and lifting
   await until('they run', async () => (await person()).silicons.every((s) => s.state === 'running'));
   const first = ok(await ask('olu', 'POST', 'check', { action: 'trust.pause', home: 'c:ana' }));
   assert.deepEqual([first.typed, first.fields.map((f) => f.name)], [true, ['rule', 'days', 'words']]);
-  assert.ok(first.reads.title && first.reads.text);
+  assert.match(first.reads.of[first.fields[1].start].text, /settled/);
   const value = { rule: 'scam', days: '7', words: 'On 1 January your silicon wrote the same message to 400 people. Our rule is “No scams, no spam”.' };
   const warned = await act('olu', 'trust.pause', { home: 'c:ana' }, value);
   if (warned.status !== 200) no(warned, 'in_the_middle', 409);                     // Moss is at work

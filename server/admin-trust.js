@@ -12,7 +12,7 @@ import * as reports from './reports.js';
 import * as acts from './trust-acts.js';
 import * as leave from './trust-leave.js';
 import * as trust from './trust.js';
-import { ACTS, HELP, KINDS, RESULTS, RULES, kindOf } from './trust-words.js';
+import { HELP, RESULTS, RULES, kindOf } from './trust-words.js';
 import * as log from './admin-log.js';
 import * as notice from './admin-notice.js';
 import * as whose from './admin-whose.js';
@@ -57,7 +57,7 @@ export function decision(a, me, { open = false } = {}) {
     id: may ? a.id : null, at: a.at, what: a.what, label: WHAT[a.what] || a.what, whom: { id: a.whom.id, name: whose.nameOf(a.whom.id) }, about: { type: a.about.type, id: a.about.id, name: line(a.about.name || a.about.id, 120) },
     until: a.until, by: a.by && { id: a.by.id, name: a.by.name }, mine: a.by?.id === me.id, on: isOn(a), hidden, may, over: a.over && { at: a.over.at, by: a.over.by?.name || null, words: hidden ? null : unkeyed(a.over.words) },
     rule: hidden ? null : { id: a.rule, title: RULES[a.rule] || a.rule }, words: hidden ? null : unkeyed(a.words), report: r && { id: r.id, no: r.no },
-    object: may && a.object ? { at: a.object.at, words: hidden ? null : unkeyed(a.object.words), answer: a.object.answer && { at: a.object.answer.at, kept: a.object.answer.kept, by: a.object.answer.by?.name || null, words: hidden ? null : unkeyed(a.object.answer.words) } } : null,
+    object: may && a.object ? { at: a.object.at, by: a.object.by && a.object.by.id !== a.whom.id ? a.object.by.name || a.object.by.id : null, words: hidden ? null : unkeyed(a.object.words), answer: a.object.answer && { at: a.object.answer.at, kept: a.object.answer.kept, by: a.object.answer.by?.name || null, words: hidden ? null : unkeyed(a.object.answer.words) } } : null,
   };
 }
 // One that isn't shown in a list, opened by who has the right.
@@ -86,7 +86,7 @@ export function others(me, a) {
 
 // ---------- how an account stands ----------
 
-const stop = (p) => { const s = acts.accountIs(p); return s && { state: s.state, until: s.on }; };
+const stop = (p) => { const s = acts.accountIs(p); return s && { state: s.state, until: s.on, ...(s.state === 'closed' ? { waits: s.waits, gone: s.gone } : {}) }; };
 const leaving = (p) => { const l = leave.list().find((x) => (p.uuid && x.uuid === p.uuid) || x.id === p.id); return l ? { why: l.why, at: l.at, on: l.on, held: l.held, tries: l.tries, stuck: l.stuck } : null; };
 // { state: 'paused' | 'closed' | 'leaving', until }, or null while nothing stands in its way.
 export function stands(p) {
@@ -141,7 +141,7 @@ export function decisions(q, me) {
 }
 export function leavings(q, me) {
   const named = (uuid, id) => { const k = id ? { id, name: whose.nameOf(id) } : whose.named(uuid); return { uuid, id: k?.id || trust.idOf(uuid), name: k?.name || k?.id || uuid }; };
-  const list = leave.list().sort((a, b) => Number(!!b.stuck) - Number(!!a.stuck) || a.on.localeCompare(b.on));
+  const list = leave.list().sort((a, b) => Number(!!b.stuck) - Number(!!a.stuck) || (a.on || '9').localeCompare(b.on || '9'));      // without a day: it waits for our answer
   return {
     items: list.map((l) => ({ ...named(l.uuid, l.id), why: l.why, words: WHY[l.why] || l.why, at: l.at, on: l.on, held: l.held, tries: l.tries, stuck: l.stuck && (STEP[l.stuck] || l.stuck), hold: holdOf(l.uuid, me) })),
     holds: Object.keys(leave.holds()).map((uuid) => ({ ...named(uuid, trust.idOf(uuid)), ...holdOf(uuid, me), leaves: list.some((l) => l.uuid === uuid) })), counts: counts(me),
@@ -176,11 +176,13 @@ function todo(r, { passed, done, whom, made, held }) {
     settle,
   ];
 }
+// The line its reporter reads of what came of it, as reports.js says it to them.
+export const cameOf = (result, about) => (result === 'nothing' && about.type === 'group' ? RESULTS.nothing_group : RESULTS[result] || '').replace('{name}', () => (about.type === 'invite' ? 'who sent it' : (about.by || about).name || 'them')) || null;
 const STEPS = { arrived: 'It arrived', opened: 'Opened it', looking: 'Took it', note: 'Wrote a note', kind: 'Called it something else', passed: 'Told somebody outside Beetle', done: 'Settled it', again: 'Asked us to look again', hold: 'Keeps it longer', unnamed: 'Whoever reported it left Beetle, and is no longer named' };
-function steps(list) {
+function steps(list, about) {
   const out = [];
   for (const s of list) {
-    const more = { note: [s.words], kind: [kindOf(s.kind)?.label], passed: [s.to, s.number && `Their number: ${s.number}`, s.when && { at: s.when }], done: [RESULTS[s.result], s.words], again: [s.words], hold: [s.words || 'No longer', s.until && { at: s.until }] }[s.what] || [];
+    const more = { note: [s.words], kind: [kindOf(s.kind)?.label], passed: [s.to, s.number && `Their number: ${s.number}`, s.when && { at: s.when }], done: [cameOf(s.result, about), s.words], again: [s.words], hold: [s.words || 'No longer', s.until && { at: s.until }] }[s.what] || [];
     out.push({ at: s.at, what: s.what, text: STEPS[s.what] || s.what, by: s.by?.name || null, more: more.filter(Boolean).map((m) => (typeof m === 'string' ? unkeyed(m) : m)) });
   }
   return out;
@@ -233,13 +235,12 @@ export async function report(q, me) {
   return {
     report: {
       id: r.id, no: r.no, kind: r.kind, label: r.label, sentAs: x.report.sent_as !== r.kind ? kindOf(x.report.sent_as)?.label : null, top: r.top, safety: r.safety, again: r.again, state: r.state, late: r.late, at: r.at, look_by: r.look_by, settle_by: r.settle_by, taken: r.taken?.name || null,
-      result: r.result && RESULTS[r.result], what: TYPES[r.about.type] || 'Something', words: unkeyed(x.report.words), asks: asked, by: x.report.by ? { id: x.report.by.id, name: line(x.report.by.name || x.report.by.id, 80) } : null, reach: x.report.reach ? unkeyed(x.report.reach) : null,
+      result: r.result && cameOf(r.result, r.about), what: TYPES[r.about.type] || 'Something', words: unkeyed(x.report.words), asks: asked, by: x.report.by ? { id: x.report.by.id, name: line(x.report.by.name || x.report.by.id, 80) } : null, reach: x.report.reach ? unkeyed(x.report.reach) : null,
       sends: (sends || []).map((l) => ({ label: unkeyed(l.label), value: unkeyed(l.value), kind: l.kind })),
     },
-    todo: todo(r, { passed, done: r.state === 'done', whom, made, held: !!whom?.held }), help: HELP[r.kind] || null, steps: steps(x.steps),
+    todo: todo(r, { passed, done: r.state === 'done', whom, made, held: !!whom?.held }), help: HELP[r.kind] || null, steps: steps(x.steps, r.about),
     whom, silicon, others: x.others.map(row), ...(sees(me) && whom ? { safety: reports.safetyAbout(whom) - (r.safety ? 1 : 0) } : {}), decisions: whom ? decided(whom, me) : [], can: me.role === 'member' ? [] : can(r, r.about, whom, silicon),
     // They asked us to look again, and who settled it the first time is the one who looks.
     same: r.again && r.state !== 'done' && before?.by?.id === me.id,
   };
 }
-export const words = { kinds: KINDS.map((k) => ({ id: k.id, label: k.label, safety: !!k.safety })), rules: RULES, results: RESULTS, acts: ACTS };
