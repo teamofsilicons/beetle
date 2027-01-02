@@ -41,6 +41,7 @@ Every member may look. Only the organization's owners and admins may change some
 - a line in the log **before** it is done, and another with how it ended. If the log can't be written, it isn't done.
 
 The log is appended to, and no address changes or removes a line of it. Members' sign-ins, and those turned away, are in it.
+A month of it goes after a year, as the privacy page says (`server/trust-clean.js`).
 It can also hold who opened what (`opened` in `server/admin-log.js`), for things that not everybody may just look at.
 
 Besides getting in and changing something there is one right of its own, `safety`. It is for accounts named by uuid in
