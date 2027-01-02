@@ -445,6 +445,8 @@ struct Entry: Hashable, Sendable, Identifiable {
     var nonce: String?
     var ms: Int?
     var error: JSON = .null
+    /// The turn was stopped before it was done.
+    var stopped = false
     var changed = false
     /// The carbon may delete it for everyone: their own, or one of a silicon they look after.
     var deletable = false
@@ -468,7 +470,7 @@ struct Entry: Hashable, Sendable, Identifiable {
         id = j.s("id"); code = j.so("code"); role = j.so("role") ?? "other"; text = j.s("text"); at = j.so("at")
         steps = j.list("steps", Step.init); from = j.opt("from", Who.init); attachments = j.list("attachments", Attachment.init)
         edited = j.b("edited"); reply = j.opt("reply", Reply.init); status = j.so("status"); nonce = j.so("nonce")
-        ms = j.io("ms"); error = j["error"]; changed = j.b("changed"); deletable = j.b("deletable")
+        ms = j.io("ms"); error = j["error"]; stopped = j.s("stopReason") == "cancelled"; changed = j.b("changed"); deletable = j.b("deletable")
         forwarded = j["forwarded"].isObject; forwardedSilicon = j["forwarded"].b("silicon")
         editedAt = j.so("edited_at"); deliveredAt = j.so("delivered_at"); readAt = j.so("read_at")
     }

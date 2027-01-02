@@ -364,7 +364,7 @@ extension Entry {
             "from": from?.json,
             "attachments": attachments.isEmpty ? nil : JSON.array(attachments.map(\.json)),
             "edited": edited ? true : nil, "reply": reply?.chatJSON, "status": status, "nonce": nonce, "ms": ms,
-            "error": error.isNull ? nil : error,
+            "error": error.isNull ? nil : error, "stopReason": stopped ? "cancelled" : nil,
             "deletable": deletable ? true : nil,
             "forwarded": forwarded ? JSON.of(["silicon": forwardedSilicon]) : nil,
             "edited_at": editedAt, "delivered_at": deliveredAt, "read_at": readAt,

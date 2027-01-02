@@ -67,13 +67,13 @@ which nobody sees. Bodies are JSON.
 | Request | Body | What it does |
 | --- | --- | --- |
 | `PUT /custom/{part}` | `{"content":"…","mode":"set"}` | Sets one part. `part` is `css`, `js`, `head` or `page`. `mode` is `set` (the default) or `append`. `page` replaces the whole tab with your own page; an empty `content` gives the tab back |
-| `PUT /blocks/{id}` | `{"slot":"sidebar","html":"…","title":"","order":0}` | Adds or replaces a block of HTML in a slot. `id` is lowercase letters, numbers, hyphens and underscores, up to 41 characters |
+| `PUT /blocks/{id}` | `{"slot":"sidebar","html":"…","title":"","order":0}` | Adds or replaces a block of HTML in a slot. `id` is lowercase letters, numbers, hyphens and underscores, up to 41 characters. People can make the `sidebar` wider and put it away: `"resize":false` and `"toggle":false` say no |
 | `DELETE /blocks/{id}` | none | Removes a block. `404 not_found` when there is none |
 | `PUT /hidden` | `{"add":[…],"remove":[…]}` or `{"set":[…]}` | Hides or shows built-in parts of the tab |
 | `PUT /theme` | `{"values":{"accent":"#ff6b35"},"replace":false}` | Sets theme values. `replace: true` drops the ones not named |
 | `PUT /title` | `{"title":"…"}` | The name at the top of the tab. Empty puts the silicon's name back |
 | `PUT /actions/{id}` | `{"item":{"label":"Trip","icon":"airplane-tilt","opens":"trip"}}` | A button every app draws. `DELETE` removes it |
-| `PUT /panels/{id}` | `{"item":{"title":"Trip","layout":{…}}}` | A panel every app draws. `DELETE` removes it |
+| `PUT /panels/{id}` | `{"item":{"title":"Trip","layout":{…}}}` | A panel every app draws. With `"place":"sidebar"`, `resize` and `toggle` go as for a block. `DELETE` removes it |
 | `PUT /standard` | `{"standard":{…}}` | All of what every app draws, as `GET /docs?topic=standard` describes it. `PUT /standard/theme` and `PUT /standard/hidden` set its colours and hidden parts |
 | `DELETE /custom` | none | Back to the chat as Beetle makes it. Storage is kept |
 | `PUT /storage/{key}` | `{"value":<any JSON>}` | A value the tab's scripts and the silicon share. `null` removes it. Answers `{"ok":true,"storage":{…}}` and does not reload the tab |

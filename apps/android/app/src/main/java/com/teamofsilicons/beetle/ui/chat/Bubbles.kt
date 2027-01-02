@@ -398,29 +398,6 @@ private fun TroubleLine(c: Change, modifier: Modifier, onRetry: () -> Unit, onUn
     }
 }
 
-/** What a silicon's turn did when its words went over DM: a quiet line, opened to see the steps. */
-@Composable
-fun WorkLine(e: Entry) {
-    var open by remember { mutableStateOf(false) }
-    val err = e.errorText
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).animateContentSize()) {
-        Row(Modifier.clip(Shapes.control).clickable { open = !open }.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhIcon(if (err != null) Ph.Warning else Ph.Sparkle, size = 14.dp, tint = if (err != null) Ui.warning else Ui.textMuted)
-            Spacer(Modifier.width(6.dp))
-            val took = e.ms?.let { " ${Math.round(it / 1000.0)} s" } ?: ""
-            val words = if (err != null) err else "Worked$took · ${e.steps.size} step${if (e.steps.size == 1) "" else "s"}"
-            Text(words, style = Type.tiny.copy(fontSize = 12.sp, color = Ui.textMuted), maxLines = if (err != null) 4 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (e.steps.isNotEmpty()) PhIcon(if (open) Ph.CaretUp else Ph.CaretDown, size = 12.dp, tint = Ui.faint, modifier = Modifier.padding(start = 4.dp))
-        }
-        if (open) Column(Modifier.padding(start = 26.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            e.steps.forEach { s ->
-                Text(s.label.ifBlank { s.kind }, style = Type.small.copy(color = Ui.secondary), maxLines = 1)
-                if (s.detail.isNotBlank() && s.kind != "think") Text(s.detail, style = Type.tiny, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
 /**
  * The silicon can't think (its provider is signed out, or at its limit) and something the person wrote
  * is unanswered: said where it would be working, quietly, with at most one small way out ([onFix]: the Home).

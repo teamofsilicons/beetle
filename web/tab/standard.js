@@ -300,9 +300,10 @@ window.beetleStandard = (host) => {
   const panelOf = (id) => std.panels.find((p) => p.id === id);
   const maker = (p) => (host.group && p.by ? host.nameOf(p.by) : '');
   const opened = new Map();                               // the panels open now, over the chat
-  function openPanel(id) {
+  // `show`: it is to be seen. Without it a second press puts the column beside the messages away again.
+  function openPanel(id, show = true) {
     const p = panelOf(id);
-    if (!p) return;
+    if (!p || (p.place === 'sidebar' && host.beside?.(id, show))) return;
     if (opened.has(id)) { opened.get(id).show(); return; }
     const box = el('sx-dialog', { heading: p.title, text: maker(p) ? `By ${maker(p)}` : null, 'data-panel': id }, el('div', { class: 'bt-panel' }, part(p, p.layout)));
     box.addEventListener('close', () => { opened.delete(id); setTimeout(() => box.remove(), 50); });
@@ -315,12 +316,12 @@ window.beetleStandard = (host) => {
 
   // ---------- buttons ----------
 
-  async function perform(a, message = '') {
-    if (a.opens) openPanel(a.opens);
+  async function perform(a, message = '', show = false) {
+    if (a.opens) openPanel(a.opens, show);
     else if (a.sends) await host.send(a.sends);
     else await press({ action: a.id, ...(message ? { message } : {}) });
   }
-  const act = (id, message) => { const a = std.actions.find((x) => x.id === id); if (a) return perform(a, message); if (panelOf(id)) openPanel(id); return null; };
+  const act = (id, message, show) => { const a = std.actions.find((x) => x.id === id); if (a) return perform(a, message, show); if (panelOf(id)) openPanel(id, show); return null; };
   const face = (a) => { const c = a.color ? ink(a.color) : ''; return { title: a.label, 'aria-label': a.label, style: c ? `color: ${c}` : null }; };
   const SHOWN = 4;                                        // the rest are behind "More"
   const buttons = (place, run) => {
@@ -342,6 +343,7 @@ window.beetleStandard = (host) => {
     forMessage: (message, run) => std.actions.filter((a) => a.place === 'message').map((a) => [a.icon || 'circle', a.label, () => run(a.id, message)]),
     banners: () => std.panels.filter((p) => p.place === 'banner').map(still),
     columns: () => std.panels.filter((p) => p.place === 'sidebar').map(still),
+    sides: () => std.panels.filter((p) => p.place === 'sidebar'),      // as they are described
     changed: redraw,
     // A new version, with the chat left as it is: an open panel stays open, and one that did not
     // change keeps what is being typed in it. The buttons and the rest are asked for again.

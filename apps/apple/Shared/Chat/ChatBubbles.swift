@@ -333,47 +333,6 @@ struct ChatPendingRow: View {
     }
 }
 
-/// What a silicon's turn did when its words went over DM: a quiet line, opened to see the steps.
-struct ChatWorkLine: View {
-    var e: Entry
-    @State private var open = false
-
-    var body: some View {
-        let err = e.errorText
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                guard !e.steps.isEmpty else { return }
-                Feel.tick()
-                withAnimation(.snappy(duration: 0.25)) { open.toggle() }
-            } label: {
-                // A turn that failed says why in the same quiet look as the rest: a warning mark, grey words.
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    PhIcon(err != nil ? Ph.warning : Ph.sparkle, size: 14, tint: Ui.textMuted)
-                    Text(verbatim: err ?? "Worked\(e.ms.map { " \(Int((Double($0) / 1000).rounded())) s" } ?? "") · \(e.steps.count) step\(e.steps.count == 1 ? "" : "s")")
-                        .type(Txt.tiny.size(12).color(Ui.textMuted)).lineLimit(err != nil ? 4 : 2).multilineTextAlignment(.leading)
-                    if !e.steps.isEmpty { PhIcon(Ph.caretDown, size: 12, tint: Ui.faint).rotationEffect(.degrees(open ? 180 : 0)) }
-                }
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .contentShape(Shapes.control)
-            }
-            .buttonStyle(PlainPress())
-            .accessibilityHint(e.steps.isEmpty ? "" : (open ? "Hides the steps" : "Shows the steps"))
-            if open {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(e.steps) { s in
-                        Text(verbatim: s.label.isBlank ? s.kind : s.label).type(Txt.small.color(Ui.secondary)).lineLimit(1)
-                        if !s.detail.isBlank && s.kind != "think" { Text(verbatim: s.detail).type(Txt.tiny).lineLimit(3) }
-                    }
-                }
-                .padding(.leading, 26).padding(.top, 2)
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
-    }
-}
-
 /// The silicon can't think (its provider is signed out, or at its limit): said where "Thinking…"
 /// would be, quietly, with at most one small button that opens the Home. It can't be dismissed and
 /// goes by itself when Beetle says the silicon can think again.

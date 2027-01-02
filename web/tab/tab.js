@@ -125,7 +125,6 @@
   }
   const exact = (iso) => { const t = tsOf(iso); return t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null; };
   const readWhen = (t) => { const n = daysAgo(t); return n === 0 ? clock(t) : n === 1 ? 'Yesterday' : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
-  const took = (ms) => (ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`);
   const mmss = (sec) => { const t = Math.max(0, Math.round(sec)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const sizeOf = (n) => (!n ? '' : n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`
     : n < 1e12 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e12).toFixed(1)} TB`);
@@ -642,6 +641,7 @@
     get: (key) => state.storage[key],
     set(key, value) { if (value == null) delete state.storage[key]; else state.storage[key] = value; emit('storage', { key, value: value ?? null }); },
     tap: (body) => ask('tap', body),
+    beside: (id, show) => besideFor(id, show),
     send: (words) => Promise.resolve(beetle.send(words)).then(() => true, (e) => { toast(e.message); return false; }),
     open: (link) => ask('open', link).then((ok) => { if (!ok) window.open(link, '_blank', 'noopener'); }, () => window.open(link, '_blank', 'noopener')),
     nameOf: (id) => (id ? memberOf(id)?.name || (id === state.silicon.id ? nameOf() : id === state.me.id ? 'You' : id.replace(/^(c|si):/, '')) : ''),
@@ -660,7 +660,7 @@
     'turn.start', 'turn.step', 'turn.text', 'turn.end', 'storage', 'standard', 'delete.going', 'muted', 'layout', 'inset', 'jump']);
   const threadMethods = new Set(['files', 'media', 'download', 'open', 'copy', 'card', 'preview', 'warm', 'saveLink', 'gifs', 'emoji', 'emojiAll',
     'forward', 'edits', 'react', 'deleteMessages', 'inspect', 'back', 'find', 'call', 'mute', 'stop', 'fresh', 'settings', 'home', 'storage', 'action', 'share',
-    'pins', 'pin', 'lookIn', 'who']);
+    'pins', 'pin', 'lookIn', 'who', 'side']);
   let toThread = [];
   function tellThread(event) {
     if (!refs.view) return;
@@ -828,7 +828,8 @@
         refs.video = Object.assign(iconBtn('call', 'video-camera', `Video call ${name}`, `Video call ${name}`, () => beetle.call('video').catch((e) => toast(e.message)), ' bt-call bt-video-call'), { hidden: !state.video }),
         iconBtn('call', 'phone', `Call ${name}`, `Call ${name}`, () => beetle.call().catch((e) => toast(e.message)), ' bt-call'),
         // Everything else about the chat is in here: finding things in it, its model, muting, settings.
-        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three'))));
+        refs.more = el('button', { class: 'bt-btn icon bt-more', type: 'button', 'data-part': 'menu', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', onclick: (e) => chatMenu(e.currentTarget) }, ic('dots-three')),
+        refs.sideBtn = el('button', { class: 'bt-btn icon bt-side-btn', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('sidebar-simple'))));
 
     // The conversation, and what floats over it.
     refs.thread = el('div', { class: 'bt-thread', role: 'log', 'aria-label': 'Messages', 'aria-relevant': 'additions' });
@@ -914,7 +915,7 @@
     refs.app = el('div', { id: 'app', class: `bt${chatMode ? ' bt-chat' : ''}${isGroup() ? ' bt-group' : ''}` },
       el('div', { 'data-slot': 'banner' }),
       header,
-      el('div', { class: 'bt-body' }, refs.main, el('aside', { class: 'bt-sidebar', 'data-slot': 'sidebar' })),
+      refs.body = el('div', { class: 'bt-body' }, refs.main, ...sideParts()),
       el('div', { 'data-slot': 'overlay' }));
     document.body.prepend(refs.app);
 
@@ -1022,6 +1023,99 @@
     put('composer-actions', std.buttons('composer', stdAct));
     put('banner', std.banners());
     put('sidebar', std.columns());
+    syncSide();
+  }
+
+  // ---------- the column beside the messages ----------
+  // What a silicon puts there, panels of the standard part or blocks of its own HTML, can be made wider and
+  // narrower, and put away and brought back. Beetle keeps how it was left, for this chat on this device
+  // (tabhost.js). A silicon can say no to either (`resize: false`, `toggle: false`): the column then stays as
+  // it is when everything in it says so.
+  const SIDE = { min: 220, max: 640, step: 16, messages: 360 };      // messages: the room they always keep
+  const sideOf = init.threadOnly ? 'blocks' : 'panels';                // a chat drawn as two frames has a column in each
+  const sideKept = { open: init.side?.[sideOf]?.open !== false, width: Number(init.side?.[sideOf]?.width) || 0 };     // 0: as wide as it is made
+  const sideMay = (what) => {
+    const all = [...(init.threadOnly || !std ? [] : std.sides()), ...(custom.blocks || []).filter((b) => b.slot === 'sidebar')];
+    return !all.length || all.some((x) => x[what] !== false);
+  };
+  const sideThere = () => !!refs.side?.isConnected && getComputedStyle(refs.side).display !== 'none';     // something is in it, and there is room for it
+  const sideMost = () => Math.max(SIDE.min, Math.min(SIDE.max, refs.body.clientWidth - SIDE.messages));
+  const keepSide = () => ask('side', sideOf, { ...sideKept }).catch(() => {});
+  function sideParts() {
+    refs.side = el('aside', { class: 'bt-sidebar', 'data-slot': 'sidebar' });
+    const grip = el('div', { class: 'bt-side-grip', role: 'separator', tabindex: '0', hidden: true, 'aria-label': 'Resize side panel', 'aria-orientation': 'vertical', 'aria-valuemin': SIDE.min, title: 'Drag to resize · Double-click to reset' });
+    // Where the top bar is hidden, or is not in this frame, the way back is on the edge itself.
+    refs.sideTab = el('button', { class: 'bt-side-tab', type: 'button', hidden: true, onclick: () => toggleSide() }, ic('caret-right'));
+    refs.sideGrip = grip;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      const end = e.clientX + refs.side.offsetWidth;
+      const was = sideKept.width;
+      grip.setPointerCapture(e.pointerId);
+      refs.body.classList.add('sizing');
+      grip.onpointermove = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        const wanted = end - ev.clientX;
+        sideKept.open = !(wanted < SIDE.min / 2 && sideMay('toggle'));      // dragged to the edge it is put away
+        sideKept.width = sideKept.open ? Math.round(Math.max(SIDE.min, Math.min(sideMost(), wanted))) : was;      // brought back, it is as wide as before
+        syncSide();
+      };
+    });
+    grip.addEventListener('lostpointercapture', () => { grip.onpointermove = null; refs.body.classList.remove('sizing'); syncSide(); keepSide(); });
+    grip.addEventListener('dblclick', () => { sideKept.width = 0; syncSide(); keepSide(); });
+    grip.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && sideMay('toggle')) { e.preventDefault(); toggleSide(); return; }
+      const now = refs.side.offsetWidth;
+      const to = { ArrowLeft: now + SIDE.step, ArrowRight: now - SIDE.step, Home: SIDE.min, End: sideMost() }[e.key];
+      if (to == null) return;
+      e.preventDefault();
+      sideKept.width = Math.max(SIDE.min, Math.min(sideMost(), to));
+      syncSide();
+      keepSide();
+    });
+    // A silicon's own script fills it or empties it, and the window gets wider or narrower.
+    new MutationObserver(syncSide).observe(refs.side, { childList: true });
+    if ('ResizeObserver' in window) requestAnimationFrame(() => new ResizeObserver(syncSide).observe(refs.body));
+    return [grip, refs.sideTab, refs.side];
+  }
+  function syncSide() {
+    const { side, sideGrip: grip, sideTab: tab, sideBtn: btn, body } = refs;
+    if (!side || !body?.isConnected) return;
+    const there = sideThere();
+    const sizes = sideMay('resize');
+    const puts = there && sideMay('toggle');
+    const away = puts && !sideKept.open;
+    side.style.width = sizes && sideKept.width ? `${Math.min(sideMost(), sideKept.width)}px` : '';
+    side.style.marginRight = away ? `${-side.offsetWidth}px` : '';
+    side.toggleAttribute('data-away', away);
+    side.inert = away;
+    grip.hidden = !there || !sizes || (away && !body.classList.contains('sizing'));
+    if (!grip.hidden) { grip.setAttribute('aria-valuemax', sideMost()); grip.setAttribute('aria-valuenow', side.offsetWidth); }
+    const words = away ? 'Show side panel' : 'Hide side panel';
+    for (const b of [btn, tab]) { b.title = words; b.setAttribute('aria-label', words); b.setAttribute('aria-expanded', String(!away)); }
+    btn.hidden = !puts;
+    tab.hidden = !puts || btn.offsetParent !== null;
+  }
+  let sideMoves = 0;
+  function toggleSide(open = !sideKept.open) {
+    const focused = refs.sideGrip === document.activeElement || refs.side.contains(document.activeElement);
+    sideKept.open = open;
+    refs.side.classList.add('moving');
+    clearTimeout(sideMoves);
+    sideMoves = setTimeout(() => refs.side.classList.remove('moving'), 400);
+    syncSide();
+    keepSide();
+    if (focused && !open) (refs.sideTab.hidden ? refs.sideBtn : refs.sideTab).focus({ preventScroll: true });
+  }
+  // A button that opens a panel of the column: it is brought into view, or the column put away when it is. Says
+  // whether there is a column; without one the panel opens over the chat.
+  function besideFor(id, show) {
+    if (!sideThere()) return false;
+    const away = refs.side.hasAttribute('data-away');
+    if (away || (!show && sideMay('toggle'))) toggleSide(away);
+    if (!refs.side.hasAttribute('data-away')) [...refs.side.children].find((n) => n.dataset.panel === id)?.scrollIntoView({ block: 'nearest' });
+    return true;
   }
 
   function mountBlocks() {
@@ -1042,6 +1136,7 @@
       if (b.title) box.prepend(el('h3', { class: 'bt-block-title' }, b.title));
       slot.append(box);
     }
+    syncSide();
   }
 
   const STATE_WORDS = { running: 'Online', starting: 'Starting', paused: 'Paused', stopped: 'Stopped', crashed: 'Stopped' };
@@ -2998,20 +3093,50 @@
       stepIcon(s),
       el('div', { class: 'bt-step-body' }, stepLine(s, 'bt-step-line'), WORDY.has(s.kind) && s.detail ? el('div', { class: 'bt-step-detail' }, s.detail) : null));
   }
-  // What a silicon did for a reply: one quiet line, "Worked 12s · 5 steps", that opens to the steps.
-  function workCard(steps, ms) {
-    const n = steps.length;
-    const list = el('ul', { class: 'bt-steps' });
-    const head = el('button', { class: 'bt-work-head', type: 'button', 'aria-expanded': 'false' },
-      el('span', { class: 'bt-work-now' }, `Worked ${took(ms || 0)} · ${n} step${n === 1 ? '' : 's'}`), el('span', { class: 'bt-chev' }, ic('caret-right')));
-    const card = part(el('div', { class: 'bt-work', 'data-part': 'activity', 'open-state': 'closed' }, head, list));
-    head.addEventListener('click', () => {
-      const open = card.getAttribute('open-state') !== 'open';
+  // What a silicon did in a turn, or in several: one quiet line, "Worked 12s · 5 steps", that opens to the
+  // steps, or to the turns, each a line of its own that opens to its steps. Which are open is kept, so a line
+  // that grows or is drawn again stays as it was left.
+  const openWork = new Set();                            // ids of turns: a line is open while one of its turns is in here
+  function workCard(turns, { inner = false } = {}) {
+    const words = el('span', { class: 'bt-work-now' });
+    const list = el(turns.length > 1 ? 'div' : 'ul', { class: 'bt-steps' });
+    const head = el('button', { class: 'bt-work-head', type: 'button' }, words, el('span', { class: 'bt-chev' }, ic('caret-right')));
+    const card = el('div', { class: 'bt-work', 'data-part': 'activity' }, head, list);
+    const key = (e) => (inner ? `in:${e.id}` : e.id);
+    const isOpen = () => turns.some((e) => openWork.has(key(e)));
+    const inside = new Map();                            // turn id -> its line
+    const show = () => {
+      const open = isOpen();
+      const many = turns.length > 1;
+      words.textContent = workedWords(turns);
       card.setAttribute('open-state', open ? 'open' : 'closed');
       head.setAttribute('aria-expanded', String(open));
-      if (open && !list.firstChild) list.replaceChildren(...steps.map((s) => stepItem(s, false)));     // drawn the first time it is opened
+      card.classList.toggle('bt-run', many);
+      if (!open) return;                                  // drawn the first time it is opened
+      if (!many) { if (!list.firstChild) list.replaceChildren(...turns[0].steps.map((s) => stepItem(s, false))); return; }
+      for (const e of turns) if (!inside.has(e.id)) inside.set(e.id, workCard([e], { inner: true }));
+      reconcile(list, turns.map((e) => inside.get(e.id)));
+    };
+    head.addEventListener('click', () => {
+      if (isOpen()) for (const e of turns) openWork.delete(key(e));
+      else openWork.add(key(turns[0]));
+      show();
+      // At the bottom it opens upwards, as far as the line itself stays in sight: then it is read on from there.
+      const sc = refs.messages;
+      if (!stick || !sc || !isOpen() || !head.isConnected) return;
+      const from = head.getBoundingClientRect().top;
+      if (refs.thread.getBoundingClientRect().bottom - from <= sc.clientHeight - 12) return;
+      stick = false;
+      sc.scrollTop += from - sc.getBoundingClientRect().top - 12;
     });
-    return card;
+    // More turns joined it. One that was open to its steps is open to its turns, and that one to its steps.
+    card.bt_grow = (next) => {
+      if (turns.length === 1 && next.length > 1) { if (isOpen()) openWork.add(`in:${turns[0].id}`); list.replaceChildren(); }
+      turns = next;
+      show();
+    };
+    show();
+    return part(card);
   }
 
   // The words of a message: a silicon's are Markdown, a person's are shown as typed, and a few
@@ -3107,7 +3232,7 @@
     if (e.forwarded) stack.append(el('div', { class: 'bt-fwd' }, ic('arrow-bend-up-right'), 'Forwarded'));
     if (e.reply) stack.append(quoteNode(e.reply));
     const steps = work ? work.steps : e.steps;
-    if (side === 'silicon' && steps?.length) stack.append(workCard(steps, work ? work.ms : e.ms));
+    if (side === 'silicon' && steps?.length) stack.append(workCard([work || e]));
     const body = bodyNode(e);
     if (body) stack.append(body);
     if (body?.querySelector('.wide')) row.classList.add('wide');
@@ -3153,6 +3278,21 @@
     drawn.set(e.id, { key, node });
     return node;
   }
+  // The row of turns that only worked. It is the same row while more of them join it.
+  function runNode(turns) {
+    const { id } = turns[0];
+    const key = turns.map((e) => `${e.id}:${e.steps.length}:${e.ms || 0}`).join('|');
+    const had = drawn.get(id);
+    if (had?.card) {
+      if (had.key !== key) { had.card.bt_grow(turns); had.key = key; }
+      return had.node;
+    }
+    const card = workCard(turns);
+    const node = el('div', { class: 'bt-msg silicon si', 'data-id': id }, el('div', { class: 'bt-line' }, el('div', { class: 'bt-stack' }, card)));
+    quiet.delete(id);
+    drawn.set(id, { key, node, card });
+    return node;
+  }
   // Where a message sits in its run: the first carries the name in a group, the last the face and
   // the tail. Only the attributes change, so the node is kept.
   function setPos(node, r, group) {
@@ -3191,6 +3331,30 @@
     return refs.empty;
   }
 
+  // runs:begin
+  // Turns of one silicon that only worked, with nothing said between them, are one line. A message, a call
+  // and a turn that failed or was stopped keep them apart. (The same rule in every app.)
+  const onlyWorked = (e) => e.role === 'silicon' && !e.text && !e.attachments?.length && !e.error && e.stopReason !== 'cancelled' && e.steps?.length > 0;
+  // A list of messages as runs: one message each, or the turns that go together, oldest first.
+  function runsOf(list) {
+    const runs = [];
+    for (const e of list) {
+      const last = runs[runs.length - 1];
+      if (last && onlyWorked(e) && onlyWorked(last[0]) && (e.from?.id || '') === (last[0].from?.id || '')) last.push(e);
+      else runs.push([e]);
+    }
+    return runs;
+  }
+  // "Worked 6 min · 24 steps": the time and the steps of all of them.
+  function workedWords(turns) {
+    const s = Math.round(turns.reduce((sum, e) => sum + (e.ms || 0), 0) / 1000);
+    const m = Math.round(s / 60);
+    const time = !turns.some((e) => e.ms) ? '' : s < 60 ? ` ${Math.max(1, s)}s` : m < 60 ? ` ${m} min` : ` ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+    const n = turns.reduce((sum, e) => sum + (e.steps?.length || 0), 0);
+    return `Worked${time} · ${n} step${n === 1 ? '' : 's'}`;
+  }
+  // runs:end
+
   // Over DM a silicon's reply is a message of its own, and what it did to write it comes after,
   // when the turn ends. That record goes above the reply it was for: the silicon's messages sent
   // since the turn began.
@@ -3213,22 +3377,28 @@
   }
   // The thread as rows: a time over a stretch that begins after a quiet half hour, and runs of one
   // sender's messages, each knowing whether it begins or ends its run.
-  function layout() {
+  function layout(stuck) {
     const list = refs.view ? state.entries.filter(isLocal) : state.entries;
     const { work, skip } = workHosts(list);
     const rows = [];
+    const quietWork = hiddenPart('activity');
     let lastT = 0;
     let prev = null;
-    for (const e of list) {
-      if (skip.has(e.id)) continue;
+    let owed = false;                                     // a quiet half hour inside a run of work: the next row says the time
+    // Out of sight, so not between anything: work drawn with its reply, and a turn that failed for the reason said at the thread's end.
+    for (const turns of runsOf(list.filter((e) => !skip.has(e.id) && !stuck?.has(e.id)))) {
+      const e = turns[0];
+      if (quietWork && onlyWorked(e)) continue;
       if (e.role === 'divider') { rows.push({ type: 'divider', e }); prev = null; continue; }
       const t = tsOf(e.at);
-      const stamp = t && (!lastT || t - lastT >= QUIET) ? stampOf(t) : null;
+      const stamp = t && (!lastT || owed || t - lastT >= QUIET) ? stampOf(t) : null;
+      if (stamp) owed = false;
       if (t) lastT = Math.max(lastT, t);
+      for (const x of turns.slice(1)) { const at = tsOf(x.at); if (!at) continue; if (at - lastT >= QUIET) owed = true; lastT = Math.max(lastT, at); }
       const who = e.role === 'user' ? 'me' : e.role === 'silicon' ? 'si' : `o:${e.from?.id || e.from?.name || ''}`;
       const joins = !!prev && !stamp && bubbly(e) && prev.bubbly && prev.who === who && Math.abs(t - prev.t) < RUN;
       if (joins) prev.last = false;
-      const row = { type: 'msg', e, work: work.get(e.id) || null, who, t, bubbly: bubbly(e), first: !joins, last: true, stamp };
+      const row = { type: 'msg', e, turns: onlyWorked(e) ? turns : null, work: work.get(e.id) || null, who, t, bubbly: bubbly(e), first: !joins, last: true, stamp };
       rows.push(row);
       prev = row;
     }
@@ -3249,6 +3419,7 @@
     const ids = new Set(state.entries.map((e) => e.id));
     for (const id of drawn.keys()) if (!ids.has(id)) drawn.delete(id);
     for (const id of stamps.keys()) if (!ids.has(id)) stamps.delete(id);
+    for (const k of openWork) if (!ids.has(k.replace(/^in:/, ''))) openWork.delete(k);
   }
   function renderThread() {
     const unseen = !refs.thread || hiddenPart('messages');
@@ -3259,11 +3430,10 @@
     const group = isGroup();
     const kids = [];
     const stuck = stuckOver();
-    for (const r of layout()) {
-      if (stuck?.has(r.e.id)) continue;                   // a turn that failed for the reason said at the thread's end
+    for (const r of layout(stuck)) {
       if (r.stamp) kids.push(stampNode(r.e.id, r.stamp));
       if (r.type === 'divider') { kids.push(dividerNode(r.e)); continue; }
-      const node = messageNode(r.e, r.work, group);
+      const node = r.turns ? runNode(r.turns) : messageNode(r.e, r.work, group);
       setPos(node, r, group);
       kids.push(node);
     }
@@ -3635,6 +3805,15 @@
     sc.scrollTop = sc.scrollHeight;
     lastTop = keptAt = sc.scrollTop;
     lastGap = gapOf();
+  }
+  // A turn that only worked is over: its row at the end goes, and its time and steps are in the line above
+  // (or a line of their own). At the bottom, what stays glides down to its place instead of being there.
+  function settled(draw) {
+    const last = stick && !reduced() && refs.thread ? [...refs.thread.children].reverse().find((n) => n.dataset.id && !n.matches('.live, .typing')) : null;
+    const was = last?.getBoundingClientRect().bottom;
+    draw();
+    const by = last?.isConnected && stick ? was - last.getBoundingClientRect().bottom : 0;
+    if (Math.abs(by) > 1 && Math.abs(by) < 400) refs.thread.animate?.([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' });
   }
   // A message from someone else while you read back: counted on the pill instead of moving you.
   function arrived(entry) {
@@ -4285,7 +4464,8 @@
         liveView = null;
         if (!chatMode) stoppedTyping({ role: 'silicon' });
         const how = ev.entry ? take(ev.entry) : null;
-        renderStatus(); renderThread();
+        renderStatus();
+        if (!ev.entry || onlyWorked(ev.entry)) settled(renderThread); else renderThread();
         if (how === 'fresh' && bubbly(ev.entry)) arrived(ev.entry);
         emit('turn', { state: 'end', entry: ev.entry || null });
         if (ev.entry) emit('message', ev.entry);
@@ -4452,7 +4632,7 @@
   if (custom.page == null) {
     mount();
     mountBlocks();
-    if (init.open) { if (std && !init.threadOnly) std.act(init.open); document.getElementById(init.open)?.show?.(); }   // a picture of what a button opens (server/interface-shot.js)
+    if (init.open) { if (std && !init.threadOnly) std.act(init.open, '', true); document.getElementById(init.open)?.show?.(); }   // a picture of what a button opens (server/interface-shot.js)
     window.addEventListener('resize', grow);
   } else { root.classList.add('bt-own'); renderThread(); }   // the silicon's own page scrolls like any page; Beetle still says when it can't think
   // Safari on a phone shows a press (:active) only where something listens for touches.

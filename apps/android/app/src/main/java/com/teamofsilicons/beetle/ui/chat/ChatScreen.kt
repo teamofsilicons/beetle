@@ -108,6 +108,7 @@ import com.teamofsilicons.beetle.data.Attachment
 import com.teamofsilicons.beetle.data.Changes
 import com.teamofsilicons.beetle.data.Entry
 import com.teamofsilicons.beetle.data.Outgoing
+import com.teamofsilicons.beetle.data.WorkRuns
 import com.teamofsilicons.beetle.data.json
 import com.teamofsilicons.beetle.data.pinsNow
 import com.teamofsilicons.beetle.data.str
@@ -144,7 +145,7 @@ private sealed interface Item {
     data class Day(override val id: String, val text: String) : Item
     data class Divider(override val id: String, val text: String) : Item
     data class Msg(override val id: String, val e: Entry, val first: Boolean, val last: Boolean, val receipt: String?) : Item
-    data class Work(override val id: String, val e: Entry) : Item
+    data class Work(override val id: String, val turns: List<Entry>) : Item
     data class Pending(override val id: String, val o: Outgoing) : Item
     data class Busy(override val id: String) : Item
     data class Stuck(override val id: String, val b: com.teamofsilicons.beetle.data.Blocked) : Item
@@ -188,7 +189,8 @@ private fun OwnIcon(b: OwnButton, inBox: Boolean = false) {
     else com.teamofsilicons.beetle.ui.Button(b.label, b.run, if (inBox) Modifier.height(boxHeight()) else Modifier, look = Look.Ghost, shape = row ?: Shapes.control)
 }
 
-private fun build(m: ChatModel): List<Item> {
+/** [leaving]: the silicon's row is on its way out (see [LeavingLive]). */
+private fun build(m: ChatModel, leaving: Boolean = false): List<Item> {
     val out = ArrayList<Item>()
     // A silicon that can't think says so where it would be working (ui/chat/Blocked.kt); the turns that
     // failed for it since the unanswered message give their own error lines up to that one line.
@@ -198,17 +200,20 @@ private fun build(m: ChatModel): List<Item> {
     val used = HashSet<String>()
     var prevAt: String? = null
     for ((i, e) in list.withIndex()) {
+        // Said where its run began: what comes after has a day of its own when one went by meanwhile.
+        val run = (out.lastOrNull() as? Item.Work)?.turns
+        if (run != null && WorkRuns.together(run.last(), e)) { out[out.lastIndex] = Item.Work("w-${run[0].id}", run + e); continue }
         if (prevAt == null || !When.sameDay(prevAt, e.at)) out.add(Item.Day("day-${e.id}", When.dayLine(e.at)))
         prevAt = e.at ?: prevAt
         if (e.role == "divider") { out.add(Item.Divider("dv-${e.id}", e.text.ifBlank { "New session" })); continue }      // /new-session, say
-        if (!e.bubbly) { if ("activity" !in m.custom.now.hidden || e.errorText != null) out.add(Item.Work("w-${e.id}", e)); continue }
+        if (!e.bubbly) { if ("activity" !in m.custom.now.hidden || e.errorText != null) out.add(Item.Work("w-${e.id}", listOf(e))); continue }
         val before = list.getOrNull(i - 1)?.takeIf { it.bubbly }
         val after = list.getOrNull(i + 1)?.takeIf { it.bubbly }
         val receipt = if (e.id == lastMine) when (e.status) { "read" -> "Read"; "delivered" -> "Delivered"; "sent" -> "Sent"; else -> null } else null
         out.add(Item.Msg(rowKey(e, used), e, before == null || !sameRun(before, e), after == null || !sameRun(e, after), receipt))
     }
     m.outbox.forEach { if (it.nonce !in used) out.add(Item.Pending("o-${it.nonce}", it)) }
-    if (m.live != null) out.add(Item.Busy("live")) else if (stuck != null) m.blocked?.let { out.add(Item.Stuck("stuck", it)) }
+    if (m.live != null || (leaving && out.lastOrNull() is Item.Work)) out.add(Item.Busy("live")) else if (stuck != null) m.blocked?.let { out.add(Item.Stuck("stuck", it)) }
     // In a silicon's own chat only it can be typing, and while it works its own row has the dots (web/tab/tab.js typingRow).
     if (m.typing.isNotEmpty() && !(m.silicon && m.live != null)) out.add(Item.Typing("typing", m.typing.values))
     return out
@@ -380,7 +385,9 @@ fun ChatScreen(
         m.notice = null
     }
 
-    val items by remember(m) { derivedStateOf { build(m) } }
+    val leaving = remember(m) { LeavingLive() }
+    val items by remember(m) { derivedStateOf { build(m, leaving.last != null) } }
+    leaving.Follow(m.live)
     // What is pinned here: read when the chat opens, and again when a pin of a message on hand changes.
     var menu by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf<String?>(null) }
@@ -528,9 +535,9 @@ fun ChatScreen(
                             onEdited = { e -> e.code?.let { code -> editsOf = "${m.base}/chat/messages/${Api.enc(code)}/edits" } },
                             trouble = m.trouble(it.e.id), onRetry = { c -> Changes.retry(c.id) }, onUndo = { c -> Changes.undo(c.id) },
                         ) }
-                        is Item.Work -> WorkLine(it.e)
+                        is Item.Work -> WorkLine(it.turns)
                         is Item.Pending -> PendingRow(it.o, m::name, { m.retry(it.o) }, { m.discard(it.o) }, onOpen = { a -> if (a.sticker == null && a.kind in listOf("image", "gif", "video")) viewing = a })
-                        is Item.Busy -> m.live?.let { l -> LiveRow(l, m.who) }
+                        is Item.Busy -> leaving.Row(m.live, m.who)
                         is Item.Stuck -> StuckRow(it.b) { opener.home() }
                         is Item.Typing -> TypingRow(it.names)
                     }

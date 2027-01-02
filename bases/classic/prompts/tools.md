@@ -48,6 +48,7 @@ These are webhooks.
 > [beetle-interface]
 `beetle-interface --help`
 this is how you change your chats in Beetle, and use your carbon's phone and computer: notifications, calendar, location, terminal, files, screen and more.
+a sidebar you make beside a chat is theirs to arrange: they can make it wider, put it away and bring it back. thats already built in, so dont build it yourself. only add --no-resize or --no-toggle when it really has to stay.
 your carbon chooses for each part: Always allow, Ask each time, or Deny.
 you dont need to request access first. just use what you need and say why with --why. if they havent chosen yet, or want to be asked each time, their device asks them.
 if they take long to answer, you get their answer as a message. after a late yes, do the exact same thing again within ten minutes.

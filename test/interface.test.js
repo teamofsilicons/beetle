@@ -120,3 +120,18 @@ test('it keeps its limits: too much of anything is refused with what to do', asy
   assert.match(await ok('nova', 'docs'), /## Start here/);
   assert.match(await no('nova', 'screenshot'), /browser/i);              // none on this machine: it explains itself
 });
+
+test('--no-resize and --no-toggle keep a sidebar as it is, and --resize and --toggle give it back', async () => {
+  const layout = JSON.stringify({ type: 'text', text: 'x' });
+  const panel = async () => (({ title, resize, toggle }) => [title, resize, toggle])((await read('dev', '/api/silicons/nova/custom')).standard.panels.find((p) => p.id === 'side'));
+  await ok('nova', 'panel', 'put', 'side', '--place', 'sidebar', '--title', 'Side', '--text', layout);
+  assert.deepEqual(await panel(), ['Side', undefined, undefined]);
+  await ok('nova', 'panel', 'put', 'side', '--no-resize', '--no-toggle');
+  assert.deepEqual(await panel(), ['Side', false, false]);
+  assert.match(await ok('nova', 'panel', 'ls'), /a column beside the messages, one width, always there/);
+  await ok('nova', 'panel', 'put', 'side', '--resize', '--title', 'Aside');
+  assert.deepEqual(await panel(), ['Aside', undefined, false]);
+  await ok('nova', 'block', 'put', 'fixed', '--no-toggle', '--text', '<p>Hi</p>');
+  const block = (await read('dev', '/api/silicons/nova/custom')).blocks.find((b) => b.id === 'fixed');
+  assert.deepEqual([block.slot, block.resize, block.toggle], ['sidebar', undefined, false]);
+});

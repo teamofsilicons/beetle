@@ -7,7 +7,8 @@ enum ChatItem: Identifiable {
     case day(String, String)
     case divider(String, String)
     case msg(String, Entry, first: Bool, last: Bool, receipt: String?)
-    case work(Entry)
+    /// The turns on one line of work: one, or several with nothing said between them.
+    case work([Entry])
     case pending(Outgoing)
     case busy
     /// The silicon can't think: said where "Thinking…" would be.
@@ -18,7 +19,7 @@ enum ChatItem: Identifiable {
         switch self {
         case .day(let id, _), .divider(let id, _): return id
         case .msg(let id, _, _, _, _): return id
-        case .work(let e): return "w-\(e.id)"
+        case .work(let turns): return "w-\(turns.first?.id ?? "")"
         case .pending(let o): return "o-\(o.nonce)"
         case .busy: return "live"
         case .stuck: return "stuck"
@@ -48,10 +49,12 @@ enum ChatItem: Identifiable {
         var used = Set<String>()
         out.reserveCapacity(list.count + 8)
         for (i, e) in list.enumerated() {
+            // Said where its run began: what comes after has a day of its own when one went by meanwhile.
+            if case .work(let turns)? = out.last, let last = turns.last, WorkRuns.together(last, e) { out[out.count - 1] = .work(turns + [e]); continue }
             if prevAt == nil || !When.sameDay(prevAt, e.at) { out.append(.day("day-\(e.id)", When.dayLine(e.at))) }
             prevAt = e.at ?? prevAt
             if e.role == "divider" { out.append(.divider("dv-\(e.id)", e.text.isBlank ? "New session" : e.text)); continue }      // /new-session, say
-            if !e.bubbly { out.append(.work(e)); continue }
+            if !e.bubbly { out.append(.work([e])); continue }
             let before = i > 0 && list[i - 1].bubbly ? list[i - 1] : nil
             let after = i + 1 < list.count && list[i + 1].bubbly ? list[i + 1] : nil
             var receipt: String?
