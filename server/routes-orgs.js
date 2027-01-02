@@ -96,7 +96,7 @@ const iso = (s) => (s ? new Date(Number(s) * 1000).toISOString() : null);
 // Every sign-in of these people that is theirs to end: an id that is good for nothing else, and what it is on.
 const pub = (sid) => crypto.createHash('sha256').update(`sign-in:${sid}`).digest('hex').slice(0, 24);
 const signInsOf = (uuid) => auth.signIns().filter((x) => x.account.uuid === uuid).map((x) => ({
-  sid: x.sid, id: pub(x.sid), device: { kind: x.device?.kind || 'web', app: x.device?.app || null, name: feed.agentOf(x.device?.agent || '') || null }, since: x.created_at || null, last_seen: x.seen_at || x.created_at || null, here: feed.isOpen(x),
+  sid: x.sid, id: pub(x.sid), device: { kind: x.device?.kind || 'web', app: x.device?.app || null, name: feed.agentOf(x.device?.agent || '') || null }, since: x.created_at || null, last_seen: x.seen_at || x.created_at || null, here: feed.isInUse(x),
 }));
 const open = ({ sid, ...x }) => x;
 function mayEnd(session, p) {
@@ -498,6 +498,8 @@ export default function routes(on, { bring }) {
     id: i.id, org_id: s.org, org_name: orgs.nameOf(s.org), logo_url: s.look.logo_url || null, handle: i.handle, teams: (i.teams || []).map((t) => s.look.teams[t]?.name || t), by: { name: s.look.people[i.invited_by]?.name || null },
     ends_at: iso(i.expires_at), url: `${config.publicUrl}/#/org/invite/${i.id}`, to: i.target, status: i.status === 'pending' && i.expires_at * 1000 <= Date.now() ? 'expired' : i.status, admin: !!i.admin, sent_at: iso(i.created_at),
   });
+  // Somebody who is signed in here hears that an invitation waits for them, or doesn't any more.
+  const invited = (to) => { const s = auth.signIns().find((x) => x.account.id === to); if (s) orgs.mineChanged(s.account.uuid); };
   on('GET', '/api/org/invites', async ({ session, origin }) => {
     here(session);
     may.need(session, 'invite');
@@ -522,6 +524,7 @@ export default function routes(on, { bring }) {
         guard.take(session, 'invites');
         const d = await act(session, { action: 'invite', target: to, handle, teams: uuids(one.teams), ...(one.admin === true ? { admin: true } : {}) }, { key: `beetle-invite-${key}-${n}`, change: 'invites' });
         const i = (d.invites || []).find((x) => x.id === d.invite);
+        invited(to);
         results.push({ to, ok: true, invite: i ? inviteView(seen(session), i) : { id: d.invite, handle } });
       } catch (e) {
         if (!(e instanceof HttpError) || e.status === 503 || e.code === 'organizations_sign_in') throw e;

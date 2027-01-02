@@ -44,7 +44,7 @@ async function onePerson(session, req) {
   }
 }
 // What the other files ask (trust-guard.js).
-guard.answers({ mayRun: acts.mayRun, take: (what, who, n) => limits.take(what, who, n), refuse: blocks.refuse, refuseChat: blocks.refuseChat, reachable: blocks.reachable, refuseSilicon: blocks.refuseSilicon, quiet: blocks.quiet, dress: blocks.dress });
+guard.answers({ mayRun: acts.mayRun, rests: trust.rests, take: (what, who, n) => limits.take(what, who, n), refuse: blocks.refuse, refuseChat: blocks.refuseChat, reachable: blocks.reachable, refuseSilicon: blocks.refuseSilicon, quiet: blocks.quiet, dress: blocks.dress });
 const open = { open: true };
 const keyOf = (req) => req.headers['beetle-report-key'] || '';
 

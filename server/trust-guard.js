@@ -23,5 +23,7 @@ export function adding(session, ids, what, n = ids.length) {
 }
 // News that is not shown or rung to them: from whom they blocked, or while their account rests.
 export const quiet = (carbon, e) => by.quiet?.(carbon, e) === true;
+// Whether an account rests: our team stopped it, or it is being deleted. Nothing of it runs, rings or is pushed then.
+export const rests = (account) => by.rests?.(account) || null;
 // Their list of chats, with the chats of blocked accounts marked and quiet.
 export const dress = (session, view) => by.dress?.(session, view) ?? view;

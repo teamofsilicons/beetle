@@ -592,8 +592,11 @@ export async function unreadOf(session) {
   const viaDm = await dm.available(session).catch(() => false);
   const slot = viaDm ? await load(session).catch(() => null) : null;
   const { items } = guard.dress(session, build(session, slot?.page, viaDm));
-  const loud = items.filter((i) => !i.muted);
-  const calls = loud.reduce((n, i) => n + calllog.missedIn(session.account.id, i.key), 0);
+  return countsOf(session.account.id, items);
+}
+export function countsOf(carbon, items) {
+  const loud = items.filter((i) => !i.muted && !i.blocked);
+  const calls = loud.reduce((n, i) => n + calllog.missedIn(carbon, i.key), 0);
   return { chats: loud.reduce((n, i) => n + i.unread, 0) - calls, calls };
 }
 

@@ -55,7 +55,7 @@ export default function routes(on) {
     const me = session.account;
     const to = String(body.account || me.id).toLowerCase();                // whose event it is
     if (body.type === 'message') return ask({ do: 'say', from: body.from || (orgs.orgOf(to) ? `c:ana.${orgs.orgOf(to)}` : 'c:ana'), to, text: body.text || 'Hello from the stand-in' });
-    if (body.type === 'invite') { await ask({ do: 'invite', account: to, org: body.org || 'globex' }); orgs.mineChanged(me.uuid); feed.tell(to, { type: 'accounts' }); return { ok: true }; }
+    if (body.type === 'invite') { await ask({ do: 'invite', account: to, org: body.org || 'globex' }); orgs.mineChanged(me.uuid); feed.tellAccounts(to); return { ok: true }; }
     if (body.type === 'ring') {
       const ringid = `dev-${id(4)}`;
       feed.tell(to, { type: 'call.ring', call: { ringid, invitation: `inv-${id(4)}`, expires_in_ms: 30000, from: { id: body.from || 'si:pebble.acme', uuid: '', kind: 'silicon', name: body.name || 'Pebble', pfp: null }, video: false } });
@@ -66,7 +66,7 @@ export default function routes(on) {
     if (body.type === 'account.gone') { for (const s of auth.signIns()) if (s.account.id === to) await auth.end(s.sid, ['signed_out', 'by_admin', 'removed', 'blocked'].includes(body.why) ? body.why : 'by_admin'); return { ok: true }; }
     const { account, ...event } = body;
     if (!['me', 'accounts', 'notify', 'rail.unread'].includes(event.type)) throw bad('type: message, ring, invite, org, me, accounts, account.gone, notify or rail.unread');
-    feed.tell(to, event);
+    if (event.type === 'accounts') feed.tellAccounts(to); else feed.tell(to, event);
     return { ok: true };
   });
 }
