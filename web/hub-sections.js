@@ -3,6 +3,7 @@
 // are named for the search (`things`). Only what this browser can do is here; what takes an app says which.
 import { api, h, avatar, confirmBox, modal, oops, toast } from './ui.js';
 import * as prefs from './prefs.js';
+import { onSwitch } from './whose.js';
 import * as notify from './notify.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
@@ -199,6 +200,7 @@ function widgets() {
 // ---------- Account ----------
 
 let access = null;
+onSwitch(() => { access = null; used = null; chatsFor = ''; });
 async function readAccess(t) { try { access = (await api('/api/access')); } catch { access = null; } t.redraw(); }
 const ACCESS = { allowed: ['Connected', 'good'], not_asked: ['Not asked yet', 'info'], denied: ['You said no', ''], unavailable: ['Doesn’t answer now', 'warn'] };
 const APP_ICON = { briefcase: 'briefcase', write: 'note-pencil', calc: 'table', ring: 'phone', dm: 'chat-circle', present: 'presentation' };

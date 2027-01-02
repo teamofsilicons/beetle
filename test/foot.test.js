@@ -80,14 +80,14 @@ test('the rings open Home, the gear opens Settings, and the plus opens what it d
 test('a guest has no Home button, and signing out is the last in the menu', { skip, timeout: 60000 }, async () => {
   await win.run(async () => {
     const { footPanel } = await import('/foot.js');
-    const me = { id: 'c:ana', display_name: 'Ana' };
+    const me = { account: { id: 'c:ana', display_name: 'Ana' }, host: {} };
     const box = document.createElement('div');
     box.id = 'apart';
-    box.append(footPanel({ me, member: false, home: null, go() {}, signOut() {} }));
+    box.append(footPanel({ me, sees: false, home: null, go() {}, signOut() {} }));
     document.body.append(box);
     box.querySelector('[data-key="me"]').click();
   });
-  assert.deepEqual((await rows()).map(([name]) => name), ['Ana', 'Settings', 'Sign out']);
+  assert.deepEqual((await rows()).map(([name]) => name), ['Ana', 'Add an account…', 'Settings', 'Sign out']);
   await win.press('Escape');
   assert.equal(await win.run(() => document.querySelectorAll('#apart button').length), 1);
   await win.run(() => document.querySelector('#apart').remove());

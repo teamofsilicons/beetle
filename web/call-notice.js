@@ -10,7 +10,7 @@
 const TODAY = '3';
 const keyOf = (account) => `beetle:call-notice:${account}`;
 const OLD = 'beetle:ring-notice';                  // the notice before silicons could see, whoever agreed to it here
-const HERE = 'beetle:call-account';                // who is signed in in this browser: a page left open from before is not asked for
+const HERE = 'beetle:call-account';                // who is signed in in this browser, a space between them: a page left open from before is not asked for
 
 export const TEXT = [
   'Silicon Ring records and transcribes every call. Everyone on it can play it back and read the transcript. Video is not recorded.',
@@ -22,10 +22,10 @@ export function callNotice(storage = () => globalThis.localStorage) {
   let account = '';
   const read = (key) => { try { return storage().getItem(key); } catch { return null; } };
   const keep = (key, value) => { try { storage().setItem(key, value); } catch { /* asked again next time */ } };
-  const agreed = () => !!account && read(HERE) === account && read(keyOf(account)) === TODAY;
+  const agreed = () => !!account && String(read(HERE) || '').split(' ').includes(account) && read(keyOf(account)) === TODAY;
   return {
-    // Whose page this is, once that is known.
-    of(id) { account = id || ''; if (account) keep(HERE, account); },
+    // Whose page this is, once that is known, and who else is signed in in this browser.
+    of(id, all = []) { account = id || ''; if (account) keep(HERE, [...new Set([account, ...all])].join(' ')); },
     agreed,
     // They agreed to an older notice, so what is new is said first.
     before: () => !!read(OLD) || (!!account && Number(read(keyOf(account))) > 0 && !agreed()),

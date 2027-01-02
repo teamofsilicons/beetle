@@ -286,6 +286,8 @@ async function connectDialog(p, { account, way } = {}) {
 
 // The sidebar, phone page and Home itself can open together. The host coalesces work across
 // devices. Paint a stale snapshot immediately, then join the refresh already in progress.
+// Whose Home an answer is: the person's own, or their organization's.
+export const homeKey = (me) => (me?.org ? `org:${me.org.org_id}` : me?.account?.id);
 export async function readHome({ refresh = false, cached } = {}) {
   const board = await api(refresh ? '/api/home?refresh=1' : '/api/home');
   if (!board.refreshing) return board;
@@ -321,7 +323,7 @@ export async function homePage(ctx, main) {
   document.title = 'Home · Beetle';
   const sheet = h('div', { class: 'page-in wide home-page' });
   main.replaceChildren(h('div', { class: 'page' }, sheet));
-  let view = ctx.home?.carbon === ctx.me.account.id ? ctx.home : null;
+  let view = ctx.home?.carbon === homeKey(ctx.me) ? ctx.home : null;
   let alive = true;
   let request = 0;
   let loading = '';
@@ -376,7 +378,7 @@ export async function homePage(ctx, main) {
     const seq = ++request;
     const current = () => alive && seq === request;
     const show = (v) => {
-      if (!current() || v.carbon !== ctx.me.account?.id) return;
+      if (!current() || v.carbon !== homeKey(ctx.me)) return;
       view = v;
       ctx.homeChanged?.(v);
       if ((!advanced || !sheet.querySelector('.home-tabs')) && !(reason === 'idle' && busy()) && !renaming()) draw();

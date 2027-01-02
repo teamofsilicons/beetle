@@ -5,6 +5,7 @@
 // never deployed. ctx = { me, silicons, home, go, events, onLeave, patch, refresh }.
 import { api, ApiError, askApproval, h, icon, avatar, toast, spinner, field, debounce, float, modal, confirmBox } from './ui.js';
 import { newSeed } from './avatar.js';
+import { onSwitch } from './whose.js';
 import { providerIcon } from './home.js';
 import { takeFirst } from './site/first.js';
 import { makingWith, TRYING } from './making.js';
@@ -512,6 +513,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let kept = null;                                           // the form, until its silicon is made
 let aside = null;                                          // the one they were filling in when they took up a silicon's request
+onSwitch(() => { kept = null; aside = null; });
 
 // What a silicon asked for (silicon-requests.js), in the form to be changed before it is made.
 export function fillForm({ request, by, name, handle, about, seed, photo, apps, advanced }) {

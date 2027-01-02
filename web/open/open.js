@@ -20,6 +20,7 @@
 //                                                 ask { link, title, what: 'open' | 'edit' }   unsaved { on }
 //     to window.parent (same origin only), webkit.messageHandlers.beetleOpen, and BeetleOpen.postMessage(json)
 //   holder -> page   window.beetleOpen.act('download' | 'external' | 'share' | 'back' | 'do:<an action's id>' | 'theme:dark' …)
+import * as whose from '../whose.js';        // first: ?as= in the address says whose account this is opened for
 import { classify, sitesFrom, SITE_NAMES, opensAs } from './links.js';
 import { kindOf, sizeText } from './kinds.js';
 import { suiteView, canRun, APPS } from './suite-view.js';
@@ -246,7 +247,7 @@ function menu(anchor, items) {
 }
 function shareMenu(anchor, link, title) {
   menu(anchor, [
-    held || channel ? { icon: 'chat-circle', label: 'Send in a chat', run: () => { if (framed || bare) tell('share', { link, title }); else channel?.postMessage({ type: 'share', link, title }); if (!framed && !bare) toast('Pick the chat in Beetle'); } } : null,
+    held || channel ? { icon: 'chat-circle', label: 'Send in a chat', run: () => { if (framed || bare) tell('share', { link, title }); else channel?.postMessage({ type: 'share', as: whose.account(), link, title }); if (!framed && !bare) toast('Pick the chat in Beetle'); } } : null,
     { icon: 'link', label: 'Copy link', run: () => copy(link) },
   ]);
 }
@@ -881,7 +882,7 @@ function suite(link, c, known = {}) {
   const view = suiteView({ el, retitle, tell, follow, save, leave: back, used: () => window.dispatchEvent(new Event('wheel')), external }, link, c, {
     title: known.title, fresh: known.fresh,
     share: (v, more) => accessSheet(v.web, v.title, more),
-    send: (v) => { if (framed || bare) tell('share', { link: v.web, title: v.title }); else { channel?.postMessage({ type: 'share', link: v.web, title: v.title }); toast('Pick the chat in Beetle'); } },
+    send: (v) => { if (framed || bare) tell('share', { link: v.web, title: v.title }); else { channel?.postMessage({ type: 'share', as: whose.account(), link: v.web, title: v.title }); toast('Pick the chat in Beetle'); } },
     // It can't be shown: why, and the one thing to do about it.
     failed: (v, why) => swap(v, { title: v.title, sub: v.sub, icon: v.icon, kind: c.kind, web: v.web, site: v.site, over: true, noAttach: true, node: el('div', { class: 'op-file' }, cantOpen(v, why)) }),
     // Beetle has no token for it, or not any more: which of the reasons it is decides what is offered.
@@ -952,7 +953,7 @@ function attachBack() {
   let heard = false;
   const hear = (e) => { if (e.data?.type === 'attached') { heard = true; window.close(); } };
   channel.addEventListener('message', hear);
-  channel.postMessage({ type: 'attach', hash: keep.toString(), title: v?.title || '', icon: v?.icon || 'file' });
+  channel.postMessage({ type: 'attach', as: whose.account(), hash: keep.toString(), title: v?.title || '', icon: v?.icon || 'file' });
   setTimeout(() => { channel.removeEventListener('message', hear); if (!heard) toast('Open Beetle in a tab first, then attach this back.'); }, 700);
 }
 

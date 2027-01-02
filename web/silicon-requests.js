@@ -4,6 +4,7 @@
 import { api, h, icon, avatar, modal, oops, spinner, toast, when } from './ui.js';
 import * as notify from './notify.js';
 import { fillForm } from './create.js';
+import { onSwitch } from './whose.js';
 
 const enc = encodeURIComponent;
 const at = (id, what = '') => `/api/silicon-requests/${enc(id)}${what}`;
@@ -17,6 +18,9 @@ export const box = h('div', { class: 'wish-box', hidden: true });
 export function start(s) { shell = s; }
 export const waiting = () => now.items.filter((r) => r.state === 'waiting');
 export const blocked = () => now.blocked;
+// What this browser remembers of it from last time, until Beetle says what is true now.
+export const known = () => now;
+export function recall(kept) { if (first && !now.items.length && Array.isArray(kept?.items)) now = { items: kept.items, blocked: kept.blocked || [] }; }
 
 // Read at the start, and whenever the host says one came or was answered. A host from before this has none.
 let turn = 0;
@@ -41,7 +45,7 @@ function took(got) {
   first = false;
   shell?.changed();
 }
-export function forget() { turn += 1; now = { items: [], blocked: [] }; first = true; said.clear(); }
+onSwitch(() => { turn += 1; now = { items: [], blocked: [] }; first = true; open = null; said.clear(); show(null); });
 
 // One they said yes to on this page: its chat opens when it is ready, unless they went on to something else.
 async function finished(r) {

@@ -1,4 +1,5 @@
 // Small pieces the rest of the shell is built from.
+import * as whose from './whose.js';         // first of all: from here on every request names the account this page is for
 import { siliconLook } from './avatar.js';
 import './tab/float.js';
 
@@ -42,28 +43,40 @@ export const askApproval = (error) => {
 let sawBuild = null;                        // fresh.js: each answer names the host's build
 let whileSending = (work) => work;
 export const onBuild = (saw, sending) => { sawBuild = saw; whileSending = sending; };
-export async function api(path, { method = 'GET', body, again = false, keepalive = false } = {}) {
+// What was asked for before another account took the page over is not answered any more: whoever waited for it was busy
+// with the account before, and goes no further. `device`: what is about all accounts of this browser is answered all the
+// same. `as` names another account than the page's own, for what its menu does to one.
+const never = new Promise(() => {});
+export async function api(path, { method = 'GET', body, again = false, keepalive = false, device = false, as = '' } = {}) {
+  const turn = whose.turn();
+  const over = () => !device && turn !== whose.turn();
   let res;
+  let text;
   try {
     const sent = (work) => (method === 'GET' ? work : whileSending(work));
-    res = await sent(fetch(path, { method, headers: body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
+    res = await sent(fetch(path, { method, headers: { ...(body !== undefined ? { 'Content-Type': body instanceof Blob ? body.type : 'application/json' } : {}), ...(as ? { 'Beetle-Account': as } : {}) }, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body), credentials: 'same-origin', keepalive }));
+    text = await res.text();
   } catch {
+    if (over()) return never;
     throw new ApiError(0);
   }
+  if (over()) return never;
   sawBuild?.(res.headers.get('x-beetle-build'));
-  const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
     if (data?.error?.code === 'needs_account_approval' && approver && !again) {
       approving ||= approver(data.error).finally(() => { approving = null; });   // one dialog, however many requests wait on it
-      if (await approving) return api(path, { method, body, again: true });
+      if (await approving) return api(path, { method, body, again: true, as });
     }
-    if (res.status === 401 && path !== '/api/me') window.dispatchEvent(new Event('beetle:signed-out'));
+    if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
     throw new ApiError(res.status, data);
   }
   return data;
 }
+
+// The same for something that belongs to the account of now (an open chat): once another has the page, it asks nothing more.
+export const apiOfNow = () => { const turn = whose.turn(); return (path, how) => (turn === whose.turn() ? api(path, how) : never); };
 
 export function h(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
@@ -149,6 +162,18 @@ export function groupAvatar(g, size = '') {
   return box;
 }
 
+// An organization: its picture, or its first letter on its colour.
+export function orgAvatar(o, size = '') {
+  const first = () => [...String(o.name || o.org_id || '?').trim()][0]?.toUpperCase() || '?';
+  const box = h('span', { class: `avatar org ${size}`, 'aria-hidden': 'true', 'data-tone': o.logo_url ? null : toneOf(o.org_id || o.name) }, o.logo_url ? null : first());
+  if (o.logo_url) {
+    const img = h('img', { src: o.logo_url, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => { box.dataset.tone = toneOf(o.org_id || o.name); box.replaceChildren(first()); }, { once: true });
+    box.append(img);
+  }
+  return box;
+}
+
 // When something happened, as a list of chats shows it: the time today, then the day, then the date.
 export function when(iso) {
   const d = new Date(iso);
@@ -173,7 +198,7 @@ export const refocus = (el) => {
 };
 
 // A small menu that opens at a button or at the pointer. `items` are { label, icon, run, danger },
-// 'sep', or null (left out). One of several to choose from has `on`: whether it is the one now, which
+// 'sep', or null (left out). A row can have a second line (`about`) and something at its end (`tail`). One of several to choose from has `on`: whether it is the one now, which
 // shows a tick. `side`: 'below' (the default) or 'above', where it opens when there is room. Arrow keys, Home and End move through it; Escape or Tab closes it and
 // gives the focus back. Choosing an item closes it first, then runs the item. Returns the function
 // that closes it.
@@ -195,8 +220,8 @@ export function menu(at, items, { head = null, onClose = null, side = 'below', a
   const button = at instanceof Element ? at : null;
   const opener = button || document.activeElement;
   let open = true;
-  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': it.on === undefined ? null : String(!!it.on), class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
-    it.face || (it.icon ? icon(it.icon) : null), h('span', {}, it.label), it.on ? icon('check', 'menu-tick') : null);
+  const row = (it) => h('button', { type: 'button', role: it.on === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': it.on === undefined ? null : String(!!it.on), 'aria-label': it.says || null, 'aria-keyshortcuts': it.keys || null, 'data-key': it.key || null, class: it.danger ? 'danger' : null, onclick: (e) => pick(it, e.currentTarget) },
+    it.face || (it.icon ? icon(it.icon) : null), h('span', { class: it.about ? 'menu-two' : null }, it.label, it.about ? h('small', {}, it.about) : null), it.tail || null, it.on ? icon('check', 'menu-tick') : null);
   const box = h('div', { class: 'menu', role: 'menu', 'aria-label': label, tabindex: '-1' }, head, list.map((it) => (it === 'sep' ? h('hr', { role: 'separator' }) : row(it))));
   const held = float(box, button || { x: at.x, y: at.y }, { side, align });
 
@@ -297,7 +322,7 @@ export function toast(text, tone = '', { action = null } = {}) {
       Promise.resolve(ran).catch(oops);
     } }, action.label || 'Undo') : null);
   const me = {
-    timer: 0,
+    timer: 0, node,
     drop(now) {
       clearTimeout(me.timer);
       if (note === me) note = null;
@@ -352,6 +377,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
     const done = (value, later = false) => {
       if (over) return;
       over = true;
+      dialogs.delete(done);
       document.removeEventListener('keydown', onKey);
       back.classList.add('closing');
       // It fades out; with reduced motion there is no animation to wait for.
@@ -382,6 +408,7 @@ export function modal({ title, body, wide = false, top = false, actions = [] }) 
       } }, a.label))) : null);
     const back = h('div', { class: `modal-back${top ? ' top' : ''}`, onpointerdown: (e) => { if (e.target === back) { e.preventDefault(); done(undefined, true); } } }, box);
     document.body.append(back);
+    dialogs.add(done);
     // In the middle, or near the top where it has room to grow. A tall one scrolls inside.
     float(box, null, top ? { side: 'top', edge: 16, from: () => Math.min(innerHeight * 0.12, 96) } : { edge: 16 });
     document.addEventListener('keydown', onKey);
@@ -415,6 +442,16 @@ export function hoverTip(node, content) {
 }
 // Whatever tip is showing goes: the thing it was about is being drawn again.
 export function dropTip() { tipNow?.held.stop(); tipNow?.box.remove(); tipNow = null; }
+
+// Another account takes the page over: what lay over it was about the one before.
+const dialogs = new Set();
+whose.onSwitch(() => {
+  shutMenu?.();
+  dropTip();
+  for (const close of [...dialogs]) close(undefined);
+  if (note?.node.querySelector('.toast-action')) note.drop(true);
+  approving = null;
+});
 
 export function confirmBox({ title, text = '', action = 'Continue', danger = false }) {
   return modal({ title, body: text ? h('p', { class: 'lead' }, text) : null, actions: [{ label: 'Cancel' }, { label: action, kind: danger ? 'danger' : 'primary', value: true }] });

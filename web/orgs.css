@@ -1,0 +1,61 @@
+/* Several accounts, and organizations: the picture of one, the menu of accounts at the foot of the chats, and the pages
+   that fill the window (start.js). */
+
+/* ---------- an organization's picture ---------- */
+/* Square, where a person is round: the two are told apart before anything is read. */
+.avatar.org { border-radius: 28%; corner-shape: var(--corner-shape); }
+/* A person's photo with their organization's picture on its corner. */
+.acct-face { position: relative; display: inline-grid; flex: none; }
+.avatar.corner { position: absolute; right: -4px; bottom: -3px; width: 15px; height: 15px; font-size: 8.5px; font-weight: 600; outline: 2px solid var(--surface-raised); outline-offset: 0; }
+.brand .avatar.org { width: 26px; height: 26px; font-size: 13px; }
+.brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- the foot of the chats ---------- */
+.foot-face { position: relative; display: inline-grid; flex: none; }
+/* Something is unread in another account. */
+.foot-dot { position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border: 2px solid var(--canvas); border-radius: 50%; corner-shape: round; background: var(--accent); }
+.foot-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.foot-name b, .foot-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot-name small { color: var(--text-muted); font-size: 12px; }
+
+/* ---------- a menu whose rows have a second line, and something at their end ---------- */
+.menu button:has(> .menu-two) { min-height: 48px; padding-block: 6px; gap: 12px; }
+.menu-two { display: flex; flex-direction: column; line-height: 1.35; }
+.menu button > .menu-two { overflow: visible; }
+.menu-two small { overflow: hidden; color: var(--text-muted); font-size: 12.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.menu-end { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; padding-left: 8px; }
+.menu-count { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--accent); color: var(--accent-foreground); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.menu button .menu-quiet { color: var(--text-faint); font-size: 15px; }
+.menu-head small.plain { font-family: inherit; font-size: 12.5px; white-space: normal; }
+
+/* ---------- the pages that fill the window ---------- */
+.begin { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--background); animation: fade var(--duration-standard) var(--ease-standard); }
+.begin.on { animation: none; }
+.begin-top { display: flex; align-items: center; gap: 8px; flex: none; min-height: 60px; padding: max(12px, env(safe-area-inset-top)) 16px 8px; }
+.begin-top .grow { flex: 1; }
+.begin-body { display: flex; flex: 1; min-height: 0; overflow-y: auto; }
+/* In the middle while it fits, from the top on once it doesn't. */
+.begin-col { width: 100%; max-width: 560px; margin: auto; padding: 12px 24px 48px; }
+.begin-col > h1 { margin-bottom: 24px; font-size: 32px; font-weight: 500; line-height: 1.12; letter-spacing: -.03em; outline: none; text-wrap: balance; overflow-wrap: anywhere; }
+.begin-col > h1:has(+ .begin-in > .lead:first-child) { margin-bottom: 10px; }
+.begin-in > .lead:first-child { margin-bottom: 24px; }
+.begin-in > .hub-label:first-child { margin-top: 0; }
+.begin-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.begin-foot { display: flex; align-items: center; gap: 12px; flex: none; padding: 10px 16px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--canvas); }
+.begin-who { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.3; font-size: 14px; }
+.begin-who b, .begin-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.begin-who b { font-weight: 500; }
+.begin-who small { color: var(--text-muted); font-size: 12.5px; }
+.begin-foot .avatar.corner { outline-color: var(--canvas); }
+/* A link somebody sent, and the button that opens it. */
+.begin .hub-lead { width: 28px; text-align: center; }
+.begin-link { align-items: flex-start; }
+.begin-link > .hub-lead { margin-top: 2px; }
+.begin-paste { display: flex; gap: 8px; margin-top: 8px; }
+.begin-paste .input { flex: 1; min-width: 0; }
+
+html.narrow .begin-top { min-height: 52px; padding-inline: 8px; }
+html.narrow .begin-col { margin-block: 0 auto; padding: 8px 16px 32px; }
+html.narrow .begin-col > h1 { font-size: 27px; }
+html.narrow .begin-link { flex-wrap: nowrap; }
+@media (pointer: coarse) { .menu button:has(> .menu-two) { min-height: 56px; } }
