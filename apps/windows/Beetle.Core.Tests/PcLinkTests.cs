@@ -91,6 +91,20 @@ public class PcLinkTests
     }
 
     [Fact]
+    public void One_PC_is_the_same_after_installing_anew_and_another_account_cant_be_told_to_be_on_it()
+    {
+        var one = PcLink.Machine("u-ana", "guid|sid");
+        Assert.Equal(one, PcLink.Machine("u-ana", "guid|sid"));
+        Assert.Matches("^[0-9a-f]{64}$", one);
+        Assert.Equal(4, new[] { one, PcLink.Machine("u-work", "guid|sid"), PcLink.Machine("u-ana", "guid|other"), PcLink.Machine("u-ana", "other|sid") }.Distinct().Count());
+        Assert.All(new[] { PcLink.Machine(null, "guid|sid"), PcLink.Machine("u-ana", null) }, Assert.Null);
+    }
+
+    /// <summary>Where it can't be said, or isn't to be, the field isn't there.</summary>
+    [Fact]
+    public void A_PC_that_cant_be_named_says_nothing() => With((link, _, _) => { Assert.True(link.Registration()["machine"].IsNull); return Task.CompletedTask; });
+
+    [Fact]
     public void Allowing_one_part_leaves_the_others_and_this_PC_as_they_were() => With(async (link, a, t) =>
     {
         await link.Allow(Scout, Parts.Terminal, new Grant(Level.Ask, []));

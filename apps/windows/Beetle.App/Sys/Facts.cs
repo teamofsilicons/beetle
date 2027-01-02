@@ -20,6 +20,24 @@ public sealed class PcFacts : IPcFacts
             return string.IsNullOrEmpty(m) || m.Contains("filled", StringComparison.OrdinalIgnoreCase) || m.Contains("System Product", StringComparison.OrdinalIgnoreCase) || m.Contains("Default", StringComparison.OrdinalIgnoreCase) ? null : m;
         }
     }
+    public string? Machine => _machine.Value;
+    /// <summary>Beetle ends the sign-in of a closed copy when another one of the same PC comes: a build for trying things out, or one with a folder or a server of its own, must never do that to somebody's real one.</summary>
+    private static readonly Lazy<string?> _machine = new(() =>
+    {
+#if DEBUG
+        return null;
+#else
+        if (new[] { "BEETLE_HOME", "BEETLE_SERVER" }.Any(v => !Environment.GetEnvironmentVariable(v).IsBlank())) return null;
+        try
+        {
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = root.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return key?.GetValue("MachineGuid") is string { Length: > 0 } guid && me.User?.Value is { } sid ? $"{guid}|{sid}" : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+#endif
+    });
     public string Os
     {
         get

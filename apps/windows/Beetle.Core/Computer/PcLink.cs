@@ -6,6 +6,8 @@ public interface IPcFacts
     string Name { get; }
     string? Model { get; }
     string Os { get; }
+    /// <summary>What names this PC and who is logged in to it, also after Beetle was installed anew. Null: it can't be said, or must not be (a test build). It never leaves the PC: see <see cref="PcLink.Machine"/>.</summary>
+    string? Machine => null;
     /// <summary>For each part: true, false (Windows was not asked yet) or "denied".</summary>
     J Can { get; }
     J Signals(bool apps);
@@ -113,10 +115,16 @@ public sealed class PcLink
         if (_run is not null) _ = Reread();
     }
 
+    /// <summary>
+    /// This PC in the eyes of one account, so that it stands once under "Your computers" however often Beetle is installed. The account
+    /// is part of it: nobody can tell from two of them that they are on one PC, and what names the PC can't be read from it.
+    /// </summary>
+    public static string? Machine(string? uuid, string? names) => uuid.IsBlank() || names.IsBlank() ? null : Places.Hash($"beetle-machine-1|{uuid}|{names}");
+
     public J Registration()
     {
         var s = _facts.Signals(May.All().Any(x => x.Parts.ContainsKey(Parts.Apps)) || Allowed(Parts.Apps));
-        return J.Obj(("platform", "windows"), ("name", _facts.Name), ("model", _facts.Model), ("os", _facts.Os), ("app", _version), ("app_code", _code), ("tz", s.So("tz")), ("home", Folders.Home), ("phone_asks", May.PhoneAsks),
+        return J.Obj(("platform", "windows"), ("name", _facts.Name), ("model", _facts.Model), ("os", _facts.Os), ("app", _version), ("app_code", _code), ("tz", s.So("tz")), ("home", Folders.Home), ("machine", Machine(_hub.Session.Current?.Uuid ?? _hub.Repo.Me?.Account?.Uuid, _facts.Machine)), ("phone_asks", May.PhoneAsks),
             ("can", _facts.Can.With("choices", true).With("permits", true)), ("conditions", J.Texts(["time", "between", "wifi", "app", "battery", "charging", "signal", "all", "any", "not"])), ("signals", s), ("battery", s.D("battery")), ("charging", s["charging"].IsBool ? s["charging"] : null), ("wifi", s.So("wifi")));
     }
 
