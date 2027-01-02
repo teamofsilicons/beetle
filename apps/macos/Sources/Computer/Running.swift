@@ -103,6 +103,8 @@ final class RunningPanel {
             p.contentView = NSHostingView(rootView: Sign().environment(\.colorScheme, .dark))
             if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - 376, y: s.minY + 16)) }
             p.setFrameAutosaveName("beetle.running")
+            OnScreen.put(p)
+            OnScreen.keep(p)
             p.orderFrontRegardless()
             panel = p
         } else if !on, let p = panel { p.orderOut(nil); panel = nil }

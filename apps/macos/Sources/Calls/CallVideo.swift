@@ -222,6 +222,7 @@ final class CallSmall: NSObject, NSWindowDelegate {
             p.delegate = self
             panel = p
             fit(shape)
+            OnScreen.keep(p)
         }
         if let p = panel, !p.isVisible {
             place(p)
@@ -239,8 +240,8 @@ final class CallSmall: NSObject, NSWindowDelegate {
         let size = ratio >= 1 ? CGSize(width: long, height: long / ratio) : CGSize(width: long * ratio, height: long)
         shape = picture
         p.contentAspectRatio = size
-        p.setFrame(NSRect(x: p.frame.maxX - size.width, y: p.frame.maxY - size.height, width: size.width, height: size.height), display: true)
-        if p.isVisible { inside(p) }
+        let to = NSRect(x: p.frame.maxX - size.width, y: p.frame.maxY - size.height, width: size.width, height: size.height)
+        if p.isVisible { OnScreen.put(p, at: to) } else { p.setFrame(to, display: true) }
     }
 
     /// Where it was left, or the top right corner of the screen.
@@ -248,14 +249,9 @@ final class CallSmall: NSObject, NSWindowDelegate {
         if let s = UserDefaults.standard.string(forKey: Self.place) {
             let c = NSPointFromString(s)
             p.setFrameOrigin(NSPoint(x: c.x - p.frame.width, y: c.y - p.frame.height))
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(p.frame) }) { inside(p); return }
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(p.frame) }) { OnScreen.put(p); return }
         }
         if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width - 16, y: s.maxY - p.frame.height - 16)) }
-    }
-
-    private func inside(_ p: NSPanel) {
-        guard let s = (p.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 8, dy: 8) else { return }
-        p.setFrameOrigin(NSPoint(x: min(max(p.frame.minX, s.minX), max(s.minX, s.maxX - p.frame.width)), y: min(max(p.frame.minY, s.minY), max(s.minY, s.maxY - p.frame.height))))
     }
 
     func windowDidMove(_ n: Notification) {
@@ -381,9 +377,11 @@ final class CallAsked {
             host.sizingOptions = []
             p.contentView = host
             panel = p
+            OnScreen.keep(p, margin: 0)
         }
         if let p = panel, !p.isVisible {
-            if let s = NSScreen.main?.visibleFrame { p.setFrameOrigin(NSPoint(x: s.maxX - p.frame.width, y: s.maxY - p.frame.height - 2)) }
+            // (Its window has room around the line for the shadow.)
+            if let s = NSScreen.main?.visibleFrame { OnScreen.put(p, at: NSRect(x: s.maxX - 400, y: s.maxY - 86, width: 400, height: 84), margin: 0) }
             p.orderFrontRegardless()
             NSAccessibility.post(element: p, notification: .announcementRequested, userInfo: [.announcement: "Take your call here?", .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }

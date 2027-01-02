@@ -55,7 +55,7 @@ struct ChatPlusPanel: View {
             }
         }
         .padding(7)
-        .frame(width: 258)
+        .popoverSize(width: 258)
         .focusable().focused($focused).focusEffectDisabled()
         .onAppear { focused = true }
         .onKeyPress(.downArrow) { move(1, all) }
