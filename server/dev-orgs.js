@@ -42,7 +42,7 @@ export default function routes(on) {
     if (body.sign_in !== undefined) { await ask({ do: 'without', on: body.sign_in === true }); await auth.tokenFor(session, orgs.APP, { fresh: true }).catch(() => {}); }
     if (body.new !== undefined) people.startOver(account, body.new ? null : 'individual');
     if (work && body.role !== undefined) { if (!['owner', 'admin', 'member'].includes(body.role)) throw bad('role: owner, admin or member'); await ask({ do: 'role', account: account.id, role: body.role, manage_admins: body.manage_admins === true }); }
-    if (work && body.blocked !== undefined) { await ask({ do: 'blocked', account: account.id, on: body.blocked }); await auth.tokenFor(session, orgs.APP, { fresh: true }).catch(() => {}); }
+    if (work && body.blocked !== undefined) { await ask({ do: 'blocked', account: account.id, on: body.blocked }); auth.askAgain(session); await auth.tokenFor(session, orgs.APP, { fresh: true }).catch(() => {}); }
     if (work && body.removed === true) await ask({ do: 'removed', account: account.id });
     if (work) await orgs.load(session).catch((e) => e);
     return { ok: true };

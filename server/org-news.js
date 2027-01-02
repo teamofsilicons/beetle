@@ -5,6 +5,7 @@
 //   { type: 'org', change: 'profile' | 'members' | 'teams' | 'invites' | 'silicons' | 'settings' | 'owners' }
 //   { type: 'me' }                        read /api/me again
 //   { type: 'notify', mute, quiet }       how loud it is, changed here or on another of their devices
+import * as auth from './auth.js';
 import * as feed from './feed.js';
 import * as notify from './notify.js';
 import * as orgs from './orgs.js';
@@ -24,3 +25,5 @@ orgs.watch(({ org, change, uuid }) => {
 });
 people.watch(({ id }) => feed.tellNew(id, { type: 'me' }));
 notify.watch((carbon) => { feed.resettle(carbon); feed.tellNew(carbon, { type: 'notify', ...notify.get(carbon) }); });
+// Silicon Accounts ended a work account's sign-in: it may be that they were taken out. Whoever sees everybody looks again.
+auth.onEnd(({ account, why }) => { const org = why === 'ended' && orgs.orgOf(account?.id); if (org) orgs.changed(org, 'members'); });

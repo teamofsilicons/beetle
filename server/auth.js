@@ -129,6 +129,9 @@ export function signInHere(req, res, got, secure) {
   return sids.map((sid) => ({ id: sessions[sid].account.id, sid }));
 }
 
+// Beside them too: a sign-in their organization blocked is tried at once, not in half a minute.
+export function askAgain(session) { const s = config.standin && sessions[session.sid]; if (s?.blocked) s.blocked.at = 0; }
+
 // What a sign-in is used on: { kind: 'mac' | 'iphone' | 'ipad' | 'android' | 'windows' | 'web', app, agent }.
 const KIND = { macos: 'mac', windows: 'windows', android: 'android', web: 'web' };
 export function deviceOf(agent = '') {

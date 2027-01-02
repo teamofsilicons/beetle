@@ -462,7 +462,8 @@ function stillHere(spec) {
   try { const cur = silicons.load(spec.handle); return cur.uuid === spec.uuid && cur.createdAt === spec.createdAt ? cur : null; } catch { return null; }
 }
 
-function letIn(d, spec, account, via, by = null) {
+// `self`: they came in by somebody's link, on their own.
+function letIn(d, spec, account, via, by = null, self = false) {
   if (why(account, spec)) { if (!(spec.guests || []).includes(account.id)) return false; }
   // One of the organization's own people is no guest of it: who can use a silicon is chosen for them (routes-orgs.js).
   if (isOrg(spec.owner) && orgs.orgOf(account.id) === orgIn(spec.owner)) throw new HttpError(409, 'in_organization', `${account.name || account.id} is in ${nameOfHome(spec.owner)}, and can’t use ${spec.displayName || spec.id} yet.`, 'Change who can use it.', { id: account.id });
@@ -475,7 +476,7 @@ function letIn(d, spec, account, via, by = null) {
   spec.guests = cur.guests;
   d.guests[spec.handle] = d.guests[spec.handle] || {};
   if (fresh || !d.guests[spec.handle][account.id]) d.guests[spec.handle][account.id] = { name: account.name || account.id, pfp: account.pfp || null, since: now(), via, ...(by ? { by: { uuid: by.uuid || null, id: by.id, name: by.name || by.id } } : {}) };
-  if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id });
+  if (fresh && isOrg(spec.owner)) activity.log(orgIn(spec.owner), by, 'guest.in', self && by ? `${account.name || account.id} came in by ${by.name || by.id}’s link, to ${spec.displayName || spec.id}.` : `${by?.name || 'Somebody'} let ${account.name || account.id} in to ${spec.displayName || spec.id} as a guest.`, { silicon: spec.handle, guest: account.id });
   return fresh;
 }
 
@@ -704,7 +705,7 @@ export function acceptInvite(session, token, { note } = {}) {
     people.choose(session.account, 'guest');
     return { ok: true, state: 'asked', handle: spec.handle, silicon: { id: spec.id, name: spec.displayName } };
   }
-  if (letIn(d, spec, me, inv.kind, inv.by) && inv.kind === 'link' && (inv.max || inv.ends_at || inv.ask)) inv.used = (inv.used || 0) + 1;
+  if (letIn(d, spec, me, inv.kind, inv.by, true) && inv.kind === 'link' && (inv.max || inv.ends_at || inv.ask)) inv.used = (inv.used || 0) + 1;
   people.choose(session.account, 'guest');
   if (inv.kind === 'email') d.invites = d.invites.filter((i) => i !== inv);        // an emailed link is for one person
   write(d);

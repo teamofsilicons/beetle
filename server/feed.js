@@ -32,6 +32,7 @@
 //                                               (shown without sound) or `not`; `rings`: a call sounds here (attention.js)
 //   home                                        what the page shows of their Home changed: it reads it again
 //   org { change }, me, notify { mute, quiet }  an organization's, for apps that know of them (org-news.js)
+//   account.gone { for, name, why }             this account's sign-in ended (the same apps), and its stream with it
 //   phone                                       a silicon sent the carbon's phone something, or changed
 //                                               its places or rules: the app reads them again
 // `cid` is the DM conversation, null for a silicon's chat on Beetle's own channel; `key` is the
@@ -169,6 +170,16 @@ export function tellNew(carbon, event) {
 export const openOf = (which) => [...hubs.keys()].filter((id) => which(id) && isOpenFor(id));
 // How loud an account is changed: each of its pages is told how to notify them now.
 export const resettle = (carbon) => { const hub = hubs.get(carbon); if (hub && !hub.closed) settle(hub); };
+
+// A sign-in ended, here or at Silicon Accounts: its pages are told why and close at once, rather than at their next beat.
+auth.onEnd(({ sid, account, why }) => {
+  const hub = hubs.get(account?.id);
+  for (const s of hub ? [...hub.streams] : []) {
+    if (s.sink || s.closed || s.session.sid !== sid) continue;
+    if (!s.session.old) send(s, { type: 'account.gone', for: account.id, name: account.display_name || account.id, why });
+    s.res.end();
+  }
+});
 
 // The list's item `key` as the carbon's pages were last told it, while any are open.
 export function itemOf(carbon, key) {

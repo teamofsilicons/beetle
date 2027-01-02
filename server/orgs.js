@@ -266,6 +266,9 @@ export function person(org, who) {
   return { uuid: m.uuid, id: m.id, owner: m.owner, admin: m.admin, manage_admins: m.manage_admins, teams: teams.filter((t) => t.members.includes(m.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(m.uuid)).map((t) => t.id) };
 }
 
+// Whether somebody is known to be out of an organization: an admin has seen everybody in it since `when`, and not them.
+export const isOut = (org, uuid, when) => { const l = look(org); return !!l?.full_at && l.full_at >= Date.parse(when) && !l.people[uuid]; };
+
 // Something changed through Beetle: the next look is a new one, and whoever has Beetle open hears of it. `by` has seen it already.
 export function changed(org, change, { by } = {}) {
   if (change !== 'settings') for (const s of Object.values(copies().standings)) if (s.org_id === org && s.uuid !== by && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;

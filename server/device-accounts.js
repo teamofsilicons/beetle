@@ -55,9 +55,11 @@ async function list(req) {
       state: blocked ? 'blocked' : 'ok', ...(blocked ? { why: blocked.app || null } : {}), unread: blocked ? { chats: 0, calls: 0 } : await rail.unreadOf(s), notify: notify.brief(s.account.id), last_used: s.seen_at || null,
     };
   }));
-  // Signed out from somewhere else: they can sign in with it again from the list.
+  // Signed out from somewhere else: they can sign in with it again from the list. Silicon Accounts only says that it ended; who was
+  // taken out of the organization is told that.
+  const whyOf = (e) => (e.why === 'ended' && orgs.isOut(orgs.orgOf(e.account.id), e.account.uuid, e.at) ? 'removed' : e.why);
   const ended = auth.endedHere(req).filter((e) => !here.some((s) => s.account.uuid === e.account.uuid))
-    .map((e) => ({ account: short(e.account), space: spaceOf(e.account), role: null, chosen: true, state: 'ended', why: e.why, unread: { chats: 0, calls: 0 }, notify: { muted: false, muted_until: null, quiet_now: false }, last_used: e.at }));
+    .map((e) => ({ account: short(e.account), space: spaceOf(e.account), role: null, chosen: true, state: 'ended', why: whyOf(e), unread: { chats: 0, calls: 0 }, notify: { muted: false, muted_until: null, quiet_now: false }, last_used: e.at }));
   const one = here.find((s) => !orgs.isWork(s)) || null;
   const theirs = await inOrgs(here.find((s) => !orgs.isWork(s) && auth.hasApp(s, orgs.APP)));
   return {
