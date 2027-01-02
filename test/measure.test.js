@@ -26,6 +26,7 @@ const { ALWAYS, CAME, DEVICE, EVENTS, KINDS, LIST, MARKS, RECORDS, TURN } = awai
 const features = await import('../server/features.js');
 const { countryOf } = await import('../server/measure-zones.js');
 const { connect } = await import('../server/posthog.js');
+const { browser } = await import('../server/interface-shot.js');
 
 const WEB = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140 Safari/537.36';
 const IPHONE = 'BeetleiOS/1.4.0 (iOS 26.1; iPhone18,1)';
@@ -1134,6 +1135,158 @@ test('the dashboards: made from the document, and a second time nothing changes'
   const was = ph.writes;
   await script.apply({ ...given, doc: next, write: true });
   assert.equal(ph.writes, was);
+});
+
+// ---------- the page ----------
+
+const skip = browser() ? false : 'no browser on this machine';
+test('the page: the card, the two answers, and what leaves it', { skip, timeout: 60000 }, async () => {
+  const http = await import('node:http');
+  let me = null;
+  let zone = KOLKATA;
+  const asked = [];
+  const head = '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">';
+  const app = `${head}<link rel="stylesheet" href="/styles.css"></head><body><div style="width:280px;height:100vh;display:flex;flex-direction:column;background:var(--canvas)"><div style="flex:1"></div><div id="here"></div><div class="side-foot"><button class="foot-row" data-count="account.menu">Mark</button></div></div>
+    <button id="b" data-count="composer.send"><span>Write to MARK</span></button>
+    <script type="module">import * as measure from '/measure.js'; globalThis.measure = measure; document.getElementById('here').append(measure.card()); measure.screen('chats'); await measure.start({ busy: () => !!globalThis.call }); measure.step('welcome'); globalThis.ready = true;</script></body></html>`;
+  const site = `${head}<link rel="stylesheet" href="/site/site.css"></head><body><main><h1>Beetle</h1><p>Words.</p><a data-count="site.sign_in" href="#x">Sign in</a></main><script type="module">import * as measure from '/measure.js'; globalThis.measure = measure; await measure.site(); globalThis.ready = true;</script></body></html>`;
+  const server = http.createServer(async (rq, res) => {
+    const parts = [];
+    for await (const c of rq) parts.push(c);
+    const { pathname, searchParams } = new URL(rq.url, 'http://x');
+    res.setHeader('x-beetle-build', '0123456789ab');
+    const route = routes[`${rq.method} ${pathname}`];
+    if (route) {
+      const body = parts.length ? JSON.parse(Buffer.concat(parts)) : {};
+      asked.push([rq.method, body, searchParams.get('zone')]);
+      const query = { zone };
+      if (body.zone) body.zone = zone;
+      if (body.about) body.about.zone = zone;
+      const answer = await route({ session: me && session(me), body, query, req: rq, res });
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(answer));
+      return;
+    }
+    const page = { '/': site, '/about': site, '/app': app }[pathname];
+    if (page) { res.setHeader('Content-Type', 'text/html'); res.end(page); return; }
+    const file = path.join(root, 'web', pathname);
+    if (!fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
+    res.setHeader('Content-Type', { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] || 'application/octet-stream');
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beetle-measure-chrome-'));
+  const chrome = spawn(browser(), ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--window-size=900,600', `--user-agent=${WEB}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const until = async (what, fn) => { for (let i = 0; i < 100; i += 1) { if (await fn()) return; await pause(100); } assert.fail(`never: ${what}`); };
+  try {
+    const at = await new Promise((r) => { let e = ''; chrome.stderr.on('data', (d) => { e += d; const m = /ws:\/\/([^/]+)\S+/.exec(e); if (m) r(m[1]); }); });
+    const target = (await (await fetch(`http://${at}/json`)).json()).find((x) => x.type === 'page');
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((r) => { ws.onopen = r; });
+    let id = 0;
+    const waiting = new Map();
+    const cdp = (method, params = {}) => new Promise((r) => { id += 1; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) waiting.get(m.id)?.(m.result); };
+    const evaluate = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
+    const words = () => evaluate(`document.querySelector('.count-card')?.innerText.replace(/\\s+/g, ' ').trim() || ''`);
+    const press = (name) => evaluate(`[...document.querySelectorAll('.count-card button')].find((b) => b.innerText === ${JSON.stringify(name)}).click()`);
+    const open = async (who, where, page = '/app') => { await cdp('Page.navigate', { url: 'about:blank' }); await pause(150); me = who; zone = where; asked.length = 0; await cdp('Page.navigate', { url: url + page }); await until('the page', () => evaluate('globalThis.ready === true')); };
+    const posts = () => asked.filter(([m]) => m === 'POST').map(([, b]) => b);
+    const hide = () => evaluate(`Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.visibilityState;`);
+    const shot = async (name, size) => { if (!process.env.MEASURE_SHOT) return; await pause(300); await cdp('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 2, mobile: size.width < 500 }); await pause(200); fs.writeFileSync(`${process.env.MEASURE_SHOT}-${name}.png`, Buffer.from((await cdp('Page.captureScreenshot')).data, 'base64')); await cdp('Emulation.clearDeviceMetricsOverride'); };
+    await cdp('Page.enable');
+    await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+    // Where a yes comes first: the card, and nothing leaves the page, however long it is there.
+    const here = somebody({ told: false, timezone: EUROPE });
+    measure.arrived(here, { door: 'home', req: req(WEB) });
+    await open(here, EUROPE);
+    assert.equal(await words(), 'May Beetle count how you use it? It shows us what helps and what breaks. Never what you or your silicons write. No adverts, and nothing is sold. What is counted No, don’t Yes, count');
+    await shot('ask', { width: 700, height: 420 });
+    const same = await evaluate(`(() => { const [a, b] = [...document.querySelectorAll('.count-card button')].map((x) => { const s = getComputedStyle(x); return [s.color, s.backgroundColor, s.borderColor, s.fontSize, s.fontWeight, x.getBoundingClientRect().width, x.getBoundingClientRect().height]; }); return JSON.stringify(a) === JSON.stringify(b) && a[6] >= 32; })()`);
+    assert.equal(same, true, 'two buttons of equal weight');
+    await evaluate(`document.getElementById('b').firstElementChild.click(); setTimeout(() => { throw new Error('MARK'); });`);
+    await pause(1500);
+    await hide();
+    assert.deepEqual([posts(), asked.filter(([m]) => m === 'PUT')], [[], []]);
+    await press('Yes, count');
+    await until('the card to go', async () => !await words());
+    assert.equal(people.get(here.uuid).answer.answer, 'yes');
+    await evaluate(`document.getElementById('b').firstElementChild.click(); document.querySelector('.foot-row').click(); measure.feature('file', { ms: 12.4, size: 9000 }); measure.clock('open_chat')(); measure.setting('look', 'dark');`);
+    // It breaks: in one of our files, in somebody else's, and with a promise. Each place once.
+    await evaluate(`(() => {
+      const at = (file) => window.dispatchEvent(new ErrorEvent('error', { message: 'MARK', filename: file, lineno: 120 }));
+      at(location.origin + '/app.js?v=1'); at(location.origin + '/app.js'); at('https://other.example/app.js'); at('chrome-extension://abc/app.js'); at('');
+      const e = new Error('MARK'); e.stack = 'Error: MARK\\n    at x (https://cdn.example/lib.js:1:1)\\n    at y (' + location.origin + '/open/links.js:12:3)';
+      window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: Promise.resolve(), reason: e }));
+    })()`);
+    await hide();
+    await until('what it told', () => posts().length === 1);
+    const [told] = posts();
+    assert.ok(!JSON.stringify(told).includes('MARK'));
+    assert.deepEqual(told.did, [{ screen: 'chats' }, { step: 'welcome' }, { control: 'composer.send' }, { control: 'account.menu' }, { feature: 'file', result: 'done', ms: 12.4, size: 9000 }, { time: 'open_chat', ms: told.did[5].ms }, { setting: 'look', value: 'dark' }, { broke: 'error', place: 'app.js:120', build: '0123456789ab' }, { broke: 'error', place: 'open/links.js:12', build: '0123456789ab' }], 'what was before the yes is not in it, but the screen they are on');
+    assert.deepEqual([told.about.device, told.about.system, told.about.browser, told.about.window, told.about.system_version], ['computer', 'macos', 'chrome', 'medium', undefined]);
+    windows.close();
+    await settled();
+    assert.deepEqual(of(here).map((e) => e.event).sort(), ['app_broke', 'app_broke', 'session_ended', 'setup_step_seen', 'signed_in']);
+    assert.deepEqual(of(here, 'session_ended')[0].properties.controls, { 'composer.send': 1, 'account.menu': 1 });
+    await open(here, EUROPE);
+    assert.equal(await words(), '', 'once answered, it is gone');
+
+    // Anywhere else: counted from when the card was in front of them, not under a call and not at once.
+    const there = somebody({ told: false });
+    await open(there, KOLKATA);
+    assert.match(await words(), /^Beetle counts how you use it .* Don’t count me That’s fine$/);
+    await evaluate('globalThis.call = true');
+    await pause(1200);
+    assert.deepEqual(asked.filter(([m]) => m !== 'GET'), [], 'only just come up, and a call is on');
+    await evaluate('globalThis.call = false');
+    await until('having been shown it', () => people.get(there.uuid)?.shown);
+    assert.ok(await words(), 'it stays until they answer');
+    await hide();
+    await until('where they are', () => posts().length === 1);
+    assert.deepEqual(posts()[0].did, [{ screen: 'chats' }, { step: 'welcome' }]);
+    await press('Don’t count me');
+    await until('the card to go', async () => !await words());
+    await evaluate(`document.getElementById('b').click()`);
+    await hide();
+    await pause(200);
+    assert.deepEqual([posts().length, people.get(there.uuid).answer.answer], [1, 'no']);
+    assert.equal(await evaluate(`measure.turn(true).then((s) => s.on)`), true, 'and the switch in Settings');
+
+    // Our site. They are signed out.
+    await cdp('Network.clearBrowserCookies');
+    measure.know({ pages: ['/', '/about'] });
+    const was = ph.events.length;
+    await open(null, EUROPE, '/?utm_source=News&utm_term=MARK');
+    await pause(1500);
+    assert.deepEqual([posts(), (await cdp('Network.getAllCookies')).cookies], [[], []], 'nothing is sent and nothing kept before a yes');
+    await shot('site', { width: 900, height: 600 });
+    await shot('site-phone', { width: 390, height: 700 });
+    await open(null, KOLKATA, '/?utm_source=News&utm_term=MARK');
+    await until('the page to be told', () => posts().length === 1);
+    assert.deepEqual([posts()[0].did, posts()[0].came, posts()[0].session], [[{ page: '/' }], { from: '', marks: { utm_source: 'News' } }, undefined]);
+    await evaluate(`document.querySelector('[data-count]').click()`);
+    const jar = (await cdp('Network.getAllCookies')).cookies;
+    assert.deepEqual(jar.map((c) => [c.name, c.httpOnly, c.sameSite, c.session]).sort(), [['beetle_count', true, 'Lax', false], ['beetle_visitor', true, 'Lax', false]]);
+    await cdp('Page.navigate', { url: `${url}/about` });
+    await until('the next page', () => posts().some((p) => p.did.some((d) => d.page === '/about')));
+    assert.match(await words(), /^Beetle counts/, 'the card comes along');
+    windows.close();
+    await settled();
+    const visits = ph.events.slice(was).filter((e) => e.event === 'site_visited').map((e) => [e.properties.pages, e.properties.controls, e.properties.campaign_source, e.properties.visit]);
+    assert.deepEqual(visits, [[['/', '/about'], { 'site.sign_in': 1 }, 'news', 'first']]);
+    await press('Don’t count me');
+    await until('the id to go', async () => !(await cdp('Network.getAllCookies')).cookies.some((c) => c.name === 'beetle_visitor'));
+    ws.close();
+  } finally {
+    chrome.kill();
+    await new Promise((r) => { if (chrome.exitCode !== null || chrome.signalCode) r(); else chrome.once('exit', r); });
+    server.closeAllConnections();
+    server.close();
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* the system clears its temporary folder */ }
+  }
 });
 
 // ---------- the stand-in for the apps ----------

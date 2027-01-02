@@ -251,7 +251,7 @@ notifications, each with what it means. A name that is not there is not counted.
 | `browser` | `chrome` `safari` `firefox` `edge` `samsung` `other`: on the web only |
 | `language` | `en-IN` |
 | `zone` | the time zone, `Asia/Kolkata` |
-| `window` | `compact` `medium` `wide` |
+| `window` | `compact` `medium` `wide`: under 600, under 1024, and more, in the units the system lays out in |
 | `connection` | `wifi` `wired` `cellular` `slow` `other` |
 | `look` | `light` `dark` |
 
@@ -984,7 +984,7 @@ send the full report, to Beetle's server and not to PostHog, because a report ca
 | `server/posthog.js` | The queue, the sending, the deleting and the copy. Knows nothing of Beetle. |
 | `server/measure-people.js` | `data/records/people/<uuid>.json`: uuid, id, since when, what they were shown and answered. `idOf(uuid)` tells the admin panel whose a uuid is, also for guests, who have no Home. **`whose(account)`** is the one function that says `account`, `org` and `who`: the organizations' work gives its part with `whoseIs(fn)`. **`ageIs(fn)`** is given the way to ask whether somebody passed the age step: until it is, nobody has, and nothing is sent. |
 | `server/admin-numbers.js` | The queries above, under the same names, and the asking. It belongs to the admin panel ([`docs/admin.md`](admin.md)). |
-| `web/measure.js` | The card and the records on the web and on our site, and the three rows for Settings |
+| `web/measure.js`, `web/measure.css` | The card and the records on the web and on our site. Its top says what the page has to call. |
 | `tools/dev/posthog-dashboards.js` | Makes the dashboards and the alerts from this document |
 | `test/measure.test.js`, `test/standins/posthog.js`, `test/standins/measure.js` | The tests, a PostHog that runs on this machine, and Beetle's answers about counting for whoever works on an app |
 
@@ -1221,7 +1221,7 @@ somebody else. In dev mode a real Beetle says in `refused` what it didn't take.
 
 | | The card | Other |
 | --- | --- | --- |
-| Web | `web/measure.js` draws it; the sidebar gives it its place above the foot bar | Controls carry `data-count="composer.send"`. Screens are said with `measure.screen('chats')`. On our site it is in a corner and also takes visitors. |
+| Web | `web/measure.js` draws it. The sidebar puts `measure.card()` above its foot bar, and the site's pages call `measure.site()`, which puts it in a corner. | Controls carry `data-count="composer.send"`, screens are said with `measure.screen('chats')`, and so on: the top of `web/measure.js` has it all. On our site one second in front is enough, because people move on quickly there. |
 | iPhone, iPad | At the foot of the list of chats; on iPad in the sidebar | `broke` from MetricKit's crash reports at the next start. `PrivacyInfo.xcprivacy` and the App Store's questions: [what to say](#for-the-privacy-policy). No tracking, so no question by the system. |
 | Mac | In the sidebar, above the foot bar | `broke` as above |
 | Android | At the foot of the list of chats | `broke` from `ApplicationExitInfo` at the next start. Google Play's Data safety form says the same as the privacy policy. |
@@ -1252,7 +1252,7 @@ Changing what an event means: a new name, or raise `list`. Never the same name w
 
 | Part | Files | |
 | --- | --- | --- |
-| Analytics | `server/measure*`, `server/posthog.js`, `web/measure.js`, its tests and stand-ins, this document | Also puts the one-line hooks into the files of others |
+| Analytics | `server/measure*`, `server/posthog.js`, `web/measure.js` and `.css`, its tests and stand-ins, this document | Also puts the one-line hooks into the files of others |
 | Organizations | Tells `whose`, with `people.whoseIs((account) => ({ account, org }))`, whose an account is | Checks the words for organizations above against what was built |
 | Admin panel | `server/admin-numbers.js` and its other files. Asks `server/measure-people.js` whose a uuid is. | Takes the queries from here word for word, under the same names, and keeps no number of its own. A new or changed query is written here first. |
 | Privacy policy, terms, the age step | The pages, and the way to ask whether somebody passed the step | Starts from the tables [for the privacy policy](#for-the-privacy-policy). What they promise can't change without analytics. |
