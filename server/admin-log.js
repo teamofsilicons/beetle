@@ -1,5 +1,5 @@
 // What was done in the admin panel, what was opened there, and who signed in to it: data/records/admin/log-<year>-<month>.jsonl, one line each,
-// only ever added to. No address of the panel changes or removes a line.
+// only ever added to. No address of the panel changes or removes a line; a month of it goes after a year (trust-clean.js).
 //
 //   { id, at, type: 'change', by: { id, name, role }, action, title, home: { id, name }, target, reason, despite, kept }
 //                                               `kept`: 'decision', 'report' or 'hold' when the reason is kept there instead, where not everybody reads it

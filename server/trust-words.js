@@ -6,8 +6,12 @@ export const AI = 1;
 
 export const AGE = {
   title: 'When were you born?',
-  text: 'We ask everyone once. We only check your age, and don’t keep the date.',
-  why: { link: 'Why do you ask?', text: 'The law has different rules for different ages, so we ask before anyone begins. We work out your age from the date, then forget the date. Nobody else sees it.' },
+  text: 'Your birth date lets us check your age, and wish you a happy birthday when the day comes. Beetle keeps the day and the month, not the year.',
+  // {silicons}: left out for an account in an organization, whose silicons aren't told.
+  why: {
+    link: 'Why do you ask?', silicons: ', and your own silicons know about it',
+    text: 'For two reasons. The law has different rules for different ages, so we ask everybody. And we like birthdays: on yours, Beetle looks a little festive for you{silicons}. You can turn that off in Settings. We don’t show the day to anybody else, and Beetle doesn’t keep the year.',
+  },
   fields: { day: 'Day', month: 'Month', year: 'Year' },                   // the month is chosen by its name
   says: { day: 'Day you were born', month: 'Month you were born', year: 'Year you were born' },      // for a screen reader
   button: 'Continue',
@@ -21,6 +25,8 @@ export const AWAY = {
   title: 'See you when you’re 18',
   text: 'Beetle is for people who are 18 or older, so we can’t let you in yet. We haven’t kept your birth date.',
   slip: 'Typed the wrong date? Write to [privacy] with your id, {id}, and we’ll look at it.',
+  // When the date came from Silicon Accounts, which keeps it.
+  accounts: { text: 'Beetle is for people who are 18 or older, so we can’t let you in yet. Your birth date is in your Silicon Account. Beetle hasn’t kept it.', slip: 'Typed the wrong date? Silicon Accounts can correct it once. Write to [support] with your id, {id}.' },
   things: 'What you made here will be deleted on {day}. Until then you can get a copy.',      // only for somebody who has something here
   button: 'OK', copy: 'Get a copy', out: 'Sign out',
 };
@@ -65,6 +71,7 @@ export const STOPPED = {
 // ---------- a copy, and leaving ----------
 export const DATA = {
   title: 'Your data',
+  birthday: { title: 'Your birthday: {date}', text: 'From the birth date you gave, Beetle kept the day and the month.' },      // {date}: as their language writes it, without a year
   copy: {
     title: 'A copy of what’s yours', text: 'Your chats, calls, silicons and settings, as a file. It takes a few minutes.', button: 'Make a copy', making: 'We’re making it. You can go on: it’ll be here when it’s done.',
     ready: 'It’s ready, until {day}. Keep it somewhere safe: your chats are in it.', get: 'Download', again: 'That didn’t work, and it’s on our side. Please try again.', retry: 'Try again',
