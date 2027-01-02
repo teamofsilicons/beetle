@@ -144,7 +144,7 @@ struct Sidebar: View {
             if !requests.isEmpty || !asks.isEmpty {
                 Button { nav.over = .requests } label: {
                     HStack(spacing: 10) {
-                        PhIcon(Ph.chatCircle, size: 18, tint: Ui.accent).frame(width: 34, height: 34).background(Ui.accentSubtle, in: Shapes.avatar)
+                        PhIcon(Ph.chatCircle, size: 20, tint: Ui.accent).frame(width: 40, height: 40).background(Ui.accentSubtle, in: Shapes.avatar)
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Requests").type(Txt.label)
                             Text((asks.map(\.title) + requests.map(\.sender.label)).joined(separator: ", ")).type(Txt.small).lineLimit(1)

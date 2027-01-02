@@ -536,7 +536,7 @@ struct WritingBox: View {
             .frame(height: least)
             .overlay(alignment: .topLeading) { if text.isEmpty { Text(hint).type(Txt.body.color(Ui.faint)).padding(.horizontal, 11).padding(.vertical, 8).allowsHitTesting(false) } }
             .background(Ui.muted, in: Shapes.control)
-            .noWritingTools(false)
+            .noWritingTools(least < 160)
     }
 }
 

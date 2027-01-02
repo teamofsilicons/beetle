@@ -96,11 +96,11 @@ struct ChatAbout: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            if page.canCall { Btn("Call", look: .secondary, icon: Ph.phone) { page.call() } }
-            if page.canVideo { Btn("Video", look: .secondary, icon: Ph.videoCamera) { page.call(video: true) } }
+            if page.canCall { ActTile(icon: Ph.phone, words: "Call") { page.call() } }
+            if page.canVideo { ActTile(icon: Ph.videoCamera, words: "Video") { page.call(video: true) } }
             if owner, let h = m.handle {
-                Btn("Settings", look: .secondary, icon: Ph.gearSix) { Beetle.nav.go(.silicon(h, .general)) }
-                IconBtn(Ph.userPlus, "Share", size: 32, background: Ui.muted) { page.sheet = .share }
+                ActTile(icon: Ph.gearSix, words: "Settings") { Beetle.nav.go(.silicon(h, .general)) }
+                ActTile(icon: Ph.userPlus, words: "Share") { page.sheet = .share }
             }
         }
     }

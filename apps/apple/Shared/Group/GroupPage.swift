@@ -136,18 +136,7 @@ struct GroupPage: View {
         }
     }
 
-    private func act(_ icon: String, _ words: String, _ run: @escaping () -> Void) -> some View {
-        Button { Feel.tap(); run() } label: {
-            VStack(spacing: 4) {
-                PhIcon(icon, size: Fit.pointer ? 20 : 22, tint: Ui.accentStrong)
-                Text(words).type(Txt.small.color(Ui.ink)).lineLimit(1)
-            }
-            .frame(maxWidth: 110).frame(height: Fit.pointer ? 54 : 62)
-            .background(Ui.accentSubtle, in: Shapes.container)
-            .contentShape(Shapes.container)
-        }
-        .buttonStyle(PlainPress())
-    }
+    private func act(_ icon: String, _ words: String, _ run: @escaping () -> Void) -> some View { ActTile(icon: icon, words: words, run: run) }
 
     // ---------- its people ----------
 
@@ -623,5 +612,25 @@ private struct GroupHeirSheet: View {
             }
         }
         .padding(.horizontal, 20)
+    }
+}
+
+/// What can be done with a chat, beside its others under who it is with: its icon over its word.
+struct ActTile: View {
+    var icon: String
+    var words: String
+    var run: () -> Void
+
+    var body: some View {
+        Button { Feel.tap(); run() } label: {
+            VStack(spacing: 4) {
+                PhIcon(icon, size: Fit.pointer ? 20 : 22, tint: Ui.accentStrong)
+                Text(words).type(Txt.small.color(Ui.ink)).lineLimit(1)
+            }
+            .frame(maxWidth: 110).frame(height: Fit.pointer ? 54 : 62)
+            .background(Ui.accentSubtle, in: Shapes.container)
+            .contentShape(Shapes.container)
+        }
+        .buttonStyle(PlainPress())
     }
 }

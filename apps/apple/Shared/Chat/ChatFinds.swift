@@ -152,7 +152,7 @@ struct ChatPinsBar: View {
     }
 
     private func line(_ e: Entry) -> String {
-        ChatFound.words(e).split(whereSeparator: { $0.isWhitespace }).prefix(40).joined(separator: " ")
+        Mentions.said(ChatFound.words(e), names).split(whereSeparator: { $0.isWhitespace }).prefix(40).joined(separator: " ")
     }
 }
 
