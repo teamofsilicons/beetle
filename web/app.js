@@ -12,6 +12,7 @@ import * as tabhost from './tabhost.js';
 import * as social from './social.js';
 import * as homeMod from './home.js';
 import * as notify from './notify.js';
+import * as loudness from './loudness.js';
 import * as here from './here.js';
 import * as phone from './phone.js';
 import * as wishes from './silicon-requests.js';
@@ -233,7 +234,7 @@ function onFeed(ev) {
     case 'me': readMe(); orgData.changed('me'); break;                            // their role, their rights or their organization changed
     case 'accounts': accounts.load().catch(() => {}); break;
     case 'account.gone': ended(); break;
-    case 'notify': accounts.heard(app.me.account.id, { notify: mutedNow(ev) }); break;
+    case 'notify': louder(ev, app.me.account.id); break;
     case 'attention': notify.setHow(ev); break;
     case 'hello': {
       const heard = here.again();
@@ -281,22 +282,12 @@ function onFeed(ev) {
     case 'status': noteStatus(ev.handle, ev.status); break;
     case 'doing': noteDoing(ev.handle, ev.doing); break;
     case 'doings': noteDoings(ev.doings || {}); break;
-    // Calls coming in, from Silicon Ring: a banner for each while it rings. `calls` is the whole
-    // set, on every new stream: what rang while the stream was down is settled by it.
-    case 'calls': tabhost.ringsNow(ev.ringing || []); tabhost.offersNow(ev.offers || [], app.me.account.id); oncall.tell(ev.on); oncall.goOn(ev.open); break;
+    // Calls coming in, from Silicon Ring: a banner for each while it rings.
+    case 'calls': case 'call.on': case 'call.ring': case 'call.gone': case 'call.offer': case 'call.offer.gone': callSaid(ev, app.me.account.id); break;
     case 'call.open': oncall.goOn(ev.open); break;
     case 'call.log': toChat(ev, { type: 'call.log', call: ev.call }); break;
     case 'call.recording': callRestored(ev.ringid); break;
-    case 'call.on': oncall.tell(ev.on); break;
-    case 'call.ring': tabhost.ringIn(ev.call); tellOfCall(ev.call); break;
-    case 'call.gone': tabhost.ringGone(ev.ringid); notify.clear(`ring:${ev.ringid}`); break;
     case 'call.moved': tabhost.callMoved(ev.ringid, ev.device, ev.client); break;
-    // A call they are on, sent to this device (`here`) or to another.
-    case 'call.offer':
-      tabhost.offerIn(ev.offer, ev.here, app.me.account.id);
-      if (ev.here) notify.show(`offer:${ev.offer.ringid}`, { id: ev.offer.ringid, title: 'Take your call here?', body: ev.offer.with?.name || '', sticky: true, call: true });
-      break;
-    case 'call.offer.gone': tabhost.offerGone(ev.ringid, ev.reason); notify.clear(`offer:${ev.ringid}`); break;
     // Something about their phone changed: a silicon asks to use it, or they answered on the phone.
     case 'phone': phone.load(); break;
     case 'silicon-requests': wishes.load(); break;
@@ -306,13 +297,46 @@ function onFeed(ev) {
   }
 }
 
-// Something for another account that is signed in here: what is unread there, and what it says of itself.
-const mutedNow = (ev) => { const m = ev.mute; const on = !!m && (!m.until || Date.parse(m.until) > Date.now()); return { muted: on, muted_until: on ? m.until || null : null, quiet_now: false }; };
+// Something for another account that is signed in here: what is unread there, what comes in, and how loud it is.
+const louder = (ev, of) => { loudness.heard(of, ev); accounts.heard(of, { notify: loudness.briefOf(ev) }); };
 function besides(ev) {
-  if (ev.type === 'rail.unread') accounts.heard(ev.for, { unread: { chats: Number(ev.chats) || 0, calls: Number(ev.calls) || 0 } });
-  else if (ev.type === 'notify') accounts.heard(ev.for, { notify: mutedNow(ev) });
-  else if (ev.type === 'account.gone') accounts.load().catch(() => {});
+  const of = ev.for;
+  if (ev.type === 'account.gone') { notify.clearAll(of); tabhost.ringsNow([], of); tabhost.offersNow([], of); oncall.tell([], of); accounts.load().catch(() => {}); return; }
+  if (!accounts.all().some((a) => a.account.id === of)) return;                // it is no account of the menu: only its organizations are used
+  switch (ev.type) {
+    case 'rail.unread':
+      accounts.heard(of, { unread: { chats: Number(ev.chats) || 0, calls: Number(ev.calls) || 0 } });
+      if (!ev.chats) notify.clearAll(of, { chats: true });                       // read, on another device or in another tab
+      break;
+    case 'notify': louder(ev, of); break;
+    case 'attention': notify.setHow(ev, of); break;
+    case 'message': tellBesides(ev, of); break;
+    default: callSaid(ev, of);
+  }
 }
+// What Silicon Ring says of calls, for the page's own account or another one (`of`). `calls` is the whole set, on every new
+// stream: what rang while the stream was down is settled by it.
+function callSaid(ev, of) {
+  switch (ev.type) {
+    case 'calls': tabhost.ringsNow(ev.ringing || [], of); tabhost.offersNow(ev.offers || [], of); oncall.tell(ev.on, of); if (of === app.me.account.id) oncall.goOn(ev.open); break;
+    case 'call.on': oncall.tell(ev.on, of); break;
+    case 'call.ring': tabhost.ringIn(ev.call, of); tellOfCall(ev.call, of); break;
+    case 'call.gone': tabhost.ringGone(ev.ringid, of); notify.clear(`ring:${ev.ringid}`, of); break;
+    // A call they are on, sent to this device (`here`) or to another.
+    case 'call.offer':
+      tabhost.offerIn(ev.offer, ev.here, of);
+      if (ev.here) notify.show(`offer:${ev.offer.ringid}`, { id: ev.offer.ringid, title: 'Take your call here?', body: ev.offer.with?.name || '', sticky: true, call: true, of });
+      break;
+    case 'call.offer.gone': tabhost.offerGone(ev.ringid, ev.reason); notify.clear(`offer:${ev.ringid}`, of); break;
+    default: break;
+  }
+}
+// What an account is called, while there is more than one in this browser to tell apart.
+function placeOf(id) { const a = accounts.several() && accounts.all().find((x) => x.account.id === id); return a ? accounts.spaceName(a.space) : ''; }
+notify.places(placeOf);
+tabhost.accountsAre({ to: (id) => switchTo(id), place: placeOf });
+// A chat of one of them, from a notification: the page goes over to that account first.
+const openIn = (of, hash) => (of === whose.account() ? go(hash) : switchTo(of, hash));
 
 // ---------- the chat on screen ----------
 // The host marks a conversation read while a page has it on screen, and says who is typing in it.
@@ -385,7 +409,7 @@ function paintTitle() {
 }
 function countUnread() {
   const looking = (here.looking() && focusTold) || null;
-  const n = app.side ? app.rail.items.reduce((sum, it) => sum + ((looking && it.cid === looking) || it.muted ? 0 : Math.max(0, Number(it.unread) || 0)), 0) : 0;   // a muted chat does not count
+  const n = !app.side ? 0 : accounts.elsewhere() + app.rail.items.reduce((sum, it) => sum + ((looking && it.cid === looking) || it.muted ? 0 : Math.max(0, Number(it.unread) || 0)), 0);   // a muted chat does not count, nor does a muted account
   if (n === unreadN) return;
   unreadN = n;
   paintTitle();
@@ -455,16 +479,22 @@ function tellOf(was, next) {
   if (next.muted) return;                                  // a muted chat says nothing
   if (currentKey() === next.key && here.looking()) return;                                          // they are looking at it
   if (app.rail.dm && !next.unread) return;                 // read already (on another device), or an old one only now heard of
-  const group = next.kind === 'group' && last.from?.name;
-  notify.show(next.key, {
-    id: last.at, title: next.title, body: `${group ? `${last.from.name}: ` : ''}${last.text || 'New message'}`,
-    icon: /^https:/.test(next.pfp || '') ? next.pfp : null, onOpen: () => go(next.href),
-  });
+  tell({ ...next, of: app.me.account.id, at: last.at, from: last.from?.name, text: last.text });
 }
-function tellOfCall(c) {
+// The same for another account that is signed in here. The page doesn't have its list: the message says which chat it is of.
+function tellBesides({ chat, entry, changed, seen }, of) {
+  if (!chat || chat.muted || changed || seen || entry?.role === 'user') return;
+  const text = String(chat.says || entry.text || '').replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2').replace(/\s+/g, ' ').trim();
+  const file = entry.attachments?.[0];
+  tell({ ...chat, of, href: chat.key.startsWith('s:') ? `#/s/${chat.key.slice(2)}` : `#/c/${enc(chat.key.slice(2))}`, at: entry.at, from: entry.from?.name, text: text.length > 140 ? `${text.slice(0, 139)}…` : text || (file ? file.voice ? 'Voice note' : { gif: 'GIF', image: 'Photo', video: 'Video', audio: 'Audio', link: 'Link' }[file.kind] || 'File' : '') });
+}
+function tell({ of, key, kind, title, pfp, href, at, from, text }) {
+  notify.show(key, { of, id: at, title, body: `${kind === 'group' && from ? `${from}: ` : ''}${text || 'New message'}`, icon: /^https:/.test(pfp || '') ? pfp : null, onOpen: () => openIn(of, href) });
+}
+function tellOfCall(c, of) {
   if (!c?.ringid) return;
   const name = c.from?.name || c.from?.id || 'Someone';
-  notify.show(`ring:${c.ringid}`, { id: c.ringid, title: `${name} is ${c.video ? 'video calling' : 'calling'}${c.group ? ' the group' : ''}`, body: 'Open Beetle to answer.', icon: /^https:/.test(c.from?.pfp || '') ? c.from.pfp : null, sticky: true, call: true });
+  notify.show(`ring:${c.ringid}`, { id: c.ringid, title: `${name} is ${c.video ? 'video calling' : 'calling'}${c.group ? ' the group' : ''}`, body: 'Open Beetle to answer.', icon: /^https:/.test(c.from?.pfp || '') ? c.from.pfp : null, sticky: true, call: true, of });
 }
 
 // ---------- mute ----------
@@ -1009,7 +1039,7 @@ async function putBack(it, token) {
 onBuild(fresh.saw, fresh.sending);
 fresh.start(tabhost.onCall);
 updates.start({ download: () => app.me?.download, changed: () => { footSig = ''; renderFoot(); } });
-oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, move: (c) => tabhost.moveHere(c, app.me.account.id), at: () => app.focus, join: (c) => tabhost.joinHere(c), changed: scheduleSide });
+oncall.start({ here: tabhost.onCall, asked: tabhost.isAsked, place: placeOf, move: (c) => tabhost.moveHere(c, c.of), at: () => app.focus, join: (c) => tabhost.joinHere(c), changed: scheduleSide });
 setApprover(() => modal({
   title: 'One more approval',
   body: (close) => {
@@ -1209,7 +1239,7 @@ function nameAddress() {
   history.replaceState(history.state, '', whose.pageOf(id, location.hash || '#/'));
 }
 accounts.start({ open: (id, hash) => switchTo(id, hash) });
-accounts.onChange(() => { nameAddress(); notice.of(app.me?.account?.id, accounts.ready().map((a) => a.account.id)); if (app.side) renderFoot(); });
+accounts.onChange(() => { nameAddress(); countUnread(); notice.of(app.me?.account?.id, accounts.ready().map((a) => a.account.id)); if (app.side) renderFoot(); });
 document.addEventListener('keydown', (e) => {
   const a = app.side && accounts.byKey(e);
   if (!a || document.querySelector('.modal-back:not(.closing), .call:not(.mini)')) return;
@@ -2295,7 +2325,7 @@ async function boot(known = null) {
   hub.shut();
   begin.shut();
   under = null;
-  tabhost.ringsNow([]);                                    // the new stream says what is ringing
+  tabhost.onlyFor([whose.account(), ...accounts.ready().map((a) => a.account.id)]);         // the new stream says what is ringing for each
   closeFeed();
   app.side = null;
   feedSeen = false;

@@ -332,3 +332,8 @@ html.narrow .wide-only, html.narrow .org-person > .dim { display: none; }
 .org-event { display: flex; gap: 16px; padding: 5px 0; font-size: 14px; line-height: 1.45; }
 .org-event > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .org-event time { flex: none; color: var(--text-muted); font-size: 12.5px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+/* The days of an account's quiet hours (loudness.js). */
+.day-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.day-chips .chip { min-width: 44px; padding: 0 8px; justify-content: center; }
+html.narrow .hub-row > .day-chips { justify-content: flex-start; }

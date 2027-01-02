@@ -20,7 +20,7 @@ import { mayRing } from './notify.js';
 import { EmojiFinder, nameFor } from './emoji-find.js';
 import { packDialog, stickerDialog } from './stickers.js';
 import * as prefs from './prefs.js';
-import { as, onSwitch } from './whose.js';
+import { account, as, onSwitch } from './whose.js';
 import { EMPTY as NO_CUSTOM, documentFor, drawChat, drawnFrom, hasStandard, needs } from './tab/document.js';
 
 // Files of Beetle's own the frame is made of. A fetch that failed is not kept: a deploy answers
@@ -806,7 +806,6 @@ onSwitch(() => {
   onScreen = null;
   for (const t of scheduled.values()) clearTimeout(t);
   for (const k of [ahead, photos, scheduled, running, again, unasked, typed, previews, declined]) k.clear();
-  for (const o of [...offers.values()]) o.drop();
   keptFor = '';
   stopped = false;
   noDraftsUntil = 0;
@@ -2082,16 +2081,16 @@ export const onCall = () => !!calling && !calling.over();
 // call: placed ('call'), answered ('answer'), joined ('join') or moved here ('move'). The yes is kept by call-notice.js.
 // `gone`: aborted when the call stops ringing (one being answered) or is given up (one being placed),
 // which puts the notice away.
-function recordingNotice(s, how, gone = null) {
-  if (notice.agreed()) return Promise.resolve(true);
+function recordingNotice(s, how, gone = null, me = account()) {
+  if (notice.agreed(me)) return Promise.resolve(true);
   if (gone?.aborted) return Promise.resolve(false);
   return modal({
     title: how === 'move' ? 'Move the call here' : how === 'join' ? `Join the call in ${s.displayName}` : `${how === 'answer' ? 'Answer' : 'Call'} ${s.displayName}`,
     body: (done) => {
       gone?.addEventListener('abort', () => done(undefined), { once: true });
-      return [notice.before() ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
+      return [notice.before(me) ? h('p', {}, CHANGED) : null, ...TEXT.map((t) => h('p', { class: 'lead' }, t))];
     },
-    actions: [{ label: 'Not now' }, { label: `Agree and ${how}`, kind: 'primary', run: () => { notice.agree(); return true; } }],
+    actions: [{ label: 'Not now' }, { label: `Agree and ${how}`, kind: 'primary', run: () => { notice.agree(me); return true; } }],
   }).then((v) => v === true);
 }
 
@@ -2905,7 +2904,20 @@ async function openCall(s, base, viaInterface, answer = null, withVideo = false)
 // Answer, and a soft ring while it waits, as on Signal. Answering opens the call screen, joined.
 // One banner a call. It goes when the call stops ringing here (answered or declined on another
 // device, or given up on), and after a while in any case.
-const ringing = new Map();                         // ringid -> { drop() }
+// A ring belongs to an account: the page's own, or another one that is signed in here (`of`). Those go on while the page goes
+// over from one to the other, and say whose they are as long as there are several.
+const ringing = new Map();                         // "c:alex.acme <ringid>" -> { of, ringid, tell(), drop() }
+const at = (ringid, of) => `${of} ${ringid}`;
+let hosts = { to: () => {}, place: () => '' };      // told by app.js: `to(id)` has the page go over to that account, `place(id)` what it is called
+export const accountsAre = (what) => { hosts = what; };
+// The page's account is the one the call is for, before anything is said to Ring. Another call ends first: it is one at a time.
+async function goAs(of) {
+  if (!of || of === account()) return;
+  placing?.abort();
+  placing = null;
+  if (onCall()) calling.end();
+  await hosts.to(of);
+}
 const declined = new Set();                        // invitations declined here: never shown again, as Ring takes a moment to hear of it
 let ringStack = null;
 let ringInset = 0;                                 // how far down the window the banners reach (0: none up)
@@ -2940,9 +2952,9 @@ function banners() {
 
 // The ring: three rising notes, again every few seconds, while any banner is up. A page nobody has
 // pressed anything on yet may not make a sound: the banner says it alone.
-function ringtone(on) {
-  if (!on) { if (!ringing.size) { chime?.stop(); chime = null; } return; }
-  if (chime || !mayRing()) return;           // it rings where they are (web/notify.js)
+function ringtone() {
+  if (![...ringing.values()].some((r) => mayRing(r.of))) { chime?.stop(); chime = null; return; }       // it rings where they are (web/notify.js)
+  if (chime) return;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx || navigator.userActivation?.hasBeenActive === false) return;
   const ctx = new Ctx();
@@ -2965,11 +2977,13 @@ function ringtone(on) {
 // `c`: { ringid, invitation, expires_in_ms, from: { id, uuid, kind, name, pfp }, group?, count?,
 // others? }, as the host's feed says it (server/ringing.js). A call of several has `group`, and
 // `others`: who else is on it or rung for it ({ id, name }), the first 20 of `count`. The feed says it
-// again as that changes.
-export function ringIn(c) {
+// again as that changes. `of`: the account that is called.
+export function ringIn(c, of = account()) {
   const ringid = c?.ringid;
   if (!ringid || calling?.ringid?.() === ringid || declined.has(c.invitation)) return;
-  if (ringing.has(ringid)) { ringing.get(ringid).tell(c); return; }
+  const key = at(ringid, of);
+  if (ringing.has(key)) { ringing.get(key).tell(c); return; }
+  const place = hosts.place(of);
   const from = c.from || {};
   const who = { id: from.id || '', uuid: from.uuid || '', displayName: from.name || from.id || 'Someone', pfp: from.pfp || null };
   const stack = banners();
@@ -2984,7 +2998,7 @@ export function ringIn(c) {
   const say = h('span', { class: 'ringing-say', role: 'alert' });
   const node = tint(h('div', { class: 'ringing', role: 'group' },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), what),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), what),
     say, decline, answer, seen), who);
   // Who is calling, and what: a call, or a group call with the others named (people by their first
   // name, the first 20 in full in its tooltip, then how many more).
@@ -2995,7 +3009,7 @@ export function ringIn(c) {
     const text = !r?.group ? (r?.video ? 'Video call' : 'Calling…') : `${r.video ? 'Group video call' : 'Group call'}${short.length ? ` with ${listOf(short, total)}` : ''}`;
     if (what.textContent !== text) what.textContent = text;
     if (others.length) what.title = `Group call with ${others.map((o) => o.name).join(', ')}${total > others.length ? ` and ${total - others.length} more` : ''}`; else what.removeAttribute('title');
-    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}`;
+    const kind = `${r?.group ? (r.video ? 'Group video call' : 'Group call') : r?.video ? 'Video call' : 'Call'} from ${who.displayName}${place ? `, ${place}` : ''}`;
     node.setAttribute('aria-label', kind);
     if (say.textContent !== kind) say.textContent = kind;
     // Two ways to take a video call: with video, or with sound only.
@@ -3009,13 +3023,15 @@ export function ringIn(c) {
   const expiry = setTimeout(() => me.drop(), (Number.isFinite(left) && left > 0 ? Math.min(left, 120000) : 60000) + 3000);
   const stopped = new AbortController();     // the recording notice, if it is up for this call, goes with it
   const me = {
+    of,
+    ringid,
     tell,
     drop() {
       clearTimeout(expiry);
-      if (ringing.get(ringid) !== me) return;
-      ringing.delete(ringid);
+      if (ringing.get(key) !== me) return;
+      ringing.delete(key);
       stopped.abort();
-      ringtone(false);
+      ringtone();
       // The keyboard, if it was on the banner, goes back to where it was before.
       if (node.contains(document.activeElement)) giveBack(ringBack, node);
       node.classList.add('leaving');
@@ -3024,9 +3040,9 @@ export function ringIn(c) {
       setTimeout(gone, 220);
     },
   };
-  ringing.set(ringid, me);
+  ringing.set(key, me);
   stack.append(node);
-  ringtone(true);
+  ringtone();
 
   let deciding = false;
   async function pick(yes, withVideo = false) {
@@ -3034,29 +3050,29 @@ export function ringIn(c) {
       if (c.invitation) declined.add(c.invitation);
       if (declined.size > 50) declined.delete(declined.values().next().value);
       me.drop();
-      api(`${callAt(ringid)}/decline`, { method: 'POST', body: { invitation: c.invitation || null } }).catch(() => {});
+      api(`${callAt(ringid)}/decline`, { method: 'POST', body: { invitation: c.invitation || null }, as: of, device: true }).catch(() => {});
       return;
     }
     if (deciding) return;
     const opener = ringBack;                  // the call gives the keyboard back there
     // The recording notice first, the first time: the call keeps ringing while it is asked.
     deciding = true;
-    const agreed = await recordingNotice(who, 'answer', stopped.signal);
-    deciding = false;
-    if (!agreed || ringing.get(ringid) !== me) return;          // not now, or it stopped ringing meanwhile
+    const agreed = await recordingNotice(who, 'answer', stopped.signal, of);
+    if (!agreed || ringing.get(key) !== me) { deciding = false; return; }          // not now, or it stopped ringing meanwhile
+    await goAs(of);
     // The call screen opens, taking the keyboard from the banner, and the banner goes, both before Ring
     // is heard from again: its word that the call was answered (here) may come back before the answer does.
     openCall(who, null, false, { ringid, invitation: c.invitation, opener }, withVideo);
     me.drop();
   }
 }
-export function ringGone(ringid) { ringing.get(ringid)?.drop(); }
+export function ringGone(ringid, of = account()) { ringing.get(at(ringid, of))?.drop(); }
 
 // ---------- a call sent to this device ----------
 // They are on it on another of their devices and sent it here: a banner like the one of a call coming in, silent, as
 // it is they who asked. It goes when the offer is over: taken, turned down, taken back, or after a minute.
 // `o`: { ringid, with, group?, count?, from, expires_in_ms } (server/oncall.js).
-const offers = new Map();                          // ringid -> { drop() }
+const offers = new Map();                          // ringid -> { of, drop() }
 export const isAsked = (ringid) => offers.has(ringid);
 export function offerIn(o, here, me) {
   if (!o?.ringid) return;
@@ -3066,16 +3082,17 @@ export function offerIn(o, here, me) {
   const who = { id: o.with?.id || '', uuid: o.with?.uuid || '', displayName: o.with?.name || 'Your call', pfp: o.with?.pfp || null };
   const stack = banners();
   if (!stack.contains(document.activeElement)) ringBack = document.activeElement;
+  const place = hosts.place(me);
   const text = `Take your call here?`;
   const node = tint(h('div', { class: 'ringing', role: 'group', 'aria-label': text },
     h('span', { class: 'call-ring' }, avatar(who)),
-    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName), h('span', {}, text)),
-    h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}`),
-    h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE' }).catch(() => {}); } }, icon('x')),
+    h('span', { class: 'ringing-who' }, h('b', {}, who.displayName, place ? h('span', { class: 'ringing-at' }, ` · ${place}`) : null), h('span', {}, text)),
+    h('span', { class: 'ringing-say', role: 'alert' }, `${text} ${who.displayName}${place ? `, ${place}` : ''}`),
+    h('button', { class: 'btn later', type: 'button', title: 'Not here', 'aria-label': 'Not here', onclick: () => { drop(); api(`${callAt(o.ringid)}/send`, { method: 'DELETE', as: me, device: true }).catch(() => {}); } }, icon('x')),
     h('button', { class: 'btn answer', type: 'button', title: 'Take the call', 'aria-label': 'Take the call', onclick: () => take() }, icon('phone', 'fill'))), who);
   const left = Number(o.expires_in_ms);
   const expiry = setTimeout(() => drop(), Number.isFinite(left) && left > 0 ? Math.min(left, 60000) : 60000);
-  const mine = { drop };
+  const mine = { of: me, drop };
   const over = new AbortController();              // the recording notice, if it is up for this call, goes with the offer
   let deciding = false;
   async function take() {
@@ -3107,16 +3124,16 @@ export function offerGone(ringid, reason) {
 // The whole set, on every new stream: what is over meanwhile goes.
 export function offersNow(list, me) {
   const now = new Set(list.map((o) => o?.ringid));
-  for (const ringid of [...offers.keys()]) if (!now.has(ringid)) offers.get(ringid).drop();
+  for (const [ringid, o] of [...offers]) if (o.of === me && !now.has(ringid)) o.drop();
   for (const o of list) if (!offers.has(o?.ringid)) offerIn(o, true, me);
 }
-async function agreedTo(who, how, gone = null) {
-  if (notice.agreed()) return true;
+async function agreedTo(who, how, gone = null, me = account()) {
+  if (notice.agreed(me)) return true;
   placing?.abort();
   const asking = new AbortController();            // a call answered meanwhile puts it away, as it does one being placed
   placing = asking;
   gone?.addEventListener('abort', () => asking.abort(), { once: true });
-  const agreed = await recordingNotice(who, how, asking.signal);
+  const agreed = await recordingNotice(who, how, asking.signal, me);
   if (placing === asking) placing = null;
   return agreed && !asking.signal.aborted;
 }
@@ -3137,14 +3154,17 @@ export function callGroup(g, me, seen = false) {
 // where it is while it is asked, and with a no. `gone`: aborted when it is offered here no more.
 export async function moveHere(c, me, opener = document.activeElement, gone = null) {
   const who = { id: c.with?.id || '', uuid: c.with?.uuid || '', displayName: `${c.with?.name || 'Your call'}${c.group && c.count > 0 ? ` and ${c.count} other${c.count === 1 ? '' : 's'}` : ''}`, pfp: c.with?.pfp || null };
-  if (!await agreedTo(who, 'move', gone)) return false;
+  if (!await agreedTo(who, 'move', gone, me)) return false;
+  await goAs(me);
   openCall(who, null, false, { ringid: c.ringid, me, opener });
   return true;
 }
 // A call this page is on went to another of the person's devices (`to`: the Beetle it went to, maybe this one).
 export function callMoved(ringid, device, to) { if (to !== oncall.client && ringid && calling?.ringid?.() === ringid && !calling.over()) calling.moved(device); }
-export function ringsNow(list) {
+export function ringsNow(list, of = account()) {
   const now = new Set(list.map((c) => c?.ringid).filter(Boolean));
-  for (const ringid of [...ringing.keys()]) if (!now.has(ringid)) ringGone(ringid);
-  for (const c of list) ringIn(c);
+  for (const r of [...ringing.values()]) if (r.of === of && !now.has(r.ringid)) r.drop();
+  for (const c of list) ringIn(c, of);
 }
+// Only what is for one of these accounts goes on: the others aren't signed in here any more.
+export function onlyFor(ids) { for (const r of [...ringing.values(), ...offers.values()]) if (!ids.includes(r.of)) r.drop(); }
