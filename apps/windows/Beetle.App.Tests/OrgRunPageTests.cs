@@ -270,6 +270,10 @@ public class OrgRunPageTests : InAcme
         Press(Find<Press>(a.Shell, "leave")!);
         await Until(() => a.Accounts.All.Count == 0, "that they left");
         Assert.Equal("ana", Body(a, "POST", "/api/org/leave").S("handle"));
+        // They wanted that: it is said, and not as something that went wrong.
+        var said = await Comes<TextBlock>(a, "sign-in-said");
+        Assert.StartsWith("You left Acme.", said.Text);
+        Assert.Same(Skin.Second, said.Foreground);
         Proof.Keep(a.Shell, "org-left");
     }, null, t => t.B.On("GET", "/api/org/owners", O(("owners", J.Arr(By("work"))))).On("POST", "/api/org/leave", O(("ok", true))));
 

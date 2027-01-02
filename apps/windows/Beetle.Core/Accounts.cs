@@ -235,12 +235,16 @@ public sealed class Accounts : IDisposable
         _unplaced.Add((ev, whose));
         if (_unplaced.Count == 1) _ = Place();
     }
+    /// <summary>How long after Beetle could not say who it is for it is asked once more.</summary>
+    internal TimeSpan Later { get; set; } = TimeSpan.FromSeconds(2);
     private async Task Place()
     {
         await Read(true);
+        if (_unread) { await Task.Delay(Later); await Read(true); }
         var all = _unplaced.ToList();
         _unplaced.Clear();
-        foreach (var (ev, whose) in all) if (Find(whose) is { } hub) Heard(ev, hub); else _strangers.Add(whose);
+        // Who it is for is still not known when there was no answer: the next one for them asks again.
+        foreach (var (ev, whose) in all) if (Find(whose) is { } hub) Heard(ev, hub); else if (!_unread) _strangers.Add(whose);
     }
 
     private void Heard(J ev, Hub hub)
@@ -387,6 +391,8 @@ public sealed class Accounts : IDisposable
     public DeviceList Device { get; private set; } = new(J.Null);
     private Task? _reading;
     private Hub? _readBy;
+    /// <summary>It could not be read the last time, and may be a moment later.</summary>
+    private bool _unread;
 
     /// <summary>Reads how each of them stands: what is unread, whether it is muted, and what else they could open here.</summary>
     /// <param name="anew">Something was just changed: an answer that is under way is from before that.</param>
@@ -404,6 +410,7 @@ public sealed class Accounts : IDisposable
         try
         {
             Device = new DeviceList(await Now.Api.Get("/api/device/accounts"));
+            _unread = false;
             foreach (var row in Device.Accounts.ToList())
                 if ((_all.FirstOrDefault(h => row.Uuid is not null && h.Session.Current?.Uuid == row.Uuid) ?? Find(row.Id)) is { } hub)
                 {
@@ -418,7 +425,7 @@ public sealed class Accounts : IDisposable
             Changed?.Invoke();
         }
         // A Beetle from before this has no such list, and one that can't be reached is asked again.
-        catch (ApiError) { }
+        catch (ApiError e) { _unread = e.Soft; }
         finally { if (_readBy == by && _reading == mine) _reading = null; }
     }
 

@@ -17,9 +17,9 @@ public sealed class SignInPage : Grid
     }
 
     /// <summary>The only account there was has ended, and why.</summary>
-    internal void Say_(Gone g) => Show(g.Why switch { "ended" or "signed_out" => "You’ve been signed out. Sign in again and you’re back where you were.", _ => string.Join(". ", AccountMenu.Over(g).Title, AccountMenu.Over(g).Words.Split(". ")[0].TrimEnd('.') + ".") });
+    internal void Say_(Gone g) => Show(g.Why switch { "ended" or "signed_out" => "You’ve been signed out. Sign in again and you’re back where you were.", _ => string.Join(". ", AccountMenu.Over(g).Title, AccountMenu.Over(g).Words.Split(". ")[0].TrimEnd('.') + ".") }, plain: g.Why == "left");
 
-    internal void Show(string? problem = null, bool waiting = false, bool finishing = false)
+    internal void Show(string? problem = null, bool waiting = false, bool finishing = false, bool plain = false)
     {
         _body.Children.Clear();
         _body.Children.Add(new Image { Source = Pictures.Decode(Asset("Assets/mark.png"), 200), Width = 84, Height = 84 }.Middle());
@@ -27,7 +27,9 @@ public sealed class SignInPage : Grid
         _body.Children.Add(Text(finishing ? "Signing you in…" : waiting ? "Finish in your browser. You come back here by yourself." : "Your silicons, and everyone you talk to.", 15, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 6, 0, 24));
         if (finishing) { _body.Children.Add(new Dots { HorizontalAlignment = HorizontalAlignment.Center }); return; }
         _body.Children.Add(Btn(waiting ? "Open the browser again" : "Sign in", waiting ? Kind.Second : Kind.Primary, null, () => { SigningIn.Begin(); Show(waiting: true); }).With(b => { b.MinHeight = 44; }).Id("sign-in"));
-        if (problem is not null) _body.Children.Add(Round(Text(problem, 14, Skin.Bad), Skin.BadSoft, 12, new(13, 10, 13, 10)).Pad(0, 12, 0, 0));
+        // That they left is what they wanted: nothing went wrong.
+        if (problem is not null && plain) _body.Children.Add(Text(problem, 14, Skin.Second).With(t => t.TextAlignment = TextAlignment.Center).Pad(0, 12, 0, 0).Id("sign-in-said"));
+        else if (problem is not null) _body.Children.Add(Round(Text(problem, 14, Skin.Bad), Skin.BadSoft, 12, new(13, 10, 13, 10)).Pad(0, 12, 0, 0));
         if (_advanced)
         {
             var box = new Box { Text = Here.Api.Server, Hint = "https://…" };
@@ -40,7 +42,7 @@ public sealed class SignInPage : Grid
             }, true);
             _body.Children.Add(Col(5, Small("Beetle’s address"), box).Pad(0, 18, 0, 0));
         }
-        else _body.Children.Add(Btn("Another Beetle", Kind.Quiet, null, () => { _advanced = true; Show(problem, waiting); }).Middle().Pad(0, 10, 0, 0));
+        else _body.Children.Add(Btn("Another Beetle", Kind.Quiet, null, () => { _advanced = true; Show(problem, waiting, plain: plain); }).Middle().Pad(0, 10, 0, 0));
     }
 
     /// <summary>A file of Beetle's own. Its address names Beetle: a short one is looked for in the program that runs, which in the tests is another.</summary>
