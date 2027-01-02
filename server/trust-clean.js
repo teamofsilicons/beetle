@@ -1,0 +1,56 @@
+// What is kept for a time only, and goes when that is over: looked at each hour. The privacy page says the same numbers
+// (test/trust-pages.test.js compares them).
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from './config.js';
+import * as myData from './my-data.js';
+import * as reports from './reports.js';
+import * as acts from './trust-acts.js';
+import * as leave from './trust-leave.js';
+import * as trust from './trust.js';
+
+const DAY = 86400e3;
+export const KEPT = {
+  trash: 30 * DAY,             // what was removed: a silicon with its folder, chats and log
+  asked: 365 * DAY,            // what silicons asked of a computer (computer.js, log.jsonl)
+};
+const names = (folder) => { try { return fs.readdirSync(folder); } catch { return []; } };
+
+// By the time in its name, and by its own where it says none.
+function trash(at) {
+  const dir = path.join(config.dataDir, 'trash');
+  let n = 0;
+  for (const f of names(dir)) {
+    const when = Number(/-(\d{13})(?:-[a-z]+)?$/.exec(f)?.[1]) || fs.statSync(path.join(dir, f)).mtimeMs;
+    if (at - when > KEPT.trash) { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); n += 1; }
+  }
+  return n;
+}
+function asked(at) {
+  const dir = path.join(config.dataDir, 'records', 'computers');
+  const from = new Date(at - KEPT.asked).toISOString();
+  for (const h of names(dir)) {
+    for (const f of ['log.jsonl.1', 'log.jsonl']) {
+      const file = path.join(dir, h, f);
+      let text;
+      try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+      const lines = text.split('\n').filter(Boolean);
+      const left = lines.filter((l) => { try { return JSON.parse(l).at >= from; } catch { return false; } });
+      if (left.length === lines.length) continue;
+      if (left.length) fs.writeFileSync(file, `${left.join('\n')}\n`, { mode: 0o600 }); else fs.rmSync(file, { force: true });
+    }
+  }
+}
+export async function sweep(at = Date.now()) {
+  const steps = { acts: () => acts.sweep(at), leave: () => leave.sweep(at), copies: () => myData.sweep(at), reports: () => reports.sweep(at), trash: () => trash(at), asked: () => asked(at), away: () => trust.sweep(at) };
+  const out = {};
+  for (const [name, step] of Object.entries(steps)) { try { out[name] = await step(); } catch (e) { console.error(`[beetle] Cleaning up (${name}) went wrong: ${e.message}`); } }
+  return out;
+}
+let timer = null;
+export function start() {
+  if (timer) return;
+  timer = setInterval(() => { sweep(); }, 3600e3);
+  timer.unref();
+  setTimeout(() => sweep(), 60e3).unref();
+}
