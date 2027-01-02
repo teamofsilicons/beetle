@@ -67,3 +67,22 @@ test('an answer that failed can be asked again, while it is the newest', T, asyn
     assert.deepEqual(await win.inFrame('#app', buttons), [false, false]);
   } finally { await win.close(); }
 });
+
+test('a request refused because of a blocked app makes the page look at its account again, without the stream', T, async () => {
+  const win = await open('c:theo.acme');
+  try {
+    await win.until(() => document.querySelector('.foot-me'));
+    const heard = await win.run(async () => {
+      let n = 0;
+      window.addEventListener('beetle:signed-out', (e) => { n += 1; e.stopImmediatePropagation(); }, true);
+      const real = window.fetch;
+      window.fetch = () => Promise.resolve(new Response(JSON.stringify({ error: { code: 'organization_blocks_app', message: 'Not allowed.' } }), { status: 403 }));
+      const { api } = await import('/ui.js');
+      const out = [];
+      for (const [path, how] of [['/api/silicons', {}], ['/api/me', {}], ['/api/silicons', { as: 'c:dev' }]]) { n = 0; await api(path, how).catch(() => {}); out.push(n); }
+      window.fetch = real;
+      return out;
+    });
+    assert.deepEqual(heard, [1, 0, 0], 'not for /api/me, which says it itself, nor for another account');
+  } finally { await win.close(); }
+});

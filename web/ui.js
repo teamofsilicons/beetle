@@ -72,6 +72,8 @@ export async function api(path, { method = 'GET', body, again = false, keepalive
       if (await approving) return api(path, { method, body, again: true, as });
     }
     if (res.status === 401 && path !== '/api/me' && !as && !device) window.dispatchEvent(new Event('beetle:signed-out'));
+    // Its organization doesn't allow an app Beetle needs: the account waits, as when the live stream says it.
+    if (res.status === 403 && path !== '/api/me' && !as && !device && data?.error?.code === 'organization_blocks_app') window.dispatchEvent(new Event('beetle:signed-out'));
     if (res.status === 403 && !as && !device && WAITS.has(data?.error?.code)) window.dispatchEvent(new Event('beetle:waits'));
     throw new ApiError(res.status, data);
   }
