@@ -433,6 +433,7 @@ export default function routes(on, { bring }) {
   on('DELETE', '/api/org/members/:uuid/sign-ins', ({ session, params }) => signOut(session, params.uuid));
   on('DELETE', '/api/org/members/:uuid/sign-ins/:id', ({ session, params }) => signOut(session, params.uuid, params.id));
   on('GET', '/api/org/sign-ins', ({ session }) => {
+    here(session);
     may.need(session, 'security');
     const s = seen(session);
     return { people: s.people.map((p) => ({ uuid: p.uuid, id: p.id, name: p.name, pfp: realPhoto(p.pfp), role: roleOf(p), may_sign_out: mayEnd(session, p), items: signInsOf(p.uuid).map(open) })).filter((p) => p.items.length).sort((a, b) => a.name.localeCompare(b.name)) };

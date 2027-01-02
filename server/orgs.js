@@ -158,11 +158,30 @@ function take(session, view) {
   };
   c.looks[org.org_id] = look;
   c.standings[me] = standing;
+  const others = all ? theOthers(org.org_id, look, me) : [];
   save();
   if (had && roleOf(had) !== roleOf(standing)) say({ org: org.org_id, change: 'standing', uuid: me });
   else if (had && JSON.stringify([had.teams, had.team_admin, had.state]) !== JSON.stringify([standing.teams, standing.team_admin, standing.state])) say({ org: org.org_id, change: 'standing', uuid: me });
+  for (const uuid of others) say({ org: org.org_id, change: 'standing', uuid });
   if (!was || was.name !== look.name || was.logo_url !== look.logo_url) say({ org: org.org_id, change: 'profile' });
   return { view, standing };
+}
+// An admin sees what everybody is: it holds for who is signed in here at once, and not only as each asks again. Somebody who isn't
+// among them any more is asked about before their next step. Answers whose standing is another one now.
+function theOthers(org, look, me) {
+  const out = [];
+  for (const s of Object.values(copies().standings)) {
+    if (s.org_id !== org || s.uuid === me) continue;
+    const p = look.people[s.uuid];
+    if (!p) { s.at = Math.min(s.at, Date.now() - STALE); continue; }
+    const teams = Object.values(look.teams);
+    const now = { owner: p.owner, admin: p.admin, manage_admins: p.manage_admins, teams: teams.filter((t) => t.members.includes(p.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(p.uuid)).map((t) => t.id) };
+    const as = (x) => JSON.stringify([x.owner, x.admin, x.manage_admins, [...x.teams].sort(), [...x.team_admin].sort()]);
+    if (as(s) === as(now)) continue;
+    Object.assign(s, now);
+    out.push(s.uuid);
+  }
+  return out;
 }
 const roleOf = (s) => (s?.owner ? 'owner' : s?.admin ? 'admin' : 'member') + (s?.manage_admins ? '+' : '');
 
@@ -195,14 +214,15 @@ export function load(session) {
   return work;
 }
 
-// Before a request of a work account is answered: what they are is known. Waits only when nothing is, or it is old.
-export async function ready(session) {
+// Before a request of a work account is answered: what they are is known. Waits only when nothing is, or it is old. `now`: what is
+// asked for is the organization itself, so it is read as it is now.
+export async function ready(session, { now: page = false } = {}) {
   if (!on() || !isWork(session)) return;
   const s = copies().standings[session.account.uuid];
   const age = s ? Date.now() - s.at : Infinity;
-  if (age < FRESH) return;
+  if (age < (page ? RECENT : FRESH)) return;
   const work = load(session);
-  if (age < STALE) { work.catch(() => {}); return; }
+  if (age < STALE && !page) { work.catch(() => {}); return; }
   const late = new Promise((r) => { setTimeout(r, s ? 3000 : 8000).unref(); });
   try { await Promise.race([work, late]); } catch (e) {
     if (e.code === 'not_in_organization') throw e;      // the rest is said by what needs it
@@ -246,9 +266,9 @@ export function person(org, who) {
   return { uuid: m.uuid, id: m.id, owner: m.owner, admin: m.admin, manage_admins: m.manage_admins, teams: teams.filter((t) => t.members.includes(m.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(m.uuid)).map((t) => t.id) };
 }
 
-// Something changed through Beetle: the next look is a new one, and whoever has Beetle open hears of it.
+// Something changed through Beetle: the next look is a new one, and whoever has Beetle open hears of it. `by` has seen it already.
 export function changed(org, change, { by } = {}) {
-  for (const s of Object.values(copies().standings)) if (s.org_id === org && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
+  if (change !== 'settings') for (const s of Object.values(copies().standings)) if (s.org_id === org && s.uuid !== by && s.at > Date.now() - FRESH) s.at = Date.now() - FRESH;
   say({ org, change, by });
 }
 // Somebody has another handle from now on: their sign-ins, and what goes by their id, follow.

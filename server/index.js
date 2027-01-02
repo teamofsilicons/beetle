@@ -24,6 +24,7 @@ import * as people from './people.js';
 import * as deviceAccounts from './device-accounts.js';
 import registerOrgs from './routes-orgs.js';
 import * as activity from './org-activity.js';
+import './org-news.js';                     // what open pages hear of an organization
 import { mindOptions } from './model-options.js';
 import * as blocked from './blocked.js';
 import registerChat from './routes-chat.js';
@@ -314,7 +315,9 @@ function useGiven(use) {
 // Who made an organization's silicon, by what never changes; `as`: the admin it was made in the name of, when they may not make one there themself.
 const makerOf = (session, as = null) => ({ uuid: session.account.uuid, id: session.account.id, name: session.account.display_name || session.account.id, ...(as ? { as } : {}) });
 
-on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origin }) => {
+// 202 when it became a question to the owners and admins: { request: { id, state } }.
+const orAsked = (fn) => async (ctx) => { const out = await fn(ctx); if (out?.request) ctx.res.statusCode = 202; return out; };
+on('POST', '/api/silicons', orAsked(siliconRequests.making(async ({ body, session, origin }) => {
   const key = toMake(session);
   const handle = handleFor(session, body.handle);
   if (!handle) throw bad('An id is 3 to 30 lowercase letters, numbers, hyphens or underscores.');
@@ -353,6 +356,8 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
       made = await accounts.createSilicon(session, { sid: `si:${handle}`, displayName, timezone: body.timezone, teams: use?.teams, pfpUrl: /^https:/.test(photo.pfp) ? photo.pfp : null });
     } catch (e) {
       fs.rmSync(path.join(photoDir, photo.pfpFile), { force: true });
+      // The admin in whose name they may make silicons is signed in nowhere: owners and admins are asked instead.
+      if (e.code === 'maker_away') return { request: await siliconRequests.askAsPerson(session, { ...body, handle, displayName, pfpSeed }) };
       throw e;
     }
     const { silicon, stk, as } = made;
@@ -369,7 +374,7 @@ on('POST', '/api/silicons', siliconRequests.making(async ({ body, session, origi
       return withStatus(silicons.load(handle), session);
     }
   }), session.account.id);
-}), { member: true });
+})), { member: true });
 
 // Reuse the account the custodian reviewed. A silicon already here keeps its whole record and Home.
 on('POST', '/api/silicons/adopt', (ctx) => adopt(ctx), { member: true });
@@ -964,7 +969,7 @@ async function handle(req, res) {
       auth.touch(session, req);
       session.old = !knowsOrgs(req, url);
       // What they are in their organization is known before anything of it is answered (orgs.js). Signing out needs none of it.
-      if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session);
+      if (!url.pathname.startsWith('/api/auth/') && url.pathname.startsWith('/api/')) await orgs.ready(session, { now: req.method === 'GET' && /^\/api\/org(\/|$)|\/who$/.test(url.pathname) });
     }
     if (route.opts.member) auth.requireMember(session);
     // A route with rawBody reads or streams the upload itself.

@@ -31,6 +31,7 @@
 //   attention { how, rings }                    how this page or app notifies them from now on: `aloud`, `quiet`
 //                                               (shown without sound) or `not`; `rings`: a call sounds here (attention.js)
 //   home                                        what the page shows of their Home changed: it reads it again
+//   org { change }, me, notify { mute, quiet }  an organization's, for apps that know of them (org-news.js)
 //   phone                                       a silicon sent the carbon's phone something, or changed
 //                                               its places or rules: the app reads them again
 // `cid` is the DM conversation, null for a silicon's chat on Beetle's own channel; `key` is the
@@ -158,6 +159,16 @@ export function tell(carbon, event) {
   const hub = hubs.get(carbon);
   if (hub && !hub.closed) { settle(hub); emit(hub, event); }
 }
+
+// Something apps from before organizations don't know: their open pages and apps that do are told.
+export function tellNew(carbon, event) {
+  const hub = hubs.get(carbon);
+  if (hub && !hub.closed) emit(hub, event, (s) => !s.sink && !s.session.old);
+}
+// The accounts that have Beetle open now, of those `which(id)` says yes to.
+export const openOf = (which) => [...hubs.keys()].filter((id) => which(id) && isOpenFor(id));
+// How loud an account is changed: each of its pages is told how to notify them now.
+export const resettle = (carbon) => { const hub = hubs.get(carbon); if (hub && !hub.closed) settle(hub); };
 
 // The list's item `key` as the carbon's pages were last told it, while any are open.
 export function itemOf(carbon, key) {
@@ -355,9 +366,9 @@ function ringSignIns(hub) {
     ...phones.filter((p) => p.wakes).map((p) => ({ session: p.session, about: p.about, open: false })),
   ].filter((x) => ringable(x.session));
 }
-// Whether a page or an app is open with this sign-in now.
 // Whether Beetle is open anywhere for this account now.
 export const isOpenFor = (carbon) => [...hubs.get(carbon)?.streams || []].some((s) => !s.sink && !s.closed);
+// Whether a page or an app is open with this sign-in now.
 export const isOpen = (session) => [...hubs.get(session.account.id)?.streams || []].some((s) => !s.sink && !s.closed && auth.installOf(s.session) === auth.installOf(session));
 // The carbon's phones or pages changed: each that is there has a socket at Ring.
 export function installs(carbon) { if (hubs.get(carbon)?.offRings) ringing.wake(carbon); }

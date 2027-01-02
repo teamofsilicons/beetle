@@ -611,7 +611,7 @@ function inOrg(spec, session) {
   const can = rights.canWith(session, spec);
   if (!rights.isOrg(spec.owner)) return { org: null, can };
   const org = rights.orgIn(spec.owner);
-  return { org: { org_id: org, name: rights.nameOfHome(spec.owner) }, ...(rights.why(session.account, spec) === 'guest' ? {} : { maker: spec.maker ? { id: spec.maker.id, name: spec.maker.name || spec.maker.id } : null }), why: rights.why(session.account, spec), can };
+  return { org: { org_id: org, name: rights.nameOfHome(spec.owner) }, ...(rights.why(session.account, spec) === 'guest' ? {} : { maker: spec.maker ? { id: spec.maker.id, name: spec.maker.name || spec.maker.id, ...(spec.maker.as ? { as: { id: spec.maker.as.id, name: spec.maker.as.name } } : {}) } : null }), why: rights.why(session.account, spec), can };
 }
 
 // What the browser may know about a silicon. Never its key.
