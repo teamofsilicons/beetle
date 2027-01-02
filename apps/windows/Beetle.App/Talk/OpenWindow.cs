@@ -466,7 +466,11 @@ public static class Opening
     public static OpenHost Host => new(Here.Api, Here.Hub.Places);
 
     /// <summary>A link was followed, anywhere in Beetle.</summary>
-    public static void Link(string url) => Here.Do(async () => Go(await Here.Hub.Openings.Of(url), null, () => Web.Open(url)));
+    public static void Link(string url)
+    {
+        if (GroupJoin.Token(url, Here.Api.Base) is { } group) { Here.Shell.Raise(); GroupJoinSheet.Open(group); return; }
+        Here.Do(async () => Go(await Here.Hub.Openings.Of(url), null, () => Web.Open(url)));
+    }
 
     /// <summary>A file of a chat was opened. False when it is nothing Beetle can show itself.</summary>
     public static bool File(Attachment a, Action otherwise)

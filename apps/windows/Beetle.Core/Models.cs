@@ -23,12 +23,13 @@ public sealed record Who(string Id, string Name, string? Pfp = null, string? Kin
     public bool Owner { get; init; }
     public bool Pending { get; init; }
     public bool Deleted { get; init; }
+    public bool Legacy { get; init; }
     /// <summary>In the carbon's contacts, or a silicon of theirs: called by name in a mention. Anyone else by id.</summary>
     public bool Saved { get; init; }
 
     public Who(J j) : this(j.S("id"), j.S("name"), j.So("pfp"), j.So("kind"), j.So("uuid"), j.So("seed"))
     {
-        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted"); Saved = j.B("saved") || j.B("mine");
+        Me = j.B("me"); Owner = j.B("owner"); Pending = j.B("pending"); Deleted = j.B("deleted"); Legacy = j.B("legacy"); Saved = j.B("saved") || j.B("mine");
     }
 
     public J Json => J.Obj(("id", Id), ("name", Name), ("pfp", Pfp), ("kind", Kind),
@@ -350,7 +351,9 @@ public sealed record SiliconSpec(J Raw)
 
 public sealed record ChatInfo(string Id, string Kind, string Title, bool Named, string Description, string? Pfp, List<Who> Members, bool CanManage)
 {
-    public ChatInfo(J j) : this(j.S("id"), j.So("kind") ?? "direct", j.S("title"), j.B("named"), j.S("description"), j.So("pfp"), j.List("members", x => new Who(x)), j.B("canManage")) { }
+    public ChatInfo(J j) : this(j.S("id"), j.So("kind") ?? "direct", j.S("title"), j.B("named"), j.S("description"), j.So("pfp"), j.List("members", x => new Who(x)), j.B("canManage")) => More = GroupMore.Read(j);
+    /// <summary>What a newer Beetle says of a group (GroupRules.cs).</summary>
+    public GroupMore More { get; init; } = GroupMore.None;
 }
 
 /// <summary>What this sign-in can do in a chat, so only what works is offered.</summary>
