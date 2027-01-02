@@ -113,7 +113,7 @@ export const KINDS = [
     { id: 'faith', label: 'I believe in good faith that this use isn’t allowed by the owner, its agent or the law.', tick: true },
     { id: 'right', label: 'What I say here is accurate, and I own the right or act for its owner. I know I can be liable if it isn’t.', tick: true },
   ] },
-  { id: 'other', label: 'Something else', about: 'Anything that breaks our rules or the law', look: 24, settle: 168, words: 'What’s wrong? For this one we need a few words.' },      // `words`: its own line over the field, which then can't stay empty
+  { id: 'other', label: 'Something else', about: 'Anything that breaks our rules or the law', look: 24, settle: 168, words: 'Tell us what’s wrong. A few words are enough.' },      // `words`: its own line over the field, which then can't stay empty
 ];
 export const kindOf = (id) => KINDS.find((k) => k.id === id) || null;
 export const HELP = {

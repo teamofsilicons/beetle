@@ -177,7 +177,7 @@ export function send({ req, session, body }) {
   const seen = trust.unseal('report', body.look);
   if (!seen || Date.now() - seen.at > DAY || (seen.by?.id || null) !== (session?.account.id || null)) throw new HttpError(409, 'look_again', 'Look at what is sent once more.', 'It was some time ago.');
   const words = clean(body.words, 4000);
-  if (kind.words && !words) throw bad('Say what is wrong with it.');
+  if (kind.words && !words) throw bad('We need a few words from you here, so that we know what to look at.');
   const asks = {};
   for (const a of kind.asks || []) {
     const v = body.asks?.[a.id];
