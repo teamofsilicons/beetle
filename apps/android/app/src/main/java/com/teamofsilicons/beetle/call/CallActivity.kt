@@ -126,6 +126,7 @@ import kotlinx.coroutines.delay
  * first, once: the call notice (CallNotice), then the microphone.
  */
 class CallActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
+    override val escLeaves get() = true
     private sealed interface Ask {
         data class Place(val key: String, val title: String, val who: Who, val group: Boolean, val video: Boolean, val account: String) : Ask
         data class Answer(val r: Ringing, val video: Boolean) : Ask

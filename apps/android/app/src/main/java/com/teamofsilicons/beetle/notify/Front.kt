@@ -51,6 +51,11 @@ class Front {
 abstract class FrontWindow : ComponentActivity() {
     /** The account this window belongs to, where it has one of its own. Null: it shows the one that is on screen. */
     internal open val whose: Seat? get() = null
+    /** Esc leaves this window when nothing in it is left to close, as Back does: a call goes on beside it. */
+    protected open val escLeaves: Boolean get() = false
+    val escs by lazy { com.teamofsilicons.beetle.ui.Escs(this, escLeaves) }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean = escs.key(event) || super.dispatchKeyEvent(event)
 
     /** What it belongs to changed while it is in front. */
     protected fun follow() { if (Beetle.front.window.value === this) Beetle.front.follow(whose) }

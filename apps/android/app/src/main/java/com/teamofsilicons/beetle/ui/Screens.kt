@@ -300,6 +300,20 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
     var searching by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val noHome = remember(me, home, silicons) { repo.noHome() }
+    // Esc closed a chat: the list has the focus, on that chat. The arrows go on from there.
+    val closed = remember { FocusRequester() }
+    LaunchedEffect(nav.closed, nav.top) {
+        val key = nav.closed ?: return@LaunchedEffect
+        if (nav.top != Screen.Chats) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        val at = list.layoutInfo
+        if (at.visibleItemsInfo.none { it.key == key }) {
+            // (What may stand over the chats: a few rows, none of them counted here.)
+            rail.items.indexOfFirst { it.key == key }.takeIf { it >= 0 }?.let { list.scrollToItem(it) }
+            androidx.compose.runtime.withFrameNanos { }
+        }
+        runCatching { closed.requestFocus() }
+    }
     val shown = remember(rail, filter) {
         val q = filter.trim().lowercase()
         if (q.isEmpty()) rail.items else rail.items.filter { it.title.lowercase().contains(q) || (it.id ?: "").lowercase().contains(q) }
@@ -379,7 +393,7 @@ fun ChatsScreen(nav: Nav, beside: Boolean = false) {
                             .background(if (dragging || drag.target == key || (beside && nav.stack.getOrNull(1) == Screen.Chat(key))) Ui.accentSubtle else Color.Transparent),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).then(if (nav.closed == key) Modifier.focusRequester(closed) else Modifier)) {
                             ChatRow(item, onLong = { Feel.tick(context); held = key }) {
                                 // Beside an open chat, another one takes its place.
                                 if (reordering) held = key else if (beside && !item.unfinished) nav.openChat(key) else nav.openSilicon(key, item.unfinished)

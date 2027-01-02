@@ -357,6 +357,15 @@ fun ChatScreen(
         recording = false
         if (got != null) m.voice(got.first, got.second, send = action == VoiceAction.Send)
     }
+    // What is picked or held goes as Back does it; a page over this one is asked instead of it.
+    com.teamofsilicons.beetle.ui.OnEsc {
+        when {
+            (!bubble && nav.top != Screen.Chat(key)) || held != null || sel.isNotEmpty() -> false
+            recording -> { finishRecording(VoiceAction.Save); true }
+            m.escape() -> true
+            else -> { if (!bubble) nav.closed = key; false }
+        }
+    }
     // Screen lock/backgrounding keeps the chat composed. Leaving the chat saves the note.
     DisposableEffect(key) {
         onDispose { finishRecording(VoiceAction.Save) }

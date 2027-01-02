@@ -364,6 +364,8 @@ class MainActivity : FrontWindow() {
             }
             return
         }
+        // Brought back from the recent apps, Android gives what it was once opened with: that is done, and Beetle opens with the list.
+        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         // What it opens is one account's: that one is on screen first. Just opening Beetle leaves the one that is.
         whose(intent)?.let { Beetle.front.show(it) }
         val model = model.now
@@ -375,7 +377,6 @@ class MainActivity : FrontWindow() {
         // Shared from another app: to the chat picked in the share sheet's top row, else to "Send to…".
         // Its files are copied into Beetle's storage from this moment (conv/Sharing.kt), while this window holds the leave to read them.
         if (intent != null && ShareIntake.isShare(intent.action)) {
-            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
             val shared = Sharing.receive(this, intent)
             if (shared == null) Toast.makeText(this, "That couldn’t be shared. Try sharing the text or file again.", Toast.LENGTH_LONG).show()
             else model.openShare(shared)
@@ -383,8 +384,8 @@ class MainActivity : FrontWindow() {
         }
         intent?.getStringExtra(CHAT)?.let(model::chat)
         when (val s = Opens.at(intent?.getStringExtra(OPEN))) { null -> {}; is Screen.Chat -> model.chat(s.key); else -> model.open(s) }
-        // From a notification of the phone tools (not when Android brings the window back from recents).
-        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+        // From a notification of the phone tools.
+        if (intent != null) {
             intent.getStringExtra(ACCESS)?.let { id ->
                 // Allow goes on from here; a tap on the notification itself shows the request (AccessPrompt).
                 val answer = intent.getStringExtra(ANSWER)

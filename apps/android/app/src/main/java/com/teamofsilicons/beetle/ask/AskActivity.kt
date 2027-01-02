@@ -120,6 +120,7 @@ import kotlin.math.roundToInt
  * ([ChatScreen] and its [ChatModel]), in a sheet: its whole history, live, with the chat's own composer.
  */
 class AskActivity : com.teamofsilicons.beetle.notify.FrontWindow() {
+    override val escLeaves get() = true
     private val model: AskModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {

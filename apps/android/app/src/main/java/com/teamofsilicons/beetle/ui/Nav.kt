@@ -70,6 +70,9 @@ class Nav(start: Screen = Screen.Chats) {
     val stack = mutableStateListOf<Screen>(start)
     val top: Screen get() = stack.last()
 
+    /** The chat Esc closed last: the list has the focus on it once it is there. */
+    var closed by mutableStateOf<String?>(null)
+
     /** Hears each page as it leaves the stack, however it left. */
     var onGone: ((Screen) -> Unit)? = null
 
@@ -113,6 +116,9 @@ class Nav(start: Screen = Screen.Chats) {
 
     /** What was decided on those pages is done: they aren't there when one comes back. */
     fun begun() { stack.removeAll { it is Begins } }
+
+    /** An account they come back to begins at its list: a chat that was open in it isn't open any more. */
+    fun toList() { if (stack.any { it is Screen.Chat }) while (stack.size > 1) pop(); closed = null }
 
     fun back(): Boolean {
         if (stack.size <= 1) return false

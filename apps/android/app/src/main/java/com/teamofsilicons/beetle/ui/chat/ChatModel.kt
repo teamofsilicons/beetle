@@ -825,6 +825,16 @@ class ChatModel(val key: String) : SeatModel() {
         if (keepAttached { l -> l.filterNot { it == a || (a.local != null && it.local == a.local) } }) a.local?.let { pickedFrom.remove(it); Locals.forget(Beetle.app, it) }
     }
 
+    /** All of them at once, with a way back: until that is gone their copies stay. */
+    private fun takeOut() {
+        val out = attachments.toList()
+        attachments.clear()
+        keepAttached { emptyList() }
+        var back = false
+        com.teamofsilicons.beetle.ui.Told.say(if (out.size == 1) "${out[0].name} is taken out." else "${out.size} files are taken out.", "Undo") { back = true; attachments.addAll(0, out); keepAttached { out + it } }
+        seat.scope.launch { kotlinx.coroutines.delay(12_000); if (!back) out.forEach { a -> a.local?.let { pickedFrom.remove(it); Locals.forget(Beetle.app, it) } } }
+    }
+
     // ADTS is a stream of self-contained frames. Even without MediaRecorder.stop(), all
     // complete frames on disk can play. A recorded note is never sent just because the app closed.
     fun voice(file: java.io.File, durationMs: Long, send: Boolean) {
@@ -987,13 +997,27 @@ class ChatModel(val key: String) : SeatModel() {
             KeyDoes.Up -> chosen = if (chosen <= 0) list.size - 1 else chosen - 1
             KeyDoes.Down -> chosen = (chosen + 1) % list.size
             KeyDoes.Take -> pick(list[chosen])
-            KeyDoes.Close -> {
-                closedAt = beforeCaret()?.lastIndexOf(when (list.first().kind) { "emoji" -> ':'; "command" -> '/'; else -> '@' })
-                suggestions = emptyList()
-            }
+            KeyDoes.Close -> closeOffers()
             KeyDoes.Send -> if (e.repeatCount == 0) send()
         }
         took = e.keyCode
+        return true
+    }
+    /** What is offered under the caret goes, and stays away for this word. */
+    private fun closeOffers() {
+        closedAt = beforeCaret()?.lastIndexOf(when (suggestions.firstOrNull()?.kind) { "emoji" -> ':'; "command" -> '/'; else -> '@' })
+        suggestions = emptyList()
+    }
+
+    /** Esc, in the message box: one thing that is half done goes, as its own button does it. What is typed stays. False: there is none. */
+    fun escape(): Boolean {
+        when {
+            suggestions.isNotEmpty() -> closeOffers()
+            editing != null -> endEdit()
+            reply != null -> cancelReply()
+            attachments.isNotEmpty() -> takeOut()
+            else -> return false
+        }
         return true
     }
     /** The key [key] took, until it is let go. */
