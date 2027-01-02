@@ -1,0 +1,2 @@
+# The server reads these by line: a guide, a page of the terms, a gene. Git on Windows would give them other line endings.
+*.md text eol=lf

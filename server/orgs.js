@@ -22,6 +22,7 @@ export const ORG_ID = /^[a-z0-9_-]{3,30}$/;
 export const FRESH = 60000;                // how long a copy is used without asking
 const RECENT = 10000;                      // how old one may be before a change
 const STALE = 10 * 60000;                  // older than this, a request waits for the answer
+const SLOW = 3000;                         // and so long at most, when there is a copy
 export const KEEP = 24 * 3600000;          // how long the last answer goes on while Organizations is away
 
 // ---------- ids ----------
@@ -59,6 +60,7 @@ const gone = (r) => r.status === 404 || (r.status === 403 && /not a current memb
 export const away = (r) => r.status === 0 || r.status >= 500 || r.status === 429;
 export const unavailable = (org) => new HttpError(503, 'organizations_unavailable', 'Silicon Organizations isn’t answering right now.', `You can chat as always. Changes to ${org ? nameOf(org) : 'your organization'} have to wait.`);
 export const signInAgain = () => new HttpError(409, 'organizations_sign_in', 'To show your organizations, Silicon Accounts asks once more.', 'Sign in again, and allow Silicon Organizations.', { start: '/auth/start?again=1' });
+const failed = new Set();                  // uuids of who asked last without an answer
 // What any other app's token may ask of Organizations (its integration addresses). The rest needs its own.
 const VIA_DM = /^\/orgs\/[^/?]+(\/actions)?$/;
 
@@ -76,6 +78,7 @@ export async function ask(session, method, route, { json, key, body, type, timeo
   };
   let r = await send(false);
   if (r.status === 401) r = await send(true);
+  if (away(r)) failed.add(session.account.uuid); else failed.delete(session.account.uuid);
   if (r.ok) return r.data;
   if (soft) return { refused: r };
   if (away(r)) throw unavailable(orgOf(session.account.id));
@@ -139,6 +142,19 @@ const personOf = (m) => ({
 });
 const teamOf = (t) => ({ id: t.id, name: t.name, description: t.description || '', members: t.members || [], admins: t.admins || [], admin_team: !!t.admin_team });
 
+// Who was in it and isn't any more, for the log and the activity of before: uuid -> { id, name, at }, as long as the log is kept.
+const keep = (l, p, at = now()) => { if (p?.name && keeps(p)) (l.left ||= {})[p.uuid] = { id: p.id, name: p.name, at }; };
+// Whether anything of somebody ({ uuid, id }) may be written down: handed in by routes-trust.js, which knows who was turned away.
+let mayKeep = () => true;
+export const keepsOf = (fn) => { mayKeep = fn; };
+export const keeps = (p) => mayKeep(p);
+export const left = (org, uuid) => look(org)?.left?.[uuid] || null;
+export function pruneLeft(before) {
+  let any = false;
+  for (const l of Object.values(copies().looks)) for (const [uuid, p] of Object.entries(l.left || {})) if (p.at < before) { delete l.left[uuid]; any = true; }
+  if (any) save();
+}
+
 // Takes in what one person saw. Someone who sees everyone replaces the look; anyone else adds what they see to it.
 function take(session, view) {
   const c = copies();
@@ -157,8 +173,10 @@ function take(session, view) {
     org_id: org.org_id, name: org.name || org.org_id, logo_url: org.logo_url || null, created_at: org.created_at || was?.created_at || null, version: org.version ?? null,
     admins_manage_teams: org.admin_team_permissions ? org.admin_team_permissions.enabled !== false : was?.admins_manage_teams ?? true,
     team_permissions: org.admin_team_permissions || was?.team_permissions || null,
-    people, teams: inTeams, at: Date.now(), full_at: all ? Date.now() : was?.full_at || 0,
+    people, teams: inTeams, at: Date.now(), full_at: all ? Date.now() : was?.full_at || 0, left: { ...was?.left },
   };
+  if (all) for (const p of Object.values(was?.people || {})) if (!people[p.uuid]) keep(look, p);
+  for (const m of members) delete look.left[m.uuid];
   const mine = teams.filter((t) => t.members.includes(me));
   // Somebody who sees part says for sure only what they are themself: a team they left isn't theirs any more.
   if (!all) for (const t of Object.values(look.teams)) if (!mine.some((x) => x.id === t.id) && t.members.includes(me)) t.members = t.members.filter((u) => u !== me);
@@ -207,13 +225,15 @@ export function out(session) {
   const org = orgOf(id);
   const had = !!copies().standings[uuid];
   delete copies().standings[uuid];
+  failed.delete(uuid);
   const look = copies().looks[org];
-  if (look?.people?.[uuid]) { delete look.people[uuid]; for (const t of Object.values(look.teams)) t.members = t.members.filter((u) => u !== uuid); }
+  if (look?.people?.[uuid]) { keep(look, look.people[uuid]); delete look.people[uuid]; for (const t of Object.values(look.teams)) t.members = t.members.filter((u) => u !== uuid); }
   save();
   say({ org, change: 'gone', uuid, id, sid: session.sid, had });
 }
 
 const loading = new Map();                 // uuid -> the answer to come
+const asked = new Map();                   // uuid -> since when it is waited for
 // Asks Organizations now, for what this person is and sees. `{ view, standing }`.
 export function load(session) {
   const me = session.account.uuid;
@@ -233,8 +253,9 @@ export function load(session) {
       throw new HttpError(r.status, r.error?.code || 'organizations_error', r.error?.message || 'Silicon Organizations refused that.', r.error?.hint);
     }
     return take(session, got);
-  })().finally(() => loading.delete(me));
+  })().finally(() => { loading.delete(me); asked.delete(me); });
   loading.set(me, work);
+  asked.set(me, Date.now());
   return work;
 }
 
@@ -247,7 +268,7 @@ export async function ready(session, { now: page = false } = {}) {
   if (age < (page ? RECENT : FRESH)) return;
   const work = load(session);
   if (age < STALE && !page) { work.catch(() => {}); return; }
-  const late = new Promise((r) => { setTimeout(r, s ? 3000 : 8000).unref(); });
+  const late = new Promise((r) => { setTimeout(r, s ? SLOW : 8000).unref(); });
   try { await Promise.race([work, late]); } catch (e) {
     if (e.code === 'not_in_organization') throw e;      // the rest is said by what needs it
   }
@@ -267,12 +288,12 @@ export function standing(uuid) {
   const s = copies().standings[uuid];
   return s && Date.now() - s.at < KEEP ? s : null;
 }
-// How good the copy is: 'ok', 'old' (Organizations isn't answering), 'sign_in' (no token to change anything with).
+// How good the copy is: 'ok', 'old' (Organizations didn't answer the last time it was asked, or lets one wait), 'sign_in' (no token to
+// change anything with). A copy that is old because nobody asked is 'ok': the next step asks.
 export function stateOf(session) {
-  const s = copies().standings[session.account.uuid];
-  if (!s) return auth.hasApp(session, APP) || auth.hasApp(session, 'dm') ? 'old' : 'sign_in';
+  const me = session.account.uuid;
   if (!auth.hasApp(session, APP)) return 'sign_in';
-  return Date.now() - s.at > FRESH * 2 ? 'old' : 'ok';
+  return failed.has(me) || Date.now() - (asked.get(me) ?? Infinity) >= SLOW ? 'old' : 'ok';
 }
 export const standings = (org) => Object.values(copies().standings).filter((s) => s.org_id === org);
 export const seenAt = (uuid) => { const s = copies().standings[uuid]; return s ? new Date(s.at).toISOString() : null; };
@@ -303,12 +324,29 @@ export function changed(org, change, { by, known = false } = {}) {
 }
 // Somebody has another handle from now on: their sign-ins, and what goes by their id, follow.
 export const idChanged = (org, uuid, id) => say({ org, change: 'id', uuid, id });
+// Somebody of whom nothing may stay, in any organization (org-forget.js). Answers the names they had.
+export function forgetPerson({ uuid }) {
+  const c = copies();
+  const names = [c.standings[uuid]?.id];
+  delete c.standings[uuid];
+  failed.delete(uuid);
+  mineKept.delete(uuid);
+  for (const l of Object.values(c.looks)) {
+    for (const p of [l.people?.[uuid], l.left?.[uuid]]) if (p) names.push(p.name, p.id);
+    delete l.people?.[uuid];
+    delete l.left?.[uuid];
+    for (const t of Object.values(l.teams || {})) { t.members = t.members.filter((u) => u !== uuid); t.admins = t.admins.filter((u) => u !== uuid); }
+  }
+  save();
+  flush();
+  return names;
+}
 // A person who is out: nothing of them is gone by any more.
 export function forget(uuid) {
   const s = copies().standings[uuid];
   delete copies().standings[uuid];
   const l = s && look(s.org_id);
-  if (l) { delete l.people[uuid]; for (const t of Object.values(l.teams)) { t.members = t.members.filter((u) => u !== uuid); t.admins = t.admins.filter((u) => u !== uuid); } }
+  if (l) { keep(l, l.people[uuid]); delete l.people[uuid]; for (const t of Object.values(l.teams)) { t.members = t.members.filter((u) => u !== uuid); t.admins = t.admins.filter((u) => u !== uuid); } }
   save();
 }
 export { now };
