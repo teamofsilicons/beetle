@@ -106,7 +106,7 @@ their own page. Beetle's list alone decides. Putting a silicon in a team at Sili
 | Change name and photo | yes | yes | no | no | no |
 | Change Beetle's settings for it | yes | yes | no | no | no |
 | See activity | all | all | their teams' members | their own | no |
-| See the organization's log | all | all | their teams' members | no | no |
+| See the organization's log | all | all | their teams' members | their own, without who did it | no |
 | Sign a member out of Beetle | yes | members; admins with "manages admins"; never owners | no | themself | no |
 | Offer ownership, step down, vote an owner out | yes | no | no | no | no |
 | Leave | not the last owner | yes | yes | yes | themself |
@@ -257,7 +257,7 @@ The foot shows the sum of unread of the other accounts as a dot on the photo.
 | State | Text and buttons |
 | --- | --- |
 | The link asks first | The button is **Ask to join**, with a note of up to 200 characters. Then: "We've asked Acme's admins. You'll hear here and by email." **Take it back** |
-| Not let in | **Acme didn't let you in** "If you think that's a mistake, talk to whoever sent you the link." **OK** |
+| Not let in | **Acme didn't let you in** "If you think that's a mistake, talk to whoever sent you the link." **OK**. Shown until they press it. Not who said no, nor why |
 | Waiting, because the maker isn't signed in anywhere | The same page as above. The person isn't told why |
 | Ended, used up, switched off, its maker left | "This link doesn't work any more. Ask whoever sent it for a new one." One text for all four |
 | Already a member | "You're in Acme already." **Open Acme** |
@@ -512,8 +512,8 @@ All in files, as now.
 | `records/silicons/<handle>/spec.json` | adds `owner:"org:acme"`, `maker:{uuid,id,name}`, `use:{who:null\|"everyone"\|"chosen", teams:[id], people:[uuid]}`, `open:false` | Goes with the silicon when it is removed |
 | `records/homes/o_acme.json` | as an individual's | |
 | `orgs/<org_id>.json` | `{v:1, org_id, use:"everyone"\|"chosen", guests:"admins"\|"managers"\|"everyone", rights:{home:{teams,people},usage:{…},configure:{…},make:{teams,people,by:{"<uuid or team>":"<admin's uuid>"}}}, made_at, by}` | Written when something differs from the start values. People by uuid, teams by id |
-| `org-links.json` | `{links:[{id,token,org,by:{uuid,id,name},teams:[],ask,max,used,ends_at,off,made_at,joined:[{uuid,at}]}], asked:[{id,link,who,handle,note,at}]}` | Secret. Links ended over 30 days ago are dropped |
-| `invites.json` | each link adds `ends_at, max, used, ask, off` | Missing means as today: no end, for anyone |
+| `org-links.json` | `{links:[{id,token,org,by:{uuid,id,name},teams:[],ask,max,used,ends_at,off,made_at,joined:[{uuid,at}]}], asked:[{id,link,who,handle,note,at}], no:[{link,uuid,at}]}` | Secret. `no`: who wasn't let in, until they close it, at most 30 days. Links ended over 30 days ago are dropped |
+| `invites.json` | each link adds `ends_at, max, used, ask, off`; `no:[{invite,handle,who:{uuid,id},at}]` as above | Missing means as today: no end, for anyone |
 | `people.json` | `{"<uuid>":{id, file?, chose:"individual"\|"organization"\|"guest"\|null, at}}` | `file` only for a work account: its files go by its uuid, so a new handle keeps them and the old handle's next holder has none of them |
 | `ended.json` | `{"<sign-in's id>":{account, why, at}}` | So a device can say why it was signed out. 30 days |
 | `org-copies.json` | The last answers of Organizations, and `left:{"<uuid>":{id,name,at}}` for each organization | So a restart while it doesn't answer locks nobody out, and the log can name who left. Names of who left: 12 months, as the log |
@@ -669,12 +669,14 @@ Individuals get `can` too, all true but what is for organizations alone. Apps sh
 | `GET /api/orgs/making?key=` | | `{state:"none"\|"pending"\|"complete", …}` as above when complete | |
 | `GET /api/org-invites/:id` | | `Invite` | 404, 403 `other_account` |
 | `POST /api/org-invites/:id/accept` · `/decline` | `{}` | `{org, work_account, next}` · `{ok}` | `link_over`, `handle_taken` |
-| `GET /api/org-links/:token` open to all | | `{org:{org_id,name,logo_url}, by:{name,pfp}, teams:["Design"], ask, ends_at, me:null\|{id, state:"new"\|"member"\|"asked"\|"individual_only", handle:"bea", sign_in?}}` | `link_over`, `too_many` |
+| `GET /api/org-links/:token` open to all | | `{org:{org_id,name,logo_url}, by:{name,pfp}, teams:["Design"], ask, ends_at, me:null\|{id, state:"new"\|"member"\|"asked"\|"no"\|"individual_only", handle:"bea", sign_in?}}` | `link_over`, `too_many` |
 | `GET /api/org-links/:token/handle?handle=bea` | | `{handle, available, why?}` | |
 | `POST /api/org-links/:token/join` | `{handle, note?}` | `{state:"in", org, work_account, next}` or `{state:"asked"}` | `link_over`, `handle_taken`, `already_member`, `individual_only`, `organizations_sign_in` |
-| `DELETE /api/org-links/:token/join` | | takes the question back. `{ok}` | |
+| `DELETE /api/org-links/:token/join` | | takes the question back, or closes a no. `{ok}` | |
 
 `Invite` = `{id, org_id, org_name, logo_url, handle, teams, by:{name}, ends_at, url, accept_url}`; `url` is `…/#/org/invite/<id>`, `accept_url` the page of Silicon Organizations. `teams` and `by.name` can be empty where Organizations doesn't say them to who is invited.
+
+**A no.** Who asked and wasn't let in finds `me.state:"no"` where `"asked"` was: at `GET /api/org-links/:token` for an organization, at `GET /api/invites/:token` for one silicon. It is only *that* it was a no, never who said it or why, and it is at the link they asked by, also when that link ended or was switched off meanwhile. **OK** closes it with `DELETE /api/org-links/:token/join` or `DELETE /api/invites/:token/accept`; then the state is `"new"` again, or the link is over. Reading it doesn't close it, so it survives a reload. It also goes when they ask again or come in, and after 30 days; of a link that was removed nothing is left to show it at. A question they took back themself, or whose link ended before anybody answered, is no `"no"`. Open pages and apps of theirs get `accounts` the moment it is said: whoever shows "You asked to join" or "You asked to talk to Quill" reads the link again then. There is no push for it.
 
 `sign_in` on a link's `me`: this sign-in is from before organizations. It is the address that asks Silicon Accounts once more, before joining.
 
@@ -712,7 +714,7 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | `POST /api/org/silicon-requests` | `ask` | `{name, handle?, about}` → `{id, state:"waiting"}`. Answered in today's `/api/silicon-requests…` by owners and admins |
 | `GET /api/org/guests` · `DELETE /api/org/guests/:id?silicon=` | `settings`, or manages it | → `{guests:[{id,name,pfp,silicon:{handle,name,pfp,seed},by:{uuid,id,name},since}]}` · `{ok}` |
 | `GET /api/org/activity?from=&to=&person=&team=` | by `can.activity` | → `{from, to, people:[{uuid,id,name,pfp,last_seen,days,sent,got,calls,seconds,devices:["mac"],silicons:[{handle,name,sent,got,calls,seconds}]}], by_day:[{day,sent,calls,seconds,people}]}`. Who left keeps their name |
-| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations"}`. `before` is given back as it is; null at the end. Go by it and not by how many lines came: what Beetle and Organizations both noted is there once, so a page can be shorter than `limit`, or empty. Who left keeps their name; one that was never known is "Somebody" |
+| `GET /api/org/log?before=&person=&team=&limit=100` · `/api/org/log.csv` | `activity` all or teams; any member with `person=` their own uuid | → `{items:[{id,at,by,what,about,text,from:"beetle"\|"organizations"}], before, missing?:"organizations", why?:"admins_only"}`. A member reads only lines they did or that are about them. Where somebody else did it, `by` is `{uuid:null,id:null,name:"Somebody"}` and the text says "Somebody signed Theo Park out everywhere.": who it was is for admins. Silicon Organizations may keep its own lines for admins; then `missing` comes with `why:"admins_only"`. `before` is given back as it is; null at the end. Go by it and not by how many lines came: what Beetle and Organizations both noted is there once, so a page can be shorter than `limit`, or empty. Who left keeps their name; one that was never known is "Somebody" |
 | `GET /api/org/owners` | owners; who was offered it | → `{owners:[Member], offers:[{id,to,by,at,mine}], votes:[{id,about,by,yes:[uuid],no:[uuid],needed,of,also_remove,ends_at,mine}]}`. `mine`: offered to me · started by me |
 | `POST /api/org/owners` | owners; `accept` and `decline`: who was offered it | `{do:"offer"\|"accept"\|"decline"\|"step_down"\|"vote"\|"yes"\|"no"\|"cancel", person?, id?, also_remove?}` → the same. `also_remove:false`: the vote takes ownership alone; otherwise they leave the organization too |
 | `POST /api/org/leave` | all | `{handle}` typed to confirm → `{ok, next}` as signing out |
@@ -749,8 +751,9 @@ All need a work account, else 403 `organization_only`. "Who" is the right needed
 | `POST /api/silicons/:h/share` | `{action:"link"}` also takes `ends_at, max, ask, off`. In an organization only with `guests` |
 | `GET /api/silicons/:h/share` | The link's row in `invites` adds `url, by, ends_at, max, used, ask, state`; guests add `by`; `asked:[{id,who,note,at}]` |
 | `POST /api/silicons/:h/share/asked/:id` | `{answer:"yes"\|"no"}` → the same |
-| `GET /api/invites/:token` | Adds `org:{name,logo_url}`, `ask`, `ends_at`, and `me.state:"new"\|"asked"\|"in"` |
+| `GET /api/invites/:token` | Adds `org:{name,logo_url}`, `ask`, `ends_at`, and `me.state:"new"\|"asked"\|"no"\|"in"` ("A no" above) |
 | `POST /api/invites/:token/accept` | May answer `{state:"asked"}` to apps that say `Beetle-Knows: orgs`. To others 409 `ask_first` with a message to open the link in a browser |
+| `DELETE /api/invites/:token/accept` | New. Takes the question back, or closes a no. `{ok}` |
 | `DELETE /api/silicons/:h` | Needs `remove`. `deleteAccount` closes its account at Silicon Organizations |
 | `…/files`, `…/file`, `…/logs…`, `…/minds`, `…/models/now` | Need `manage` or `log`. Opening a work log in an organization is in the log, once in half an hour for each person and silicon |
 
@@ -781,7 +784,7 @@ The same addresses; for a work account they are the organization's Home.
 | `calls` | `for, ringing, on, offers` | Once for each other account, as the stream opens |
 | `me` | | Read `/api/me` again: role, teams, rights or the organization changed |
 | `org` | `change:"profile"\|"members"\|"teams"\|"invites"\|"silicons"\|"settings"\|"owners"` | Read that page again if it is open. `silicons` also comes when somebody asks to talk to one silicon, is answered, or a guest comes or goes: to everybody who may let guests in to it, also in an individual account |
-| `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Accounts are known by `uuid`, as an id can change |
+| `accounts` | | The device's accounts changed: one joined, or its role, its id or its organization's name is another one, or an invitation came: read `/api/device/accounts`. Also when they asked to come in and weren't let in: a page that waits for that reads its link again. Accounts are known by `uuid`, as an id can change |
 | `account.gone` | `for, why:"signed_out"\|"by_admin"\|"removed"\|"left"\|"ended"\|"blocked", name` | That account has ended here. The stream goes on if the account in use hasn't, and closes if it has. What the page shows of it goes. With `blocked` the sign-in is kept, and `accounts` comes once the app is allowed again |
 | `notify` | `for?, mute, quiet` | Changed on another device |
 | `rail` | `item`, as today | Also when a silicon comes into their list: an admin chose them, or they were let in as a guest, by a link, by name or by email. A page that says "You asked to talk to Quill" can go on then |
