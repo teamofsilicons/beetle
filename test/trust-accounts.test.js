@@ -95,8 +95,8 @@ test('a given date under 18: turned away as by Beetle’s own step, and signed o
   assert.deepEqual([no.status, no.body.state, no.body.must], [200, 'away', true]);
   assert.ok(no.body.keep && no.body.words.button && !/\{\w+\}/.test(JSON.stringify(no.body.words)));
   assert.match(no.body.words.text, /in your Silicon Account\. Beetle hasn’t kept it/, 'their account has the date, so the page doesn’t say that nobody does');
-  assert.match(no.body.words.slip, /\[support\] with your id, c:ana/);
-  assert.match(no.body.words.links.support, /^mailto:.+@/);
+  const [, whom] = /Write to \[(\w+)\] with your id, c:ana/.exec(no.body.words.slip);
+  assert.match(no.body.words.links[whom], /^mailto:.+@/, 'and there is somebody to write to');
   assert.equal((await t.call('ana', 'GET', '/api/trust')).status, 401);
   for (let i = 0; i < 40 && leave.list().length; i += 1) await new Promise((r) => { setTimeout(r, 100); });
   assert.ok(!everything().includes(years(15)));

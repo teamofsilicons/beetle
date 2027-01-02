@@ -246,10 +246,12 @@ function awayAnswer(session, req, res, secure, day) {
 const longDay = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 // `on`: the day what they have here goes. They see it, and can get a copy, each time they come back until then.
 const awayWords = (account, on) => {
-  const { text, slip } = markOf(account)?.by === 'accounts' ? words.AWAY.accounts : words.AWAY;
+  const there = markOf(account)?.by === 'accounts';
+  const text = there ? words.AWAY.accounts.text : words.AWAY.text;
+  const slip = there && accountsSupport() ? words.AWAY.accounts.slip : words.AWAY.slip;
   return {
     title: words.AWAY.title, text: [text, ...(on ? [words.AWAY.things.replace('{day}', longDay(on))] : [])].join(' '), slip: slip.replace('{id}', account.id),
-    ...(on ? { copy: words.AWAY.copy, out: words.AWAY.out } : { button: words.AWAY.button }), links: { privacy: `mailto:${contacts().privacy}`, support: `mailto:${accountsSupport()}` },
+    ...(on ? { copy: words.AWAY.copy, out: words.AWAY.out } : { button: words.AWAY.button }), links: { privacy: `mailto:${contacts().privacy}`, ...(accountsSupport() ? { support: `mailto:${accountsSupport()}` } : {}) },
   };
 };
 const ageWords = (account) => { const { why, ...rest } = words.AGE; return { ...rest, why: { link: why.link, text: why.text.replace('{silicons}', orgOf(account.id) ? '' : why.silicons) } }; };
