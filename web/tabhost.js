@@ -4,6 +4,7 @@
 // cannot do from in there is done here for it: files, GIFs, emoji search and the microphone.
 // `shell` is what app.js lends: { me, home, events(handle, fn) → off, go(hash), patch(view),
 // sent(key, entry), back(), find() }, and, when it has them, share(view) and chatInfo(chat).
+import * as measure from './measure.js';
 import { api, apiOfNow, float, h, icon, avatar, groupAvatar, lookOf, tint, menu, oops, toast, modal, confirmBox, syncInert, topLayer, refocus, ApiError } from './ui.js';
 import { savePart, readParts, forgetParts, holdParts } from './draft-media.js';
 import { cardPreview, cardSave, cardWarm } from './preview.js';
@@ -865,7 +866,7 @@ const AGAIN = new Set(['message', 'message.gone', 'receipt', 'turn.end']);
 // What only the chat on screen may ask for: it acts on the page around it, the clipboard or the
 // keyboard. A chat kept alive out of sight still runs (a silicon's own code too), so it is refused
 // there. Sending and uploading go on: a send begun on screen may finish after the carbon moved on.
-const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
+const ON_SCREEN = new Set(['copy', 'settings', 'share', 'chatInfo', 'back', 'find', 'count', 'escape', 'download', 'forward', 'edit', 'deleteMessages', 'inspect', 'react', 'open', 'briefcasePick', 'makeDoc', 'saveLink', 'pin', 'lookIn', 'camera', 'who']);
 
 // "Inspect": one message with everything Beetle and Silicon DM know of it, for finding out why
 // something went the way it did. `shown` is the message as the chat drew it.
@@ -1748,6 +1749,8 @@ function makeTab(shell, box, target) {
     // On a narrow screen: back to the list. Cmd/Ctrl+K in the chat: find another one.
     back: () => { shell.back?.(); return true; },
     find: () => { shell.find?.(); return true; },
+    // A button of the chat was pressed, by the name it has in our code.
+    count: (name) => { if (/^(composer|message|chat)\.[a-z_]{2,20}$/.test(String(name))) measure.control(name); return true; },
     // Esc in the chat: `did` says that it closed something of its own.
     escape: (did) => { shell.escape?.(did === true); return true; },
     // A link, or a file sent here ({ media, name, mime, size }), opened inside Beetle: beside the

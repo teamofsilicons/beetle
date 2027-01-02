@@ -34,6 +34,7 @@ import { addressOf } from './hub-sections.js';
 import { sectionAt } from './org-sections.js';     // and the pages of an organization in it
 import * as orgData from './org-data.js';
 import { footPanel } from './foot.js';
+import * as measure from './measure.js';         // the card for counting, and what is told of this page
 import * as accounts from './accounts-here.js';     // everybody signed in on this device
 import { inviteTo, shareSilicon } from './org-share.js';
 import { inNote, orgTeaser } from './org-join.js';
@@ -207,7 +208,7 @@ function openFeed() {
 }
 // Whether the carbon is using this page, for their other devices to stay quiet meanwhile (web/here.js).
 // Said only on an open feed: its page is what Beetle counts.
-here.start((what) => (feed ? api(`/api/feed/${enc(tabId)}/here`, { method: 'POST', body: what }) : null));
+here.start((what) => (feed ? api(`/api/feed/${enc(tabId)}/here`, { method: 'POST', body: { ...what, notices: notify.isOn() ? 'on' : 'off' } }) : null));
 function closeFeed() {
   clearTimeout(feedTimer);
   feed?.close();
@@ -1249,6 +1250,7 @@ async function switchTo(id, hash = '#/', { leaving = false, moved = false } = {}
   if (id === whose.account()) { if (!moved) go(hash); return undefined; }
   if (tabhost.onCall()) { window.open(whose.pageOf(id, hash), '_blank', 'noopener'); return undefined; }
   if (!leaving) saveSnapNow();
+  measure.leave?.();                                       // what was counted so far goes out for this account
   tabhost.leaving();                                       // what is being typed is kept, and on its way
   whose.be(id);
   if (!moved) history[leaving ? 'replaceState' : 'pushState'](null, '', whose.pageOf(id, hash));     // Back goes to the account before
@@ -1470,18 +1472,18 @@ function renderShell() {
     }
   });
   app.search = search;
-  app.searchToggle = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'Search chats', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'));
+  app.searchToggle = h('button', { 'data-count': 'list.search', class: 'btn ghost icon sm', type: 'button', title: 'Search chats', 'aria-label': 'Search chats', 'aria-keyshortcuts': 'Control+k Meta+k', onclick: findChat }, icon('magnifying-glass'));
   const close = h('button', { class: 'btn ghost icon sm', type: 'button', 'aria-label': 'Close search', onclick: () => { toggleSearch(false); app.searchToggle.focus(); } }, icon('x'));
   const field = h('div', { class: 'side-search', hidden: true }, search, close);
   field.addEventListener('focusout', (e) => { if (!search.value && !field.contains(e.relatedTarget)) toggleSearch(false); });
-  const settings = h('button', { class: 'btn ghost icon sm', type: 'button', 'data-key': 'settings', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': 'Control+, Meta+,', onclick: () => go('#/settings/') }, icon('gear-six'));
-  app.compose = h('button', { class: 'btn ghost icon sm', type: 'button', title: 'New', 'aria-label': 'New', onclick: (e) => composeMenu(e.currentTarget), onpointerenter: warmNew }, icon('plus'));
+  const settings = h('button', { 'data-count': 'settings.open', class: 'btn ghost icon sm', type: 'button', 'data-key': 'settings', title: 'Settings', 'aria-label': 'Settings', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': 'Control+, Meta+,', onclick: () => go('#/settings/') }, icon('gear-six'));
+  app.compose = h('button', { 'data-count': 'list.new', class: 'btn ghost icon sm', type: 'button', title: 'New', 'aria-label': 'New', onclick: (e) => composeMenu(e.currentTarget), onpointerenter: warmNew }, icon('plus'));
   app.list = h('nav', { class: 'side-scroll', 'aria-label': 'Chats', onkeydown: listKeys });
   app.below = h('div', { class: 'side-below', hidden: true });
   app.foot = h('div', { class: 'side-foot' });
   const filterPills = oneLine(h('div', { class: 'side-filter-pills', role: 'toolbar', 'aria-label': 'Chat filters' },
     VISIBLE_FILTERS.map((value) => h('button', {
-      class: 'side-filter-pill', type: 'button', 'data-filter': value,
+      class: 'side-filter-pill', type: 'button', 'data-count': 'list.filter', 'data-filter': value,
       'aria-pressed': String(value === 'all'), onclick: () => pickFilter(value),
     }, FILTERS[value], value === 'requests' ? h('span', { class: 'side-filter-count', hidden: true }) : null))));
   app.side.append(
@@ -1490,7 +1492,7 @@ function renderShell() {
       app.searchToggle, field,
       settings, app.compose),
     h('div', { class: 'side-filter' }, filterPills),
-    app.list, app.below, app.foot, sideGrip());
+    app.list, app.below, measure.card(), app.foot, sideGrip());
   root.replaceChildren(app.side, app.main);
   root.dataset.pane = narrow() && parseRoute().name === 'start' ? 'list' : 'main';   // until the first route says
   celebrate.start(app.side, { narrow, redraw: scheduleSide, work: () => !!app.me?.org });
@@ -2092,6 +2094,28 @@ function parseRoute(hash = location.hash) {
   return { name: 'start' };
 }
 
+// The card for counting stands above the foot of the list, and what is told of this page goes by names of our own.
+let measuring = false;
+function counting() {
+  if (app.me.host.dev) return;
+  if (measuring) { measure.read().catch(() => {}); return; }
+  measuring = true;
+  measure.start({ busy: () => tabhost.onCall() || !!topLayer() || hub.on || begin.on });
+  measure.time('start', performance.now());
+}
+const PAGES = { list: 'chats', new: 'new_silicon', invite: 'invite', join: 'join', group: 'group_info', begin: 'start' };
+const MAKING = { make: 'org_new', join: 'join', invited: 'invite' };
+const IN_SETTINGS = { home: 'home', computer: 'settings_device', org: 'organization', 'org-members': 'org_people', 'org-teams': 'org_teams', 'org-silicons': 'org_silicons', 'org-home': 'org_home', 'org-invites': 'org_invites', 'org-activity': 'org_activity' };
+const OF_SILICON = { models: 'silicon_models', dna: 'silicon_dna', apps: 'silicon_apps', logs: 'silicon_logs', info: 'silicon_info', who: 'silicon_people' };
+const SETTINGS = ['general', 'notifications', 'calls', 'devices', 'silicons', 'storage', 'account', 'privacy', 'updates', 'widgets', 'help'];
+function screenOf(r) {
+  if (r.name === 'silicon') return 'chat';
+  if (r.name === 'chat') return itemByCid(r.id)?.kind === 'group' ? 'chat_group' : 'chat_person';
+  if (r.name === 'settings') return OF_SILICON[r.section] || 'silicon_general';
+  if (r.name === 'hub') return IN_SETTINGS[r.section] || (SETTINGS.includes(r.section) ? `settings_${r.section}` : r.section?.startsWith('org') ? 'org_settings' : 'settings');
+  return (r.name === 'begin' && MAKING[r.page]) || PAGES[r.name] || (app.rail.items.length ? 'chats' : 'welcome');
+}
+
 // Which pane a narrow screen shows: the list, or what was opened from it. A wide one shows both.
 function setPane() {
   if (app.side) root.dataset.pane = narrow() && app.route?.name === 'list' ? 'list' : 'main';
@@ -2170,6 +2194,7 @@ async function route({ files } = {}) {
   if (r.replace && location.hash !== r.replace) history.replaceState(history.state, '', r.replace);
   // Settings lies over the window, and so do the pages that fill it. What is under them stays as it is, and is there again
   // when they close.
+  measure.screen(screenOf(r));
   if (overWindow(r)) return r.name === 'begin' ? openBegin(r) : openHub(r);
   if (over()) { hub.shut(); begin.shut(); if (!files && backUnder()) return undefined; }
   under = null;
@@ -2423,6 +2448,7 @@ async function boot(known = null) {
   if (run !== boots) return undefined;
   renderShell();
   dock.start({ root, escape: () => escape(), items: () => app.rail.items, picOf, go, renamed: (key, link) => tabhost.deliver(key, { type: 'card.again', link }), me: () => app.me?.account, resizeSide: () => app.resizeSide() });
+  counting();
   openFeed();
   fresh.then(() => { if (run === boots && app.rail.dm) people.everyone(app.me.account.id).catch(() => {}); });   // who can be mentioned, read before it is asked for
   // What was drawn as if there were a Home with an account in it, or as if there were none, is drawn again once it is known.

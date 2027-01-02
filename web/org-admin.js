@@ -1,5 +1,6 @@
 // What an organization is run with, in Settings: its profile, invitations and links, guests, who is signed in, its owners, and
 // the way out (#/org/profile, invites, guests, security, owners, leave). Its people are in org-people.js, its teams in org-teams.js.
+import { teamSwitch } from './privacy.js';
 import { api, h, icon, menu, modal, oops, orgAvatar, toast } from './ui.js';
 import { act, livePage } from './org-data.js';
 import { bare, faceOf, list, logoPicker, plural } from './org-parts.js';
@@ -129,7 +130,9 @@ export function guestsPage(ctx, box, t) {
 
 export function securityPage(ctx, box, t) {
   const { org, can } = ctx.me;
-  const page = livePage(ctx, pageBox(box), { still: t.still, from: { all: '/api/org/sign-ins', org: '/api/org' }, draw: (d) => {
+  const inner = pageBox(box);
+  box.append(teamSwitch(ctx));
+  const page = livePage(ctx, inner, { still: t.still, from: { all: '/api/org/sign-ins', org: '/api/org' }, draw: (d) => {
     const everyone = async () => {
       const yes = await modal({ title: `Sign everyone out of ${org.name}?`, body: h('p', { class: 'lead' }, 'Everybody but you has to sign in again. What they wrote but didn’t send may be lost.'), actions: [{ label: 'Cancel' }, { label: 'Sign everyone out', kind: 'danger', run: () => api('/api/org/sign-ins', { method: 'DELETE', body: {} }) }] });
       if (!yes) return;

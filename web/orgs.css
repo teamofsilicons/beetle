@@ -352,3 +352,5 @@ html.narrow .hub-row > .day-chips { justify-content: flex-start; }
 .invite-card .they-see { max-width: 46ch; margin: 6px 0; text-align: left; }
 .invite-card .they-see p { color: var(--text-secondary); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
 .invite-note { width: 100%; max-width: 46ch; text-align: left; }
+.team-use { margin-top: 24px; }
+.hub-why { display: block; margin-top: 4px; color: var(--foreground); }
