@@ -1196,10 +1196,16 @@ This is not legal advice, and somebody who knows the law should read this part o
 | --- | --- |
 | Time zone: UTC | Settings → Project → General |
 | IP data capture: discard | Settings → Project → General. PostHog looks up the place first and lets go of the address then. |
-| The GeoIP transformation on, and after it one that drops what is finer than a city: latitude, longitude, accuracy and postal code, on the event and on the person | Data pipeline → Transformations. Tried with one made-up event, which is deleted again. Until this stands, `BEETLE_MEASURE_PLACE` is not set, and no address is sent. |
+| The GeoIP transformation on. After it a second one, *Filter Properties*, that drops what is finer than a city, on the event and on the person. Its list is below. | Data pipeline → Transformations. Until this stands, `BEETLE_MEASURE_PLACE` is not set, and no address is sent. |
 | Session replay, autocapture, heatmaps, web vitals, error tracking: off | Settings, each in its own part |
 | The data processing agreement, signed by somebody who may sign for us | the organization's legal page |
 | Only Beetle's team has access, each with two-step sign-in | the organization's members |
+
+The list for *Filter Properties*:
+
+```text
+$geoip_latitude, $geoip_longitude, $geoip_accuracy_radius, $geoip_postal_code, $set.$geoip_latitude, $set.$geoip_longitude, $set.$geoip_accuracy_radius, $set.$geoip_postal_code, $set_once.$initial_geoip_latitude, $set_once.$initial_geoip_longitude, $set_once.$initial_geoip_accuracy_radius, $set_once.$initial_geoip_postal_code
+```
 
 ### For the privacy policy
 
