@@ -343,7 +343,8 @@ html.narrow .hub-row > .day-chips { justify-content: flex-start; }
 .let-ways .start-way { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; padding: 16px 18px 18px; font-size: 14px; }
 .let-ways .start-way b { font-size: 16px; }
 .let-ways .let-face { grid-row: 1 / span 2; }
-.link-acts { margin: 10px 0 0 -10px; }
+.link-acts { gap: 4px; margin: 8px 0 0 -8px; }
+.link-acts .btn { padding: 0 8px; }
 .link-none { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .invite-org { display: flex; align-items: center; gap: 8px; }
 .invite-org b { color: var(--foreground); font-weight: 500; }

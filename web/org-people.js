@@ -69,11 +69,11 @@ export const kindName = (kind) => KIND[kind]?.[0] || 'Device';
 export function signInRow(i, { end = null } = {}) {
   const [name, mark] = KIND[i.device?.kind] || ['Device', 'globe'];
   const own = i.device?.name?.name || i.device?.name;
-  return h('div', { class: 'hub-row' }, icon(mark, 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, typeof own === 'string' ? own : name), h('small', {}, [i.device?.app ? `Beetle ${i.device.app}` : null, lastHere(i), i.since ? `signed in ${day(i.since, { day: 'numeric', month: 'short' })}` : null].filter(Boolean).join(' · '))), end);
+  return h('div', { class: 'hub-row' }, icon(mark, 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, typeof own === 'string' ? own : name), h('small', {}, [i.device?.app ? `Beetle ${i.device.app}` : null, i.this ? 'This device' : lastHere(i), i.since ? `signed in ${day(i.since, { day: 'numeric', month: 'short' })}` : null].filter(Boolean).join(' · '))), end);
 }
-// `here` says that it is in use now. One's own that is in use may be this very one: that is ended from the account menu.
-export const mayEnd = (ctx, who, i) => who.may_sign_out && !(who.uuid === ctx.me.account.uuid && i.here);
-export const signOutOne = (who, i, done) => act('Sign out', async () => { await api(`/api/org/members/${enc(who.uuid)}/sign-ins/${enc(i.id)}`, { method: 'DELETE', body: {} }); toast(`${who.name} is signed out there.`); done(); }, { name: `Sign ${who.name} out there` });
+// This very one is ended from the account menu.
+export const mayEnd = (who, i) => who.may_sign_out && !i.this;
+export const signOutOne = (who, i, done) => act('Sign out', async () => { await api(`/api/org/members/${enc(who.uuid)}/sign-ins/${enc(i.id)}`, { method: 'DELETE', body: {} }); toast(`${who.me ? 'You’re' : `${who.name} is`} signed out there.`); done(); }, { name: `Sign ${who.me ? 'yourself' : who.name} out there` });
 export async function signOutAll(org, who, done) {
   const yes = await modal({ title: `Sign ${who.name} out everywhere?`, body: h('p', { class: 'lead' }, `${who.name} stays a member and can sign in again right away. To keep ${who.name} out, remove ${who.name} from ${org.name}.`), actions: [{ label: 'Cancel' }, { label: `Sign ${who.name} out`, kind: 'danger', run: async () => { await api(`/api/org/members/${enc(who.uuid)}/sign-ins`, { method: 'DELETE', body: {} }); } }] });
   if (yes) { toast(`${who.name} is signed out everywhere.`); done(); }
@@ -139,7 +139,7 @@ function onePage(ctx, box, t, uuid) {
       person30 ? [head('Last 30 days', more(ctx, 'All', who.me ? '#/settings/privacy' : `#/org/activity/${who.uuid}`)), h('div', { class: 'hub-card org-numbers' }, number(person30.days, person30.days === 1 ? 'day here' : 'days here'), number(person30.sent, person30.sent === 1 ? 'message to silicons' : 'messages to silicons'), number(person30.calls, person30.calls === 1 ? 'call' : 'calls'))] : null,
 
       who.sign_ins ? [head('Signed in on', who.may_sign_out && who.sign_ins.length > 1 && !who.me ? act('Sign out everywhere', () => signOutAll(org, who, page.again), { kind: 'ghost', key: 'out-all' }) : null),
-        who.sign_ins.length ? h('div', { class: 'hub-card' }, who.sign_ins.map((i) => signInRow(i, { end: mayEnd(ctx, who, i) ? signOutOne(who, i, page.again) : null }))) : note('Nowhere now.')] : null,
+        who.sign_ins.length ? h('div', { class: 'hub-card' }, who.sign_ins.map((i) => signInRow(i, { end: mayEnd(who, i) ? signOutOne(who, i, page.again) : null }))) : note('Nowhere now.')] : null,
 
       may ? [head(''), h('div', { class: 'hub-card' },
         h('button', { class: 'hub-row', type: 'button', 'data-changes': '', 'data-key': 'handle', onclick: () => rename(ctx, who, page) }, icon('identification-card', 'hub-lead'), h('span', { class: 'hub-words' }, h('b', {}, 'Change handle'), h('small', {}, `Now ${bare(who.id)}`)), icon('caret-right', 'tail')),

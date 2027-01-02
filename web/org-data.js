@@ -14,6 +14,7 @@ export const keep = (path, v) => { kept.set(path, v); return v; };
 export const read = async (path) => keep(path, await api(path));
 // The feed said so: `what` is "members", "teams", "silicons" … or "me", when it is about this person.
 export const changed = (what) => { for (const fn of [...pages]) fn(what); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) changed('front'); });
 
 export const lines = (n = 4) => h('div', { class: 'hub-card org-lines', role: 'status', 'aria-label': 'Loading' }, Array.from({ length: n }, () => h('div', { class: 'hub-row' }, h('i', {}), h('span', {}))));
 const typing = (box) => { const a = document.activeElement; return box.contains(a) && a.matches('input:not([type="checkbox"], [type="radio"]), textarea') && a.value !== a.defaultValue; };

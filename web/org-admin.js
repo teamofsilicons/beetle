@@ -129,7 +129,7 @@ export function guestsPage(ctx, box, t) {
 
 export function securityPage(ctx, box, t) {
   const { org, can } = ctx.me;
-  const page = livePage(ctx, pageBox(box), { still: t.still, from: { all: '/api/org/sign-ins' }, draw: (d) => {
+  const page = livePage(ctx, pageBox(box), { still: t.still, from: { all: '/api/org/sign-ins', org: '/api/org' }, draw: (d) => {
     const everyone = async () => {
       const yes = await modal({ title: `Sign everyone out of ${org.name}?`, body: h('p', { class: 'lead' }, 'Everybody but you has to sign in again. What they wrote but didn’t send may be lost.'), actions: [{ label: 'Cancel' }, { label: 'Sign everyone out', kind: 'danger', run: () => api('/api/org/sign-ins', { method: 'DELETE', body: {} }) }] });
       if (!yes) return;
@@ -141,9 +141,9 @@ export function securityPage(ctx, box, t) {
       d.all.people.map((p) => [
         h('div', { class: 'org-person' }, faceOf(p, 'sm'), h('button', { class: 'as-link', type: 'button', 'data-key': `p:${p.uuid}`, onclick: () => ctx.go(`#/org/members/${p.uuid}`) }, p.name), p.role === 'member' ? null : h('span', { class: 'dim' }, ROLE[p.role]),
           p.may_sign_out && p.items.length > 1 ? act('Sign out everywhere', () => signOutAll(org, p, page.again), { kind: 'ghost', name: `Sign ${p.name} out everywhere` }) : null),
-        h('div', { class: 'hub-card' }, p.items.map((i) => signInRow(i, { end: mayEnd(ctx, p, i) ? signOutOne(p, i, page.again) : null })))]),
+        h('div', { class: 'hub-card' }, p.items.map((i) => signInRow(i, { end: mayEnd(p, i) ? signOutOne({ ...p, me: p.uuid === ctx.me.account.uuid }, i, page.again) : null })))]),
       can.owners && d.all.people.length > 1 ? [head(''), h('div', { class: 'hub-card' }, h('button', { class: 'hub-row danger', type: 'button', 'data-changes': '', 'data-key': 'everyone', onclick: everyone }, icon('sign-out', 'hub-lead'), words('Sign everyone out…'), icon('caret-right', 'tail')))] : null,
-      note('Which apps people may use is set at Silicon Organizations.'),
+      d.org.apps_url ? [head('Apps'), h('div', { class: 'hub-card' }, h('a', { class: 'hub-row', href: d.org.apps_url, target: '_blank', rel: 'noopener' }, icon('squares-four', 'hub-lead'), words('Which apps people may use', 'Opens Silicon Organizations.'), icon('arrow-square-out', 'tail')))] : note('Which apps people may use is set at Silicon Organizations.'),
     ];
   } });
 }

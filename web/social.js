@@ -1028,8 +1028,8 @@ export async function invitePage(ctx, main, token) {
   sheet(spinner());
   let info;
   try { info = await inviteInfo(token); } catch (e) {
-    const over = e.code === 'link_over' || (e.code === 'invite_gone' && e.hint);
-    return sheet(h('span', { class: 'invite-ic' }, icon('link-break')), h('h1', {}, over ? OVER : 'This invite doesn’t work'), h('p', {}, over ? OVER_TEXT : saying(e)), h('div', {}, way('Back', home, '')));
+    const over = ['link_over', 'invite_gone'].includes(e.code) || e.status === 404;
+    return sheet(h('span', { class: 'invite-ic' }, icon('link-break')), h('h1', {}, over ? OVER : 'That didn’t work'), h('p', {}, over ? OVER_TEXT : saying(e)), h('div', {}, way('Back', home, '')));
   }
   const s = info.silicon;
   const { org } = info;
@@ -1041,8 +1041,20 @@ export async function invitePage(ctx, main, token) {
   if (!info.me) {
     return sheet(pic, h('h1', {}, title), of, h('div', {}, way('Sign in to accept', () => { keepInvite(token); if (ctx.signIn) ctx.signIn(); else window.location.href = '/auth/start'; })));
   }
-  if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can already talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
-  const asked = () => sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, `You’ll hear here as soon as you’re let in.`), h('div', {}, way('OK', home)));
+  if (info.me?.role && !ctx.items?.().some((x) => x.key === `s:${s.handle}`)) Promise.resolve(ctx.refresh?.()).catch(() => {});      // let in just now: into the list
+  if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
+  // Waiting for a yes: looked for while this page is on screen, and the silicon is in the list once it came.
+  const asked = () => {
+    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here as soon as you’re let in.'), h('div', {}, way('OK', home)));
+    const look = async () => {
+      if (!here) return;
+      const now = document.hidden ? null : await inviteInfo(token).catch(() => null);
+      if (!here) return;
+      if (!now?.me?.role) { setTimeout(look, 5000); return; }
+      invitePage(ctx, main, token);
+    };
+    setTimeout(look, 5000);
+  };
   if (info.me.state === 'asked') return asked();
   const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
   const note = info.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to talk to it' }) : null;
