@@ -150,8 +150,10 @@ public class VideoTests
     {
         var b = new RenderTargetBitmap(Math.Max(1, (int)e.ActualWidth), Math.Max(1, (int)e.ActualHeight), 96, 96, PixelFormats.Pbgra32);
         var v = new DrawingVisual();
-        // (Its own place and size: left alone, the brush begins where the first thing is drawn, and the empty ground beside a picture is lost.)
-        using (var d = v.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(0, 0, Math.Max(1, e.ActualWidth), Math.Max(1, e.ActualHeight)) }, null, new(0, 0, e.ActualWidth, e.ActualHeight));
+        // (Its own place and size: left alone, the brush begins where the first thing is drawn, and the empty ground beside a picture is lost.
+        // The brush counts from the corner of what it stands in.)
+        var at = VisualTreeHelper.GetOffset(e);
+        using (var d = v.RenderOpen()) d.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new(at.X, at.Y, Math.Max(1, e.ActualWidth), Math.Max(1, e.ActualHeight)) }, null, new(0, 0, e.ActualWidth, e.ActualHeight));
         b.Render(v);
         return b;
     }
