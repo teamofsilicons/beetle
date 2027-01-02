@@ -68,8 +68,9 @@ test('a member reads how many wait and since when, and nothing else of them', as
     for (const target of ['log?limit=200', 'log?type=opened', 'log?q=report']) assert.deepEqual((await p.get('mia', target)).items.filter((e) => !['in', 'out', 'refused'].includes(e.type)), [], target);
 
     // And in no answer are the words, the numbers of reports, the ids of decisions, or what kind of stop it is.
-    for (const target of ['me', 'now', 'waiting', 'reports', 'decisions', 'leaving', 'people?limit=200', 'machine', 'log?limit=200', ...['june', 'hana', 'kofi', 'gus', 'chika', 'ivo', 'farid'].map((h) => `person?id=c:${h}`)]) {
-      const text = (await p.ask('mia', target)).text;
+    for (const target of ['me', 'now', 'celebrations', 'waiting', 'reports', 'decisions', 'leaving', 'people?limit=200', 'machine', 'log?limit=200', ...['june', 'hana', 'kofi', 'gus', 'chika', 'ivo', 'farid'].map((h) => `person?id=c:${h}`)]) {
+      // That somebody paused a silicon of their own is theirs to do, and no decision of ours.
+      const text = (await p.ask('mia', target)).text.replaceAll('"state":"paused","wanted":false', '');
       for (const s of [WORDS, HIDDEN, 'R-TEST', 'r_00', 'a_00', 'account_', 'silicon_', '"paused"', '"closed"', '"leaving"', 'We paused', 'We closed', 'being deleted']) assert.ok(!text.includes(s) || (s === '"leaving"' && text.includes('"leaving":null')) || (s === '"paused"' && /"paused":\d/.test(text)), `${target} says ${s}`);
     }
   } finally { await p.close(); }

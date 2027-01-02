@@ -66,6 +66,7 @@ hostname; on any other there is none of it. [../docs/admin.md](../docs/admin.md)
 | `admin-trust.js`, `admin-decide.js` | Reports, decisions and who leaves, as the panel shows them; what the team decides about them |
 | `admin-notice.js` | Tells the team on their devices that a report waits |
 | `admin-numbers.js` | The analytics, asked of PostHog |
+| `admin-celebrations.js` | The switches for celebrations, and what stands behind them in the log |
 
 ## Main addresses
 

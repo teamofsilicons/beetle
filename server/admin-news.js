@@ -1,9 +1,10 @@
 // What matters now, for the top of the admin panel's first page: reports that wait, something of Beetle's that fails, a
-// limit that is nearly reached. Most urgent first, and nothing at all while everything is well.
+// limit that is nearly reached, a celebration that is on today. Most urgent first, and nothing at all while everything is well.
 //
-// Each is { key, kind, level: 'bad' | 'warn' | 'note', n, title, text, to, go }: what it is, how many of them (when it is
-// counted), and the page where it is dealt with. A key stays the same while the matter does, so that the page can tell
+// Each is { key, kind, level: 'bad' | 'warn' | 'note', n, title, text, to, go, act }: what it is, how many of them (when it is
+// counted), the page where it is dealt with, and what can be done right there ({ action, target, label }). A key stays the same while the matter does, so that the page can tell
 // something new from something that goes on.
+import * as celebrations from './admin-celebrations.js';
 import { troubles } from './admin-machine.js';
 import * as notice from './admin-notice.js';
 import { long, many } from './admin-people.js';
@@ -69,6 +70,7 @@ export async function news(me, rows) {
   if (!told.some((t) => t.devices)) out.push({ rank: 43, key: 'notice', kind: 'notice', level: 'warn', title: 'Nobody gets a notice when a report comes in', text: told.length ? told.map((t) => `${t.name || 'Somebody who is named for it'} has to sign in to Beetle on a phone first.`).join(' ') : 'Nobody is named for it on the server yet: BEETLE_ADMIN_NOTICES.' });
   if (c.objections) out.push({ rank: 44, key: 'objections', kind: 'objections', level: 'warn', n: c.objections, title: c.objections === 1 ? 'Somebody doesn’t agree with a decision' : `${c.objections} people don’t agree with a decision`, text: 'They wait for our answer.', to: '#/reports/decisions', go: 'Open Decisions' });
   if (c.stuck) out.push({ rank: 45, key: 'stuck', kind: 'stuck', level: 'warn', n: c.stuck, title: `${many(c.stuck, 'account')} could not be deleted`, text: 'Beetle tries again each hour.', to: '#/reports/leaving', go: 'Look at it' });
+  out.push(...celebrations.news().map((n) => ({ rank: 70, ...n })));
   // Who may not read them finds how many there are on one page.
   const way = (n) => (n.to?.startsWith('#/reports') && !reads(me) ? { to: '#/reports', go: 'Open Reports' } : {});
   return out.sort((a, b) => a.rank - b.rank).map(({ rank, ...n }) => ({ ...n, ...way(n) }));

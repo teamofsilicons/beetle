@@ -10,6 +10,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import * as actions from './admin-actions.js';
 import * as door from './admin-auth.js';
+import * as celebrations from './admin-celebrations.js';
 import * as log from './admin-log.js';
 import * as machine from './admin-machine.js';
 import { news } from './admin-news.js';
@@ -57,6 +58,7 @@ const LOOKS = {
   decisions: (q, me) => trusted.decisions(q, me),
   decision: (q, me) => trusted.opened({ id: text(q.id, 40) }, me),
   leaving: (q, me) => trusted.leavings(q, me),
+  celebrations: () => celebrations.look(),
   machine: (q, me) => machine.page(people.everyone(me)),
   numbers: (q) => numbers.part(text(q.part, 20) || 'regulars_now'),
   log: (q, me) => log.read({ all: reads(me), q: text(q.q), home: text(q.home, 90), type: text(q.type, 20), before: text(q.before, 40), limit: whole(q.limit, 1, 200, 50) }),
@@ -102,8 +104,10 @@ function fromHere(req) {
   if (req.headers.origin !== address.origin || (site && site !== 'same-origin')) throw new Said(403, 'origin_not_allowed', 'That did not come from the admin panel.');
 }
 
+// The pictures of celebrations as Beetle shows them, out of web/celebrate. Their address has the version in it.
+const PICTURE = /^\/celebrate\/[a-z0-9-]{1,60}-scene\.svg$/;
 function file(req, res, pathname) {
-  let from = SHARED.has(pathname) ? path.join(config.webDir, SHARED.get(pathname)) : null;
+  let from = SHARED.has(pathname) ? path.join(config.webDir, SHARED.get(pathname)) : PICTURE.test(pathname) ? path.join(config.webDir, pathname) : null;
   if (!from) {
     const name = pathname === '/' ? 'index.html' : pathname.slice(1);
     if (!/^[a-z0-9][a-z0-9-]*\.(html|js|css|svg|png|txt)$/.test(name)) return false;

@@ -34,8 +34,8 @@ async function panel(fill, env = {}) {
     close: async () => { await host.close(); fs.rmSync(data, { recursive: true, force: true }); },
   };
 }
-// What this computer itself is short of is real, and not what is tested here.
-const ours = (news) => news.filter((n) => n.kind !== 'limit');
+// What this computer itself is short of is real, and so is what is celebrated today (admin-celebrations.test.js): not what is tested here.
+const ours = (news) => news.filter((n) => !['limit', 'celebration'].includes(n.kind));
 const keys = (a) => ours(a.news).map((n) => n.key);
 
 test('what matters, the most urgent first, for who may see what', async () => {

@@ -181,6 +181,7 @@ p.pad { padding-block: 12px; }
 .piece-words { flex: 1; min-width: 0; }
 .piece-words p { color: var(--text-secondary); font-size: 14px; }
 .piece-go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.piece .btn:not(.piece-go) { position: relative; z-index: 1; }
 .piece-go .ic { display: none; }
 .piece.came { animation: came 2.4s ease-out; }
 @keyframes came { from { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 3px transparent; } }
@@ -204,6 +205,18 @@ p.pad { padding-block: 12px; }
 .finding > .btn { margin-block: -3px; }
 .finding[data-level="note"] { color: var(--text-secondary); }
 .tell .btn { margin-left: 2px; }
+
+/* ---------- Celebrations ---------- */
+.sheet-celebrations { max-width: 860px; }
+.fest .thing-words p { margin-top: 3px; color: var(--text-secondary); }
+.fest-picture { flex: none; width: 112px; height: 63px; object-fit: cover; border-radius: var(--radius-control); background: var(--surface-muted); }
+.fest.off .fest-picture { opacity: .35; filter: grayscale(1); }
+.fest-off { color: var(--text-muted) !important; font-size: 13.5px; }
+.places { margin-top: 3px; }
+.places summary { color: var(--text-secondary); font-size: 14px; }
+.places p { max-width: 70ch; font-size: 13.5px; }
+.everything { margin: 16px 0; }
+.part-empty { padding: 4px 0; color: var(--text-muted); font-size: 14px; }
 
 /* ---------- one person ---------- */
 .back { display: inline-flex; align-items: center; gap: 4px; margin: -12px 0 12px -4px; color: var(--text-muted); font-size: 13.5px; }
@@ -446,8 +459,9 @@ body:has(#app.in) { overflow: hidden; }
   .who-menu { left: auto; right: 10px; top: 54px; bottom: auto; }
   main { grid-area: main; border-top: 1px solid var(--border); scrollbar-gutter: auto; }
   .nav { grid-area: nav; flex-direction: row; gap: 0; overflow: visible; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--canvas); }
-  .nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; height: 50px; padding: 0; font-size: 11.5px; letter-spacing: 0; }
+  .nav a { flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 2px; height: 50px; padding: 0; font-size: 11.5px; letter-spacing: 0; }
   .nav a .ic { font-size: 21px; }
+  .nav a > span:not(.waits) { white-space: nowrap; }
   .nav a[aria-current] { background: none; }
   .sheet { padding: 20px 16px 40px; }
   .person { grid-template-columns: 34px minmax(0, 1fr) auto 14px; padding-inline: 0; }
@@ -456,6 +470,9 @@ body:has(#app.in) { overflow: hidden; }
   .person-side { grid-column: 3; grid-row: 1; }
   .go { grid-column: 4; grid-row: 1; }
   .piece { gap: 11px; padding: 12px 14px; }
+  .thing.fest { flex-wrap: nowrap; gap: 12px; }
+  .fest .thing-words { flex-basis: 0; }
+  .fest-picture { align-self: flex-start; width: 64px; height: 48px; }
   .piece-go { width: 20px; padding: 0; border: 0; background: none; color: var(--text-muted); box-shadow: none; }
   .piece-go span { display: none; }
   .piece-go .ic { display: inline-grid; }

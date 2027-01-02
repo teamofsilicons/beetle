@@ -1,11 +1,14 @@
 // The first page: what matters now, and nothing of that while all is well; then how many there are, and who needs help.
 // The field to find whoever just wrote to us stays where it is above all that.
+import { changes } from './change.js';
 import { ask, count, el, empty, face, ic, levelIcon, live, many, search, swap, walk, say } from './ui.js';
 import { finding, lastHere, linkTo, names, row } from './rows.js';
 
-const ICON = { safety: 'shield-warning', reports: 'flag', late: 'clock-countdown', again: 'arrow-counter-clockwise', failing: 'plugs', limit: 'gauge', objections: 'chat-circle-text', stuck: 'trash', notice: 'bell-slash' };
-// One thing that matters (server/admin-news.js). The whole of it leads to where it is dealt with.
-const piece = (n, isNew) => el('li', { class: `piece ${n.level} ${isNew ? 'came' : ''}`.trim() }, levelIcon(n.level, ICON[n.kind]), el('div', { class: 'piece-words' }, el('b', {}, n.title), n.text && el('p', {}, n.text)),
+const ICON = { safety: 'shield-warning', reports: 'flag', late: 'clock-countdown', again: 'arrow-counter-clockwise', failing: 'plugs', limit: 'gauge', objections: 'chat-circle-text', stuck: 'trash', notice: 'bell-slash', celebration: 'confetti' };
+// One thing that matters (server/admin-news.js). The whole of it leads to where it is dealt with; what can be done right
+// here is a button of its own.
+const piece = (n, isNew, done) => el('li', { class: `piece ${n.level} ${isNew ? 'came' : ''}`.trim() }, levelIcon(n.level, ICON[n.kind]), el('div', { class: 'piece-words' }, el('b', {}, n.title), n.text && el('p', {}, n.text)),
+  n.act && changes(n.act.label, { ...n.act, done }, { 'aria-label': `${n.act.label}: ${n.title}` }),
   n.to && el('a', { class: 'btn sm piece-go', href: n.to, 'data-key': `piece-${n.key}`, 'aria-label': `${n.go}: ${n.title}` }, el('span', {}, n.go), ic('caret-right')));
 
 export function open(root, { called }) {
@@ -45,19 +48,20 @@ export function open(root, { called }) {
   const draw = (a) => {
     const c = a.counts;
     const list_ = newer(a.news);
+    const waits_ = a.news.some((n) => n.kind !== 'celebration');      // a celebration is nothing that anybody has to do
     if (list_.length) { if (!held) heard(list_); if (main.scrollTop >= 40) tell(list_); else tell([]); } else if (held) tell([]);
     held = false;
     had = new Map(a.news.map((n) => [n.key, n]));
     return [
-      a.news.length ? el('ul', { class: 'news', 'aria-label': 'What matters now' }, a.news.map((n) => piece(n, list_.includes(n))))
-        : el('p', { class: 'all-well' }, ic('check-circle', { solid: true }), a.needs.length ? 'Nothing waits, and everything of Beetle’s works.' : 'Nothing waits, everything works, and nobody needs help.'),
+      !waits_ && el('p', { class: 'all-well' }, ic('check-circle', { solid: true }), a.needs.length ? 'Nothing waits, and everything of Beetle’s works.' : 'Nothing waits, everything works, and nobody needs help.'),
+      a.news.length > 0 && el('ul', { class: 'news', 'aria-label': 'What matters now' }, a.news.map((n) => piece(n, list_.includes(n), () => list.again()))),
       el('p', { class: 'sum' }, [[count(c.all), c.all === 1 ? 'person' : 'people', '#/people'], [count(c.here), 'here now', '#/people?show=here'], [`${count(c.running)} of ${count(c.silicons)}`, 'silicons running', '#/machine'], [count(c.busy), 'at work', '#/machine']].map(([n, words, to]) => el('a', { href: to }, el('b', {}, n), ` ${words}`))),
-      (a.needs.length > 0 || a.news.length > 0) && el('h2', { class: 'part-title' }, a.needs.length ? 'Who needs help' : 'Nobody needs help'),
+      (a.needs.length > 0 || waits_) && el('h2', { class: 'part-title' }, a.needs.length ? 'Who needs help' : 'Nobody needs help'),
       a.needs.length > 0 && el('ul', { class: 'needs' }, a.needs.map((n) => el('li', { class: `need ${n.health}` },
         el('div', { class: 'need-top' }, el('a', { href: linkTo(n.person.id), 'data-key': `need-${n.person.id}` }, face(n.person), names(n.person)), el('span', { class: 'dim' }, lastHere(n))),
         el('ul', { class: 'findings' }, n.findings.map((f) => finding(f, { home: n.person.id, done: () => list.again() }))),
         n.more > 0 && el('a', { class: 'more', href: linkTo(n.person.id) }, `${n.more} more`)))),
-      a.needs.length === 0 && a.news.length > 0 && el('p', { class: 'dim' }, 'Every silicon that should run does, and every Home has an AI account that works.'),
+      a.needs.length === 0 && waits_ && el('p', { class: 'dim' }, 'Every silicon that should run does, and every Home has an AI account that works.'),
       a.more > 0 && el('a', { class: 'more', href: '#/people?show=need' }, `${a.more} more who need help`),
     ];
   };

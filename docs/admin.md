@@ -83,6 +83,7 @@ they chose to send us, and nothing around it. What looks like a key in it is rep
 | One report | The steps in order, what was sent, whom it is about, what was before |
 | Machine | People, Homes, silicons, busy now, memory, disk, load, failed units, errors by kind, services, app versions, pushes |
 | Numbers | Analytics, asked of PostHog |
+| Celebrations | What is on today and in the next 30 days, and the switches: one of them, one country, or all |
 | Log | Every change, every report that was opened, and every sign-in here |
 
 A person is whoever a Home belongs to. `server/admin-whose.js` is the one place that decides that, so an organization
@@ -96,11 +97,24 @@ Looking never starts a Home: what is stopped is shown as stopped, with what was 
 
 Only what is so: a report about a child's safety, new reports and how old the oldest is, one that is late, somebody who asks us to
 look again; something of Beetle's that fails (a service, a unit, silicons that crash in three Homes or more within an hour); a limit that is nearly
-reached; nobody who would hear of a report; an objection; an account that could not be deleted. Each says what it is and leads to where it is dealt
-with. While there is nothing, one line says that and the numbers follow.
+reached; nobody who would hear of a report; an objection; an account that could not be deleted. A celebration that is on today stands last, with its switch
+right there. Each says what it is and leads to where it is dealt with. While there is nothing, one line says that and the numbers follow.
 
 The page renews itself every 20 seconds. What is new isn't pushed in front of somebody who is about to press something, or who is further down: then
 "1 new" beside the title says so and leads there. `server/admin-news.js` decides what matters and in which order.
+
+## Celebrations
+
+What they are and who sees which is in [celebrations.md](celebrations.md). Here they are switched off for everybody, without a release: for when something
+terrible has happened, or when one of them is a mistake.
+
+- **A switch for each**, and for each "Only in" one country. **One for all of them**, everywhere or in one country. One for birthdays as a whole.
+- **How long:** until it is over, or until somebody switches it on again. All of them together stay off until somebody does, unless chosen otherwise.
+- **It counts within a minute** in every open page and app, and survives a restart. The page shows who switched what off, when, until when and why.
+- It goes like every other change: only owners and admins, with a reason and a confirmation, and a line in the log. From the first page it is two presses:
+  what is on today has its switch there.
+- What was switched off as a whole comes back as a whole. The panel says so before.
+- Whose birthday it is, or how many there are, is in no answer. Nothing of this page goes to the analytics.
 
 ## Numbers
 

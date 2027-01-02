@@ -27,6 +27,7 @@ stands after the `#` in the address (`#/people/c:ana`), so a page can be kept as
 | `trust.js` | A report and a decision as they look in a list, the clocks, and what keeps a page from being copied |
 | `machine.js` | The whole machine on one page |
 | `numbers.js`, `draw.js` | The analytics, and the chart |
+| `celebrations.js` | What is on today and what comes, and its switches |
 | `log.js` | What was done, opened and who signed in |
 | `change.js` | The question before every change: whom it is about, what it does, what it interrupts, and why |
 | `fields.js` | What a decision asks for before that: the rule, how long, the words, and how the person will see them |
