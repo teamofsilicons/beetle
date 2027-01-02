@@ -119,7 +119,7 @@ struct ListRow<Leading: View, Trailing: View>: View {
             if Leading.self != EmptyView.self { leading() } else if let icon { PhIcon(icon, size: Fit.pointer ? 18 : 20, tint: danger ? Ui.danger : iconTint) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).type(Txt.body.color(danger ? Ui.danger : Ui.ink))
-                if let detail, !detail.isBlank { Text(detail).type(Txt.small) }
+                if let detail, !detail.isBlank { Text(detail).type(Txt.small).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing()

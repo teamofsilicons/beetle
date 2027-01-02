@@ -225,7 +225,7 @@ struct GroupPage: View {
                 (Text(verbatim: w.label) + Text(verbatim: w.me ? " (you)" : "").foregroundColor(Ui.textMuted)).type(Txt.label).lineLimit(1)
                 if let d = doing?.nilIfBlank { Text(verbatim: d).type(Txt.tiny.color(Ui.green.ink)).lineLimit(1) } else if w.label != w.id { Text(verbatim: w.id).type(Txt.tiny).lineLimit(1) }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if w.owner { Badge("Owner", tone: Ui.blue) }
             if g.busy == w.id { Dots(dot: 4) } else if !w.me || (info.mayManage && w.owner && info.owners > 1) {
                 Menu { choices(w, info) } label: { dots }.plainMenu().fixedSize().tip("More about \(w.label)")
@@ -236,7 +236,7 @@ struct GroupPage: View {
         .contextMenu { choices(w, info) }
     }
 
-    private var dots: some View { PhIcon(Ph.dotsThree, size: 20, tint: Ui.textMuted).frame(width: Fit.clear, height: Fit.clear).contentShape(Rectangle()) }
+    private var dots: some View { PhIcon(Ph.dotsThree, size: 20, tint: Ui.textMuted).frame(width: Fit.clear, height: Fit.clear).contentShape(Rectangle()).aloneInMenu() }
 
     @ViewBuilder private func choices(_ w: Who, _ info: ChatInfo) -> some View {
         if !w.me { Button(w.isSilicon ? "About this silicon" : "About this person") { up = .about(w) } }
@@ -484,13 +484,14 @@ struct GroupWords: View {
                 Button { text = now; writing = true; focused = true } label: {
                     (Text(verbatim: now.isBlank ? empty : now) + Text(verbatim: " ") + Text(Image(systemName: "pencil")).font(.system(size: style.size * 0.66)).foregroundColor(Ui.faint))
                         .type(now.isBlank ? style.color(Ui.textMuted) : style).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12).padding(.vertical, 6).contentShape(Rectangle())
                 }
                 .buttonStyle(RowPress(radius: 10))
                 .tip("Change the \(name.lowercased())")
                 .accessibilityValue(now)
             } else if !now.isBlank {
-                Text(verbatim: now).type(style).multilineTextAlignment(.center).textSelection(.enabled).padding(.horizontal, 12).padding(.vertical, 6)
+                Text(verbatim: now).type(style).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12).padding(.vertical, 6)
             }
         }
         .onChange(of: value) { set = nil }
