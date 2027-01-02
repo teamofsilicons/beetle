@@ -49,9 +49,12 @@ export const TEXT = {
   },
   // For an organization's owner, among its settings: a switch for everyone in it. Off holds for all; on leaves it to each of them.
   organization: {
-    title: 'Let people here share how they use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. Only Beetle’s team sees it, and everyone can turn it off for themself.', more: more('What we see'),
+    title: 'Let people here share how they use Beetle', about: 'Which parts, on what device, and what breaks, so we know what to fix. Never what’s in chats, calls or files. It’s for Beetle’s team, and separate from your Activity page. Everyone can turn it off for themself.', more: more('What we see'),
     on: 'Thank you. It’s up to each person again.', off: 'It’s off for everyone here. We’re deleting what we had.',
   },
+  // After `settings.about`, for a work account. Never "your organization doesn't see it": not this, but its owners and admins have
+  // a page of their own that says when and on what each person uses Beetle there (org-activity.js), whatever this switch says.
+  atWork: 'This is for Beetle’s team. What {organization}’s admins see is separate, and this switch doesn’t change it.',
   // Below `remove` while the switch is off. Something can still be there, when somebody came to a country that asks first.
   removeWhileOff: 'It’s off, so nothing new is added.',
   // When there is no copy: one was made within the hour, it can't be made now, or a browser we have nothing from.
@@ -59,7 +62,8 @@ export const TEXT = {
 };
 // The words of one card. `some`: something was counted before, so a no does not only leave it off.
 export const words = (where, which, some) => { const c = TEXT[where][which]; return some ? { ...c, said: { ...c.said, no: OFF } } : c; };
-export const settings = (on) => (on ? TEXT.settings : { ...TEXT.settings, remove: { ...TEXT.settings.remove, about: TEXT.removeWhileOff } });
+// `org`: the name of the organization, for somebody who works in one.
+export const settings = (on, org = null) => ({ ...TEXT.settings, ...(org && { about: `${TEXT.settings.about} ${TEXT.atWork.replace('{organization}', () => org)}` }), ...(!on && { remove: { ...TEXT.settings.remove, about: TEXT.removeWhileOff } }) });
 
 // ---------- who has to say yes first ----------
 
