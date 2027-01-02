@@ -3056,7 +3056,7 @@ export function routes(on, iface) {
   on('PUT', '/api/phone/attention', ({ session, body }) => setAttention(session, body));
   on('PUT', '/api/phone/devices/:device/spots', ({ session, params, body }) => setSpots(session, decoded(params.device), body));
   on('POST', '/api/phone/near', ({ session, body }) => near(session, body));
-  on('PUT', '/api/phone/devices/:device', ({ session, params, body, req }) => register(session, decoded(params.device), body, req && auth.beside(req)));
+  on('PUT', '/api/phone/devices/:device', ({ session, params, body, req }) => register(session, decoded(params.device), body, auth.beside(req)));
   on('DELETE', '/api/phone/devices/:device', ({ session, params }) => unregister(session, decoded(params.device)));
   on('PUT', '/api/phone/silicons/:h', ({ session, params, body }) => allow(session, decoded(params.h), body.allowed));
   on('PUT', '/api/phone/access/caps/:cap', ({ session, params, body }) => setMode(session, decoded(params.cap), body.mode, askerOf(body)));
