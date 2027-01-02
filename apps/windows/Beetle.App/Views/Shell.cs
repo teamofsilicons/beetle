@@ -68,7 +68,7 @@ public sealed class Shell : Window
         Activated += (_, _) => { Here.Hub.Foreground = true; _ = Here.Hub.Access.Load(); if (Chat is { } c) { c.Chat.Resumed(); Here.Repo.Focus(c.Chat.Key, c.Chat.Cid); Toasts.Clear(c.Chat.Key); } };
         Deactivated += (_, _) => { Here.Hub.Foreground = ChatWindow.AnyActive; if (!Here.Hub.Foreground) Here.Repo.Focus(null, null); };
         SourceInitialized += (_, _) => Native.Frame(this, 0xFAFAFA);
-        void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new(_side.IsVisible ? _side.Width : 0, 68, 0, 0); }
+        void Sides() { _side.Width = ActualWidth < 820 ? 256 : 312; _lines.Margin = new((_side.IsVisible ? _side.Width : 0) + 12, 68, 12, 0); }
         SizeChanged += (_, _) => Sides();
         _side.IsVisibleChanged += (_, _) => Sides();
         Closing += Closes;
@@ -256,19 +256,23 @@ public sealed class Shell : Window
 
     public ISheet Sheet(string title, FrameworkElement content, double width = 440, Action? closed = null)
     {
-        var body = Scroll(content).With(s => s.Margin = new(0, 0, -10, 0));
-        s_pad(content);
         Sheet_ me = null!;
         var name = Ui.Make.Title(title);
-        var card = Round(Col(14, Row(8, name.Grow(), IconBtn("x", "Close", () => me.Close(), 30, Skin.Second)), body.Grow()), Skin.White, 20, new(20, 15, 20, 20), Skin.Line);
-        card.Width = width;
-        card.VerticalAlignment = VerticalAlignment.Center;
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.Margin = new(16, 24, 16, 24);
-        me = Over(card, title, closed);
+        me = Over(Card_(name, content, width, () => me.Close()), title, closed);
         me.Title = name;
         return me;
-        static void s_pad(FrameworkElement c) => c.Margin = new(c.Margin.Left, c.Margin.Top, c.Margin.Right + 10, c.Margin.Bottom);
+    }
+
+    /// <summary>In the middle of the window, and never larger than it: a chat's own can be less wide than a sheet wants to be. What is in it scrolls.</summary>
+    internal static Border Card_(TextBlock name, FrameworkElement content, double width, Action close)
+    {
+        var body = Scroll(content).With(s => s.Margin = new(0, 0, -10, 0));
+        content.Margin = new(content.Margin.Left, content.Margin.Top, content.Margin.Right + 10, content.Margin.Bottom);
+        var card = Round(Col(14, Row(8, name.Grow(), IconBtn("x", "Close", close, 30, Skin.Second)), body.Grow()), Skin.White, 20, new(20, 15, 20, 20), Skin.Line);
+        card.MaxWidth = width;
+        card.VerticalAlignment = VerticalAlignment.Center;
+        card.Margin = new(16, 24, 16, 24);
+        return card;
     }
 
     private Sheet_ Over(FrameworkElement card, string name, Action? closed = null)
@@ -337,9 +341,12 @@ public sealed class Shell : Window
 
     // ---------- lines that come up for a moment ----------
 
+    /// <summary>Long words go on to the next line, and scroll when there are many: three of these fit in the smallest window.</summary>
+    internal static Border Note(string words, string? act, Action? go) => Round(Row(12, Scroll(Text(words, 14, Skin.White)).With(s => (s.MaxWidth, s.MaxHeight) = (460, 96)).Grow(), act is null ? null : Btn(act, Kind.Quiet, null, null).With(b => { b.Hover = Skin.B(0x3a3a3a); b.Down = Skin.B(0x4a4a4a); b.MinHeight = 26; b.Padding = new(8, 0, 8, 0); foreach (var t in ((Flex)b.Content).Children.OfType<TextBlock>()) t.Foreground = Skin.White; b.Click += (_, _) => go?.Invoke(); })), Skin.B(0x1f1f1f), 13, new(15, 9, act is null ? 15 : 8, 9)).With(b => b.Margin = new(0, 6, 0, 0));
+
     private void Line(string words, string? act, Action? go)
     {
-        var line = Round(Row(12, Text(words, 14, Skin.White).AtMost(460), act is null ? null : Btn(act, Kind.Quiet, null, null).With(b => { b.Hover = Skin.B(0x3a3a3a); b.Down = Skin.B(0x4a4a4a); b.MinHeight = 26; b.Padding = new(8, 0, 8, 0); foreach (var t in ((Flex)b.Content).Children.OfType<TextBlock>()) t.Foreground = Skin.White; b.Click += (_, _) => go?.Invoke(); })), Skin.B(0x1f1f1f), 13, new(15, 9, act is null ? 15 : 8, 9)).With(b => b.Margin = new(0, 6, 0, 0));
+        var line = Note(words, act, go);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(line, System.Windows.Automation.AutomationLiveSetting.Polite);
         line.Called(words);
         _lines.Children.Add(line);

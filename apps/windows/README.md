@@ -10,8 +10,8 @@ native bar.
 | --- | --- |
 | `Beetle.Core` | Everything that is not Windows: Beetle's API, models, live events, drafts and the outbox, calls, the rules for jobs and permissions, terminal screens, and what a silicon's `standard` interface (`docs/standard-interface.md`) and widgets say. Plain `net8.0`. |
 | `Beetle.Core.Tests` | Its tests. They run on any computer. |
-| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
-| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, and video calls in theirs. |
+| `Beetle.App` | The app (`Beetle.exe`). `Ui` has the look (Beetle's own menu is `BeetleMenu.cs`, and `Float.cs` says where menus, pickers and tips go), `Talk` the chats, `Views` the pages, `Sys` what is asked of Windows. |
+| `Beetle.App.Tests` | What only Windows can prove: the limits a silicon's programs run in, terminals, other apps' windows, a silicon's panels as they are drawn, documents in their window, video calls in theirs, and that nothing that floats is cut off. |
 | `packaging` | The setup and its checksums (`pack.ps1`), and the proof on a build machine (`prove.ps1`; `update.ps1` for the setup, an update and taking Beetle off). |
 
 ## Build and test
@@ -46,6 +46,15 @@ that run anywhere. The parts are in `Views/SettingsParts.cs`, beside the pages t
 silicon's own. A new setting is a row with a `Mark("name", …)` and a line in `SettingsThings`, so that the search finds it.
 `Shell.Go("settings/<part>")` opens one, and so does `Beetle.exe --go settings/<part>`. The foot of the chat list
 (`Views/FootPanel.cs`) opens Settings where they were last, or where something waits.
+
+## What floats
+
+A menu, a submenu, a picker, a tip: each goes through `Ui/Float.cs`, which gives it the side with room, moves it until all of it is on
+the screen, and makes it smaller when the screen is, so that what is in it scrolls. On Windows each is a window of its own and may leave
+Beetle's: its room is the screen without the taskbar. The sum is in `Beetle.Core/Placing.cs`, the same as the web's (`web/tab/float.js`).
+A new one is `Menu(…).Open(button)`, `row.WithMenu(() => …)` for the right button, or `Float.Open(popup, button, how)`; `PlacingTests` fails
+on one that opens by itself. What lies in the window (`Shell.Sheet`, its notes, `Above` for what is offered over the message box) is never
+larger than the window. `Beetle.App.Tests/FloatTests.cs` opens each kind from a very small window in every corner.
 
 ## Documents
 

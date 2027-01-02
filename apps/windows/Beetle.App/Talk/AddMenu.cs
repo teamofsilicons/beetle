@@ -27,9 +27,10 @@ public static class AddMenu
     }
 }
 
-/// <summary>Holds something right above where it stands, over what is there, and takes no room itself.</summary>
+/// <summary>Holds something right above where it stands, over what is there, and takes no room itself. It is never taller than the window has room there: then what is in it scrolls.</summary>
 public sealed class Above : Canvas
 {
+    private const double Edge = 8, Least = 60;
     private readonly FrameworkElement _what;
     public Above(FrameworkElement what)
     {
@@ -38,5 +39,14 @@ public sealed class Above : Canvas
         SetBottom(what, 0);
         Children.Add(what);
         SizeChanged += (_, _) => _what.Width = ActualWidth;
+        // The room gets less when the window does, and when what is under it grows: several lines are written, a file is added.
+        LayoutUpdated += (_, _) => Fit();
+    }
+
+    private void Fit()
+    {
+        if (!IsVisible || _what.ActualHeight == 0 || Window.GetWindow(this)?.Content is not FrameworkElement all) return;
+        var room = Math.Max(Least, TranslatePoint(new(), all).Y - Edge);
+        if (!(Math.Abs(_what.MaxHeight - room) < 0.5)) _what.MaxHeight = room;
     }
 }
