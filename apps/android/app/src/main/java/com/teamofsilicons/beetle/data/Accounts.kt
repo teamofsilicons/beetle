@@ -194,7 +194,8 @@ class Accounts(private val app: Application, val sessions: Sessions) {
 
     /** It ended without their doing: signed out elsewhere, taken out of the organization. The others stay. */
     fun ended(seat: Seat, why: String) {
-        if (seat !in _all.value) return
+        // (Signed out here, Beetle says so to every window, this one too.)
+        if (seat !in _all.value || seat in leaving) return
         val who = seat.who
         val place = seat.place
         val left = why == "removed" || why == "left"
@@ -214,6 +215,7 @@ class Accounts(private val app: Application, val sessions: Sessions) {
 
     /** Signs them out of this phone, with everything of theirs here. The others stay as they are. */
     suspend fun signOut(vararg gone: Seat) {
+        leaving += gone
         coroutineScope {
             gone.map { seat ->
                 async(seat.bound) {
@@ -226,7 +228,9 @@ class Accounts(private val app: Application, val sessions: Sessions) {
         }
         // (The one on screen last: nobody sees the others come and go.)
         gone.sortedBy { it === _now.value }.forEach { close(it, keepDrafts = false) }
+        leaving -= gone.toSet()
     }
+    private val leaving = HashSet<Seat>()
 
     private fun close(seat: Seat, keepDrafts: Boolean) {
         if (seat !in _all.value) return

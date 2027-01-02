@@ -5,7 +5,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.teamofsilicons.beetle.RealApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -26,7 +26,7 @@ class SwitchingTest : RealApp() {
         val all = open("c:dev.acme", "c:dev")
         see("Acme")
         see("Pebble").performClick()
-        see(hasSetTextAction()).performTextInput("Half a thought")
+        see(hasSetTextAction()).performTextReplacement("Half a thought")
         rest()
         picture("1-chat")
         // (From elsewhere, as a notification would.)
@@ -47,10 +47,10 @@ class SwitchingTest : RealApp() {
     @Test fun `news of the other account is heard, and it signs out alone`() {
         val all = open("c:dev", "c:dev.acme")
         see("Scout")
-        compose.waitUntil(15_000) { all.of("c:dev.acme")!!.me != null }
+        until { all.of("c:dev.acme")!!.me != null }
         val before = all.of("c:dev.acme")!!.unread.value.chats
         ask("POST", "/api/dev/orgs/event", """{"type":"message","account":"c:dev.acme"}""", all.now.value.store.current!!.sid)
-        compose.waitUntil(15_000) { all.of("c:dev.acme")!!.unread.value.chats > before }
+        until { all.of("c:dev.acme")!!.unread.value.chats > before }
         see("unread in your other accounts").performClick(); rest(300)
         picture("4-unread")
         see("Sign out of this account").performClick(); rest(300)

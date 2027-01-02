@@ -76,9 +76,11 @@ abstract class RealApp {
         return compose.onAllNodes(what).let { if (last) it.onLast() else it.onFirst() }
     }
     protected fun see(words: String, last: Boolean = false) = see(hasText(words, substring = true).or(hasContentDescription(words, substring = true)), last = last)
-    protected fun gone(words: String) = compose.waitUntil(15_000) { compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isEmpty() }
+    protected fun gone(words: String) = until { compose.onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isEmpty() }
+    /** Waits for [so], with everything that came meanwhile done. */
+    protected fun until(secs: Long = 15, so: () -> Boolean) = compose.waitUntil(secs * 1000) { compose.waitForIdle(); so() }
     /** Lets pictures come and moving things stand. */
-    protected fun rest(ms: Long = 900) { val until = System.currentTimeMillis() + ms; compose.waitUntil(ms + 5_000) { System.currentTimeMillis() > until }; compose.waitForIdle() }
+    protected fun rest(ms: Long = 900) { val until = System.currentTimeMillis() + ms; until(ms / 1000 + 5) { System.currentTimeMillis() > until }; compose.waitForIdle() }
 
     /** All of the screen, with the sheets and menus over it. */
     protected fun picture(name: String) {

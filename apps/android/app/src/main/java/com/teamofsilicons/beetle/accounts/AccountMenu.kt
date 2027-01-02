@@ -249,13 +249,16 @@ fun SaySheet(icon: String, title: String, text: String, yes: String, onYes: () -
     }
 }
 
+/** An account in a sentence. */
+private fun nameOf(place: String?) = place ?: if (Beetle.accounts.several || Beetle.accounts.gone.value != null) "your individual account" else "Beetle"
+
 /** An account went without their doing: said once, over whatever is on screen. */
 @Composable
 fun GoneSheet() {
     val gone = Beetle.accounts.gone.collectAsState().value ?: return
     val context = LocalContext.current
     fun done() = Beetle.accounts.goneSeen()
-    val name = gone.place ?: bare(gone.who.id)
+    val name = nameOf(gone.place)
     when (gone.why) {
         "removed" -> SaySheet(Ph.Buildings, "You’re no longer in $name", goneWords(gone), "OK", ::done, onDismiss = ::done)
         "left" -> SaySheet(Ph.Buildings, "You’ve left $name", "Its chats and silicons are closed to you now. Your individual account is as it was.", "OK", ::done, onDismiss = ::done)
@@ -288,11 +291,12 @@ class SigningOut {
         leaving = true
         val here = Beetle.accounts
         val seat = Beetle.seat
+        val name = nameOf(seat.place)
         // (For no account in particular: it goes on when this one is gone.)
         Beetle.always.launch {
             here.signOut(*(if (all) here.all.value.toTypedArray() else arrayOf(seat)))
             leaving = false
-            if (!all && here.all.value.isNotEmpty()) Told.say("You’re signed out of ${bare(seat.who.id)}.")
+            if (!all && here.all.value.isNotEmpty()) Told.say("You’re signed out of $name.")
         }
     }
 }
@@ -303,7 +307,7 @@ fun SignOutSheet(s: SigningOut) {
     val ask = s.asking ?: return
     val here = Beetle.accounts
     val all = ask == SigningOut.Ask.All
-    val title = if (all) "Sign out of all ${here.all.value.size} accounts?" else if (here.several) "Sign out of ${bare(Beetle.seat.id)}?" else "Sign out of Beetle?"
+    val title = if (all) "Sign out of all ${here.all.value.size} accounts?" else if (here.several) "Sign out of ${nameOf(Beetle.seat.place)}?" else "Sign out of Beetle?"
     val words = remember(ask) {
         val waiting = (if (all) here.all.value else listOf(Beetle.seat)).map(here::waiting)
         signOutWords(waiting.sumOf { it.first }, waiting.sumOf { it.second })
