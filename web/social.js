@@ -1051,7 +1051,13 @@ export async function invitePage(ctx, main, token) {
   if (info.me?.role) return sheet(pic, h('h1', {}, info.me.role === 'custodian' ? `${s.name} is yours` : `You can talk to ${s.name}`), of, h('div', {}, way(`Open ${s.name}`, open)));
   // Waiting for a yes: looked for while this page is on screen, and the silicon is in the list once it came.
   const asked = () => {
-    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here as soon as you’re let in.'), h('div', {}, way('OK', home)));
+    const back = way('Take it back', async () => {
+      if (isBusy(back)) return;
+      try { await busy(back, () => api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' })); } catch (e) { toast(saying(e), 'bad'); return; }
+      toast('Taken back.');
+      if (here) home();
+    }, 'ghost');
+    sheet(pic, h('h1', {}, `You asked to talk to ${s.name}`), of, h('p', { class: 'invite-about' }, 'You’ll hear here when there’s an answer.'), line(way('OK', home), back));
     const look = async () => {
       if (!here) return;
       const now = document.hidden ? null : await inviteInfo(token).catch(() => null);
@@ -1064,7 +1070,7 @@ export async function invitePage(ctx, main, token) {
   if (info.me.state === 'asked') return asked();
   // Shown until they press OK: not who said no, nor why.
   if (info.me.state === 'no') {
-    return sheet(pic, h('h1', {}, 'You weren’t let in'), of, h('p', { class: 'invite-about' }, NOT_IN), h('div', {}, way('OK', async () => { await api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' }).catch(() => {}); if (here) home(); })));
+    return sheet(pic, h('h1', {}, `You can’t talk to ${s.name}`), of, h('p', { class: 'invite-about' }, `We asked, and the answer was no. ${NOT_IN}`), h('div', {}, way('OK', async () => { await api(`/api/invites/${enc(token)}/accept`, { method: 'DELETE' }).catch(() => {}); if (here) home(); })));
   }
   const problem = h('div', { class: 'note bad', role: 'alert', hidden: true });
   const note = info.ask ? h('textarea', { class: 'textarea', rows: '2', maxlength: '200', placeholder: 'Who you are, or why you’d like to talk to it' }) : null;

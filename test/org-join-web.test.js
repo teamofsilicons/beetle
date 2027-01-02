@@ -102,13 +102,18 @@ test('the same for one silicon', T, async () => {
     await title('You asked to talk to Quill');
     const { asked } = await world.ok('c:dev.acme', 'GET', at);
     await world.ok('c:dev.acme', 'POST', `${at}/asked/${asked.find((a) => JSON.stringify(a).includes('"c:lee"')).id}`, { answer: 'no' });
-    await title('You weren’t let in');
+    await title('You can’t talk to Quill');
     assert.ok(await fits(win));
     if (process.env.PICTURES) await win.picture(`${process.env.PICTURES}/8-not-let-in-silicon-phone.png`);
     await press(win, 'OK');
     await win.until(() => !document.querySelector('.invite-card'));
     await win.run((t) => { location.hash = `#/invite/${t}`; }, token);
     await title('invited you to talk to Quill');
+    await press(win, 'Ask to be let in');
+    await title('You asked to talk to Quill');
+    await press(win, 'Take it back');
+    await win.until(() => !document.querySelector('.invite-card'));
+    assert.deepEqual((await world.ok('c:dev.acme', 'GET', at)).asked, []);
     assert.deepEqual(win.said, []);
   } finally { await win.close(); }
 });
