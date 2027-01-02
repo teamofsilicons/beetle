@@ -131,6 +131,8 @@ final class SessionStore: @unchecked Sendable {
     private var loaded = false
     private let service = "com.teamofsilicons.beetle.session"
     private let writing = DispatchQueue(label: "com.teamofsilicons.beetle.session", qos: .userInitiated)
+    /// How often it changed here, and up to which change the Keychain has it.
+    private var changes = 0, written = 0
     /// Development sign-ins: see `hold`.
     private(set) var held = false
 
@@ -152,10 +154,11 @@ final class SessionStore: @unchecked Sendable {
         return l.all.first { $0.accountId == accountId && $0.base == l.now?.base }?.owner ?? l.all.first { $0.accountId == accountId }?.owner
     }
 
-    /// Reads the Keychain again: another process (the app, from an extension's side) may have changed it.
+    /// Reads the Keychain again: another process (the app, from an extension's side) may have changed it. Not while what
+    /// changed here isn't there yet, or couldn't be written: that is the newer.
     @discardableResult
     func reload() -> SignIn? {
-        lock.withLock { if !held { cached = read(); loaded = true } }
+        lock.withLock { if !held, written == changes { cached = read(); loaded = true } }
         return current
     }
 
@@ -183,22 +186,32 @@ final class SessionStore: @unchecked Sendable {
 
     @discardableResult
     private func change(wait: Bool = true, _ how: (inout SignIns) -> Void) -> Bool {
-        let (new, same): (SignIns, Bool) = lock.withLock {
+        let same = lock.withLock {
             var l = look()
             let was = l
             how(&l)
             cached = l
-            return (l, l == was)
+            if !held { changes += 1 }
+            return l == was
         }
-        if same && !wait { return true }
         var ok = true
-        if !held { if wait { ok = writing.sync { write(new) } } else { writing.async { [self] in _ = write(signIns) } } }
+        if !held { if wait { ok = writing.sync { put() } } else { writing.async { [self] in put() } } }
+        if same && !wait { return true }
         NotificationCenter.default.post(name: Self.changed, object: nil)
         return ok
     }
 
     func base() -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: Vault.account].merging(Vault.more) { _, new in new }
+    }
+
+    /// Writes what there is by now.
+    @discardableResult
+    private func put() -> Bool {
+        let (l, n) = lock.withLock { (cached, changes) }
+        guard write(l) else { return false }
+        lock.withLock { written = n }
+        return true
     }
 
     private func write(_ l: SignIns) -> Bool {

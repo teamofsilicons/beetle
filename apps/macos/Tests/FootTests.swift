@@ -58,6 +58,47 @@ final class FootTests: XCTestCase {
         }
     }
 
+    private func space(_ name: String) -> Space { Space(.of(["kind": "organization", "org_id": name.lowercased(), "name": name])) }
+
+    /// With several accounts the foot says where one is, and that something waits in another; beside Home being signed out the
+    /// narrowest list has no room for a name, so only the photo stays.
+    func testItSaysWhichAccountIsOpenAndLeavesTheNameOutWhereThereIsNoRoom() throws {
+        func foot(_ wide: CGFloat, _ place: String?, _ more: Int, _ bad: String?) -> NSHostingView<AnyView> {
+            let v = NSHostingView(rootView: AnyView(HStack(spacing: 4) {
+                FootAccount(who: who, place: place, more: more, bare: bad != nil) { self.menu() }
+                FootUsage(bad: bad, shown: bad == nil ? accounts : []) {}
+            }.padding(6).frame(width: wide).background(Ui.canvas)))
+            v.frame = NSRect(origin: .zero, size: v.fittingSize)
+            return v
+        }
+        let all: [(String?, Int, String?)] = [("Acme", 3, nil), (nil, 0, nil), ("Acme", 3, "Home is signed out"), (nil, 0, "Home is signed out")]
+        for (i, one) in all.enumerated() {
+            for wide in [240, 260, 320] as [CGFloat] {
+                let v = foot(wide, one.0, one.1, one.2)
+                XCTAssertEqual(v.fittingSize.width, wide, accuracy: 0.5)
+                XCTAssertEqual(v.fittingSize.height, 56, accuracy: 0.5)
+                try keep(v, "several-\(i)-\(Int(wide))")
+            }
+        }
+    }
+
+    func testTheAccountsInTheMenuSayWhereTheyAreAndWhatWaits() throws {
+        let w = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        BeetleMenu(groups: [
+            [.init("Maya Fernandes", who, space("Acme"), detail: "maya.acme · Acme · Owner", on: true) {}],
+            [.init("Individual", who, Space(), detail: "maya", count: 4) {}, .init("Globex", who, space("Globex"), detail: "maya.globex", count: 12, hushed: true) {}, .init("Add an account…", Ph.plus) {}],
+        ]).open(.button(NSRect(x: 206, y: 306, width: 200, height: 44), up: true), over: w)
+        defer { BeetleMenu.close() }
+        let all = try XCTUnwrap(BeetleMenuPanel.now?.contentView)
+        var sheet: BeetleMenuSheet?
+        func find(_ v: NSView) { if let s = v as? BeetleMenuSheet { sheet = s }; v.subviews.forEach(find) }
+        find(all)
+        XCTAssertEqual(sheet?.cell(1)?.accessibilityLabel(), "Individual, maya, 4 unread")
+        XCTAssertEqual(sheet?.cell(2)?.accessibilityLabel(), "Globex, maya.globex, 12 unread, muted")
+        try keep(all, "accounts-several")
+    }
+
     func testTheMenuOpensUpwardsWithATickAtTheAccountInUse() throws {
         for look in [NSAppearance.Name.aqua, .darkAqua] {
             let w = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)

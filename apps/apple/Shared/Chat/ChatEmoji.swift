@@ -9,7 +9,7 @@ import SwiftUI
 final class ChatEmojiStore {
     private static let each = Each { ChatEmojiStore() }
     static var shared: ChatEmojiStore { each.now }
-    @ObservationIgnored private let api = Beetle.api
+    @ObservationIgnored private let api = Api.shared
 
     private(set) var set: EmojiSet?
     private(set) var failed = false

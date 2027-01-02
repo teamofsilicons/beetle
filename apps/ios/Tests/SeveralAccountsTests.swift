@@ -22,9 +22,10 @@ final class SeveralAccountsTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "beetle_url")
     }
 
-    func testEachHasItsOwnListDraftsAndNames() {
+    func testEachHasItsOwnListDraftsAndNames() async {
         XCTAssertEqual(accounts.now, owner("c:dev"))
-        Beetle.repo.items = [RailItem(["key": "c:ana"])]
+        server.answer = { a in a.path.hasPrefix("/api/rail") && a.account == "c:dev" ? (200, #"{"items":[{"key":"c:ana","kind":"direct","title":"Ana"}]}"#) : (404, "{}") }
+        await Beetle.repo.loadRail()
         var s = DraftState(); s.edit(Draft(text: "for Ana"))
         XCTAssertTrue(Beetle.drafts.save("c:ana", s))
         Beetle.prefs.askKey = "s:scout"

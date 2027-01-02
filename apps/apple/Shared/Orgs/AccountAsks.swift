@@ -106,7 +106,9 @@ struct AccountAskCard: View {
             card("You’re no longer in \(o.name)", "Its chats and silicons are closed to you now. Your individual account is as it was. If you have questions, ask an owner or admin of \(o.name).") {
                 Btn("OK") { done() }.keyboardShortcut(.defaultAction)
             }
-        } else if let a = accounts.row(o.owner), a.state == .ended { ended(a) } else {
+        } else if let a = accounts.row(o.owner), a.state == .ended { ended(a) } else if o.why == "by_admin" {
+            card("You’ve been signed out of \(o.name)", "One of its admins did that. You can sign in again any time.") { Btn("OK") { done() }.keyboardShortcut(.defaultAction) }
+        } else {
             card("You were signed out", nil, want: nil) { Btn("OK") { done() }.keyboardShortcut(.defaultAction) }
         }
     }

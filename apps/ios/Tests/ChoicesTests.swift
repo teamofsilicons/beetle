@@ -80,9 +80,9 @@ final class ChoicesTests: XCTestCase {
         let before = UserDefaults.standard.string(forKey: "beetle_url")
         UserDefaults.standard.set(server.url, forKey: "beetle_url")
         Accounts.shared.alone(SignIn(base: server.url, sid: "dev", accountId: "c:dev"))
-        Beetle.phone.forget()
+        Beetle.phone.forget(last: true)
         defer {
-            Beetle.phone.forget()
+            Beetle.phone.forget(last: true)
             if let before { UserDefaults.standard.set(before, forKey: "beetle_url") } else { UserDefaults.standard.removeObject(forKey: "beetle_url") }
             server.close()
         }
@@ -124,7 +124,7 @@ final class ChoicesTests: XCTestCase {
             XCTAssertNotNil(Beetle.repo.me)
             phone.ask(permit(nil))
             try await Task.sleep(for: .seconds(2))
-            phone.forget()
+            phone.forget(last: true)
             phone.ask(InboxItem(.of(["id": "pm-2", "seq": 6, "kind": "permit", "part": "clipboard", "title": "Another"])))
             try await Task.sleep(for: .seconds(2))
             XCTAssertEqual(phone.permits.map(\.id), ["pm-2"])

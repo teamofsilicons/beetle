@@ -88,6 +88,7 @@ struct BeginFrame<Content: View, Foot: View>: View {
     private var begin = Begin.shared
     @Environment(\.beginRoot) private var root
     @AccessibilityFocusState private var heading: Bool
+    @State private var room: CGFloat = 0
 
     init(_ title: String, lead: Text? = nil, wide: Bool = false, middle: Bool = false, back: (() -> Void)? = nil, held: Bool = false, @ViewBuilder content: @escaping () -> Content, @ViewBuilder foot: @escaping () -> Foot = { EmptyView() }) {
         self.title = title; self.lead = lead; self.wide = wide; self.middle = middle; self.back = back; self.held = held; self.content = content; self.foot = foot
@@ -119,16 +120,18 @@ struct BeginFrame<Content: View, Foot: View>: View {
                         .multilineTextAlignment(middle ? .center : .leading).frame(maxWidth: .infinity, alignment: middle ? .center : .leading)
                         .accessibilityAddTraits(.isHeader).accessibilityFocused($heading)
                     if let lead { lead.type(Txt.body.color(Ui.secondary)).fixedSize(horizontal: false, vertical: true).padding(.top, 8) }
-                    content().frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
+                    VStack(alignment: .leading, spacing: 0) { content() }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 22)
                     if Foot.self != EmptyView.self { HStack(spacing: 10) { foot() }.padding(.top, 26) }
                 }
                 .frame(maxWidth: wide ? 720 : 540)
                 .padding(.horizontal, Fit.pointer ? 24 : 16).padding(.top, 8).padding(.bottom, 40)
                 .frame(maxWidth: .infinity)
-                .containerRelativeFrame(.vertical, alignment: Fit.pointer ? .center : .top) { h, _ in h }
-                .fixedSize(horizontal: false, vertical: true)
+                // In the middle while it fits (a little over it, where the eye looks), from the top on once it doesn't.
+                .padding(.bottom, Fit.pointer ? 40 : 0)
+                .frame(minHeight: room, alignment: Fit.pointer ? .center : .top)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
         }
         .onAppear { heading = true }
     }
@@ -271,7 +274,7 @@ struct InviteRow: View {
         [invite.by.map { "From \($0)" }, invite.teams.isEmpty ? nil : "To \(invite.teams.listed)"].compactMap { $0 }.joined(separator: ". ")
     }
     var body: some View {
-        ListRow("\(invite.name) invited you", detail: about.nilIfBlank ?? invite.handle, divider: !last, action: nil, leading: { OrgMark(id: invite.orgId, name: invite.name, logo: invite.logo, size: Fit.face) }, trailing: {
+        ListRow("\(invite.name) invited you", detail: about.nilIfBlank ?? (invite.handle.contains(".") ? invite.handle : "\(invite.handle).\(invite.orgId)"), divider: !last, action: nil, leading: { OrgMark(id: invite.orgId, name: invite.name, logo: invite.logo, size: Fit.face) }, trailing: {
             Btn("Join", look: .secondary, action: go).accessibilityLabel("Join \(invite.name)")
         })
     }

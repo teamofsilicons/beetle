@@ -258,10 +258,12 @@ final class Accounts {
     #if DEBUG
     /// Sign-ins that were not redeemed from a code (a development Beetle has none): "sid", or "id=sid,id=sid", the first in use.
     func adopt(_ list: String) {
-        for one in list.split(separator: ",").reversed() {
+        let all = list.split(separator: ",").map { one in
             let p = one.split(separator: "=").map(String.init)
-            adopt(SignIn(base: Config.baseURL, sid: p.last ?? "", accountId: p.count > 1 ? p[0] : "c:dev"))
+            return SignIn(base: Config.baseURL, sid: p.last ?? "", accountId: p.count > 1 ? p[0] : "c:dev")
         }
+        for s in all { adopt(s) }
+        if let first = all.first, all.count > 1 { adopt(first) }
     }
     func adopt(_ s: SignIn) {
         if Beetle.repo.owner != s.owner || Beetle.repo.signIn != s { Beetle.repo.stopFeed() }
@@ -303,12 +305,13 @@ final class Accounts {
     func ended(_ who: Owner, why: String, name: String? = nil) {
         guard store.has(who) else { return }
         let was = row(who), place = name?.nilIfBlank ?? was.map { $0.space.organization ? $0.space.name : $0.who.label } ?? who.accountId
-        let alone = !several
+        let alone = !several, shown = who == now
         forget(who)
         let o = Over(owner: who, name: place, why: why)
         // One that can be signed in to again stays in the list, and says so.
         if !o.left, !alone, var row = was { row.state = .ended; row.why = why; row.chats = 0; row.calls = 0; here.append(row); keep() }
-        if o.left || !alone { asking = .over(o) }
+        // One that isn't in use says it in its row, when it is looked for.
+        if o.left || shown && (!alone || why == "by_admin") { asking = .over(o) }
     }
 
     /// A row of one that was signed out elsewhere is put away.

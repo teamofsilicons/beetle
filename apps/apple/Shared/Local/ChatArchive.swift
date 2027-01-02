@@ -121,8 +121,8 @@ actor ChatArchive: Archive {
     }
 
     /// The account in use's, or `who`'s: what comes for another account of this device is kept in its own.
-    private func open(_ who: Owner? = nil) -> Book? {
-        guard let who = who ?? current(), has(who) else { return nil }
+    private func open(_ other: Owner? = nil) -> Book? {
+        guard let who = other.map({ has($0) ? $0 : nil }) ?? current() else { return nil }
         if let b = books[who] { return b }
         let b = try? Book(who, root().appendingPathComponent(who.localKey))
         books[who] = b

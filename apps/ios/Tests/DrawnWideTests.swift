@@ -65,7 +65,7 @@ final class DrawnWideTests: XCTestCase {
             for (name, key) in [("own-window", "s:scout"), ("own-window-empty", nil)] as [(String, String?)] {
                 let own = UIWindow(windowScene: scene)
                 own.windowLevel = .normal + 20
-                own.rootViewController = UIHostingController(rootView: ChatWindow(key: key).environment(\.scenePhase, .active).preferredColorScheme(.light).tint(Ui.accent))
+                own.rootViewController = UIHostingController(rootView: ChatWindow(key).environment(\.scenePhase, .active).preferredColorScheme(.light).tint(Ui.accent))
                 own.isHidden = false
                 try await draw(name)
                 own.isHidden = true
