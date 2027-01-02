@@ -163,6 +163,7 @@ function take(session, view) {
   // Somebody who sees part says for sure only what they are themself: a team they left isn't theirs any more.
   if (!all) for (const t of Object.values(look.teams)) if (!mine.some((x) => x.id === t.id) && t.members.includes(me)) t.members = t.members.filter((u) => u !== me);
   const had = c.standings[me];
+  c.looks[org.org_id] = look;
   const id = people[me]?.id || session.account.id;
   if (id !== session.account.id) { session.account = { ...session.account, id }; say({ org: org.org_id, change: 'id', uuid: me, id }); }      // they were given another handle
   const standing = {
@@ -170,7 +171,6 @@ function take(session, view) {
     teams: mine.map((t) => t.id), team_admin: cap.team_admins || [], team_members: !!cap.team_members, team_structure: !!cap.team_structure, team_admins_manage: !!cap.team_admins_manage,
     at: Date.now(), state: auth.hasApp(session, APP) ? 'ok' : 'sign_in',
   };
-  c.looks[org.org_id] = look;
   c.standings[me] = standing;
   const others = all ? theOthers(org.org_id, look, me) : [];
   save();
@@ -189,6 +189,7 @@ function theOthers(org, look, me) {
     if (s.org_id !== org || s.uuid === me) continue;
     const p = look.people[s.uuid];
     if (!p) { s.at = Math.min(s.at, Date.now() - STALE); continue; }
+    if (p.id !== s.id) { s.id = p.id; say({ org, change: 'id', uuid: p.uuid, id: p.id }); }          // given another handle there
     const teams = Object.values(look.teams);
     const now = { owner: p.owner, admin: p.admin, manage_admins: p.manage_admins, teams: teams.filter((t) => t.members.includes(p.uuid)).map((t) => t.id), team_admin: teams.filter((t) => t.admins.includes(p.uuid)).map((t) => t.id) };
     const as = (x) => JSON.stringify([x.owner, x.admin, x.manage_admins, [...x.teams].sort(), [...x.team_admin].sort()]);

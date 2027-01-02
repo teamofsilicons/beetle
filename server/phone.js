@@ -155,6 +155,13 @@ export function peek(carbon) {
   return rec;
 }
 
+// Somebody has another id (people.js): their devices and what they chose for them are theirs under it. The file is the same one.
+export function renamed(was, id) {
+  const r = readJson(fileOf(id), null);
+  if (r?.carbon === was) writeJson(fileOf(id), { ...r, carbon: id, named: r.named || was });
+  for (const who of [was, id]) { peeked.delete(who); keepers.get(who)?.stop?.(); keepers.delete(who); }
+}
+
 // Read, changed and written in one go (nothing else runs in between).
 function change(carbon, fn) {
   const r = read(carbon);
@@ -241,8 +248,9 @@ const placeName = (v) => {
 };
 function decodedName(v) { try { return decodeURIComponent(String(v ?? '')); } catch { return String(v ?? ''); } }
 
-// A stable, account-specific reference, never the app's installation id or push token.
-const refOf = (r, id) => crypto.createHash('sha256').update(`${r.carbon}|${id}`).digest('hex').slice(0, 16);
+// A stable, account-specific reference, never the app's installation id or push token. `named`: the id they had as the first of them
+// was made, for somebody with another one now: what was chosen for a device goes by its reference.
+const refOf = (r, id) => crypto.createHash('sha256').update(`${r.named || r.carbon}|${id}`).digest('hex').slice(0, 16);
 const sourceOf = (r, id) => ({ id: refOf(r, id), name: r.devices[id].name, kind: kindOf(r.devices[id]) });
 const deviceFor = (r, target) => devicesOf(r).find(([id]) => refOf(r, id) === target);
 function sourceFor(r, target) {
