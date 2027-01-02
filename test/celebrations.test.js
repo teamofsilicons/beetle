@@ -94,7 +94,7 @@ test('what a page and an app get: what Beetle wears, and one picture in the plac
   assert.equal(a.day, '2027-10-29');
   assert.ok(Math.abs(a.again_in - 1800) < 10, 'it is over at midnight where they are');
   assert.deepEqual(Object.keys(a.look.pictures), ['garland', 'charm']);
-  assert.match(a.look.wash.light, /^#[0-9a-f]{6}$/); assert.match(a.look.wash.dark, /^#[0-9a-f]{6}$/);
+  assert.ok(!('wash' in a.look), 'the list keeps its own colour');
   assert.equal(a.look.opening.words, 'Happy Diwali');
   assert.equal(a.place.length, 1);
   assert.deepEqual([a.place[0].kind, a.place[0].title, a.place[0].press], ['celebration', 'Happy Diwali, ana', null]);
