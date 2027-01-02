@@ -305,13 +305,19 @@ anybody can be turned away: without it, whoever slipped on the year has no way b
 | Screen reader: the switch | Celebrate my birthday, on / off |
 | Your data, and in the copy | **Your birthday: 4 March** / From the birth date you gave, Beetle kept the day and the month. |
 | In the copy, beside the age (`server/my-data.js`) | That you are 18 or over, when you told us, and how. From your birth date we kept the day and the month, and not the year. |
-| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. You can turn the celebration off in Settings, and then we delete the day. It also goes when you delete your account. |
+| On `/privacy` | **Your birthday.** The day and the month, not the year, so that Beetle can celebrate with you. On that day your own silicons are told, and with them the AI company they think with. We don’t show it to anybody else, and it isn’t part of what we see of how you use Beetle. You can turn the celebration off in Settings, and then we delete the day. A silicon that has already heard it may remember it, so tell it if you’d rather it didn’t bring it up. When you delete your account, the day goes too. Silicon Accounts keeps the whole date in your account there. |
+| On `/privacy`, in "What do you keep, and for how long?" | **Your settings,** such as which chats are silent, whom you blocked, and whether you see festivals / So that Beetle is the way you want it / While your account is here, or until you change them |
 
 **What the words count on:**
 
 - Off deletes the day. Only the "off" stays, so that the next sign-in doesn’t bring the day back.
 - A wrong day is corrected in the Silicon Account, and only there. A second field in Beetle would be overwritten at the next
   sign-in.
+- "Whether you see festivals", not "which": the choice is where I am, all of them, or off. "Which" sounds as if we kept
+  somebody’s faith.
+- A silicon can write the day into its memories, and then it may say "happy birthday" a year after somebody turned that
+  off. **To change in what it is told:** add "Don’t write the day down: Beetle tells you again when it comes." Somebody who
+  tells a silicon their birthday themself isn’t touched by that. The line on `/privacy` stays true either way.
 - What a silicon is told that day ends with: "It’s for them alone. Don’t mention it to anybody else." A silicon that other
   people talk to could otherwise tell them, and "we don’t show it to anybody else" would be hollow.
 
