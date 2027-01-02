@@ -21,6 +21,13 @@ public static class Asked
         else Say.Line($"{Here.Accounts.With(a.Who.Label, of)} is live.", "Open", () => Here.Shell.OpenChat("s:" + h, of));
     }
 
+    /// <summary>What they asked their organization for was answered by one of its owners or admins.</summary>
+    public static void Told(Hub of, SiliconAsk a)
+    {
+        if (a is { State: "made", Handle: { } h }) { _ = of.Repo.LoadRail(); Say.Line($"{Here.Accounts.With(a.Who.Label, of)} is ready.", "Open", () => Here.Shell.OpenChat("s:" + h, of)); }
+        else if (a.State == "declined") Say.Line($"{a.Answered ?? "An owner or admin"} said no to {Here.Accounts.With(a.Who.Label, of)}.", "See", () => { Here.Accounts.Use(of); Here.Shell.Go("org/silicons"); });
+    }
+
     /// <summary>A yes to a silicon: only a hand presses it, no program a silicon runs on this PC.</summary>
     public static Press Yes(string words) => new Press { Sure = true, Background = Skin.Primary, Hover = Skin.B(0x303030), Down = Skin.PrimaryDown, Foreground = Skin.White, Padding = new(14, 0, 14, 0), MinHeight = 34, Content = Text(words, 14, Skin.White, FontWeights.Medium, false).Middle() }.Called(words);
 
@@ -110,10 +117,10 @@ public static class Asked
         {
             var w = await Asks.Whole(id);
             var a = w.Ask;
-            if (a.Waits) { s.Name(a.Title); return All(w, () => s.Close()); }
+            if (a.ForMe) { s.Name(a.Title); return All(w, () => s.Close()); }
             // It was answered meanwhile: there is nothing left to answer.
             s.Close();
-            if (a.Handle is not { } h) Say.Line($"{a.Title}. {a.Says}"); else if (a.State == "made") Here.Shell.OpenChat("s:" + h); else Here.Shell.Go("new/" + h);
+            if (a.Handle is not { } h) Say.Line(a.Mine && !a.MayAnswer ? a.MineWords : $"{a.Title}. {a.Says}"); else if (a.State == "made") Here.Shell.OpenChat("s:" + h); else Here.Shell.Go("new/" + h);
             return Col(0);
         }, 560);
     }
@@ -122,7 +129,7 @@ public static class Asked
     {
         var a = w.Ask;
         var parts = Col(20,
-            Row(12, new Avatar(a.By, 44), Col(2, Text(a.Why.OrNull() ?? $"{a.By.Label} would like to make this silicon for you."), Id_(a.By)).Grow()),
+            Row(12, new Avatar(a.By, 44), Col(2, Text(a.WhyWords(Here.Repo.Me?.Org?.Name)), Id_(a.By)).Grow()),
             Round(Row(14, new Avatar(a.Wish, 76), Col(2, Heading(a.Wish.Label), Id_(a.Wish), a.About.IsBlank() ? null : Text(a.About, 15, Skin.Second)).Grow().At(v: VerticalAlignment.Center)), null, 14, new(14), Skin.Line));
         foreach (var p in w.Parts)
             parts.Children.Add(Col(6, [Title(p.Title), p.Note.IsBlank() ? null : Small(p.Note), .. p.Items.Select(i => (UIElement)(i.Text.Length == 0 ? Col(1, Text(i.Title), i.Note.IsBlank() ? null : Small(i.Note)) : Told(i, p.Id == "instructions")))]));

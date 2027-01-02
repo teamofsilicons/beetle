@@ -230,7 +230,9 @@ public sealed class SiliconSettings(Hub hub, string handle) : IMinds
 
     private void Take(J r) { Spec = new SiliconSpec((Spec?.Raw ?? J.Obj()).Merge(r)); Problem = null; Changed?.Invoke(); }
 
-    public async Task Load() { try { Take(await hub.Api.Get(At)); } catch (ApiError e) { Problem = e.Saying; Changed?.Invoke(); } }
+    /// <summary>It is there, for others in their organization.</summary>
+    public bool NotTheirs { get; private set; }
+    public async Task Load() { try { Take(await hub.Api.Get(At)); NotTheirs = false; } catch (ApiError e) { (Problem, NotTheirs) = (e.Saying, e.Code == "no_right"); Changed?.Invoke(); } }
 
     private async Task<bool> Do(Func<Task<J>> how)
     {

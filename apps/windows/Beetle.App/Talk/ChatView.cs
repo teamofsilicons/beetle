@@ -195,9 +195,10 @@ public sealed partial class ChatView : Grid, IThread
         if (c is { Silicon: true, Guest: false })
         {
             if (Can("settings")) yield return Item("Settings", "gear-six", () => Here.Shell.Go("silicon/" + c.Handle));
-            if (Can("share")) yield return Item("Share", "user-plus", () => Here.Shell.Go("silicon/" + c.Handle + "/share"));
+            if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle));
             yield return Item("Start fresh", "note-pencil", Fresh);
         }
+        else if (c.MayLetIn && Can("share")) yield return Item("Share", "user-plus", () => LetIn.Ask(c.Handle));
         var item = c.Item;
         if (item is not null)
         {
@@ -353,7 +354,7 @@ public sealed partial class ChatView : Grid, IThread
             case "shared": Side("shared"); break;
             case "search": Side("search", rest); break;
             case "settings": Here.Shell.Go("silicon/" + Chat.Handle); break;
-            case "share": Here.Shell.Go("silicon/" + Chat.Handle + "/share"); break;
+            case "share": LetIn.Ask(Chat.Handle); break;
             case "info": Side("info"); break;
         }
     }

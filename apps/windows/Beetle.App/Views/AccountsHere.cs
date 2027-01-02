@@ -47,7 +47,8 @@ public static class AccountsHere
             .Group([mine])
             .Group([.. others, Item("Add an account…", "plus", Add).Id("add-account")])
             .Group([said ? muted ? Item("Unmute this account", "bell", () => Here.Do(async () => { await All.Unmute(hub); Say.Line("You hear from this account again."); })) : Item("Mute this account…", "bell-slash", () => by.Dispatcher.BeginInvoke(() => Mutes(hub).Open(by, true), DispatcherPriority.Background)).Id("mute-account") : null,
-                Item("Settings", "gear-six", () => Here.Shell.Go("settings"), keys: "Ctrl+,")])
+                Item("Settings", "gear-six", () => Here.Shell.Go("settings"), keys: "Ctrl+,"),
+                hub.Repo.Me?.Org is { } org ? Item($"{org.Name} settings", "buildings", () => Here.Shell.Go("org")).Id("org-settings") : null])
             .Group([Item(several ? "Sign out of this account" : "Sign out", "sign-out", SettingsPage.SignOut).Id("sign-out-one"), several ? Item("Sign out of all", "sign-out", SettingsPage.SignOutAll).Id("sign-out-all") : null]);
     }
 

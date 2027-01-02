@@ -188,6 +188,8 @@ public sealed class Chat
     public bool Group => Item?.IsGroup == true || Info?.Kind == "group";
     public Who Who => Item?.Who ?? Spec?.Who ?? new Who(Silicon ? "si:" + Handle : Key[2..], Title, null, Silicon ? "silicon" : null);
     public bool Guest => (Item?.Role ?? Spec?.Role) == "guest";
+    /// <summary>Whether they can let somebody in to this silicon: whoever looks after it; in an organization whom it lets, or who may invite people to all of it.</summary>
+    public bool MayLetIn => Silicon && (Spec?.OrgId is null ? !Guest : Spec.Can.Guests || Repo.Me?.Can.Invite == true);
     public bool Working => Live is not null;
     /// <summary>In use though not on screen: something of it is still on its way.</summary>
     public bool Busy => _syncing || _delayed || _resting || Uploads.Count > 0 || _sending.Count > 0;
@@ -1145,7 +1147,7 @@ public sealed class Chat
         if (Repo.Features.Shared) o.Add(new("shared", "files", "Shared files, links and audio"));
         if (Repo.Features.Search) o.Add(new("search", "magnifying-glass", "Search this chat"));
         if (own) o.Add(new("settings", "gear-six", "Open settings"));
-        if (own) o.Add(new("share", "user-plus", "Share this silicon"));
+        if (MayLetIn) o.Add(new("share", "user-plus", "Share this silicon"));
         if (!Silicon || Cid is not null) o.Add(new("info", "info", "About this chat"));
         return o;
     }
@@ -1185,14 +1187,14 @@ public sealed class Chat
 
     private void Offer(List<Suggestion> list) { if (Suggestions.SequenceEqual(list)) return; Suggestions = list; Tell(Part.Suggestions); }
 
-    /// <summary>Everyone "@" can name: this chat's people first, then anyone in the chat list, then who Beetle finds.</summary>
+    /// <summary>Everyone "@" can name: this chat's people first, then anyone in the chat list, then who Beetle finds; in an organization its own people and silicons before others.</summary>
     private List<Suggestion> Mentions(string q)
     {
         var pool = new Dictionary<string, Who>();
         foreach (var w in (Info?.Members ?? []).Where(w => !w.Me && !w.Deleted)) pool.TryAdd(w.Id, w);
         if (Silicon) pool[Who.Id] = Who;
-        foreach (var i in Repo.Items.Where(i => i is { IsGroup: false, AccountId: not null })) pool.TryAdd(i.AccountId!, i.Who);
-        foreach (var w in _found) pool.TryAdd(w.Id, w);
+        var rest = Repo.Items.Where(i => i is { IsGroup: false, AccountId: not null }).Select(i => i.Who with { Id = i.AccountId! }).Concat(_found);
+        foreach (var w in Repo.Me?.Org is { } org ? rest.OrderByDescending(w => org.Has(w.Id)) : rest) pool.TryAdd(w.Id, w);
         pool.Remove(Repo.MyId ?? "");
         return pool.Values.Where(w => q.Length == 0 || w.Id.Contains(q, StringComparison.OrdinalIgnoreCase) || w.Label.Split(' ').Any(p => p.StartsWith(q, StringComparison.OrdinalIgnoreCase)))
             .Take(8).Select(w => new Suggestion("mention", w.Id, w.Label, w.Id, null, w)).ToList();

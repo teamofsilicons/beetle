@@ -171,6 +171,8 @@ public sealed class App(Places places, string[] args) : Application
         h.Repo.LetIn += i => { if (h == Here.Hub) Talk.PersonCard.Offer(i); };
         h.Said += words => { if (h == Here.Hub) Say.Line(words); };
         h.Asks.Done += (a, from) => Asked.Done(h, a, from);
+        h.Asks.Told += a => Asked.Told(h, a);
+        h.Repo.Taken += i => { if (h == Here.Hub) Here.Shell.Taken(i); };
         Here.Calls?.Follow(h);
     }
     private static readonly Desk Seen = new();

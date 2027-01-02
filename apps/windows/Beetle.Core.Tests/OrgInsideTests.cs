@@ -362,4 +362,113 @@ public class OrgInsideTests
         Assert.Null(hub.Repo.Item("s:pebble.acme"));
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void A_page_is_drawn_again_only_when_something_on_it_changed() => In(async (t, _, hub) =>
+    {
+        var name = "Acme";
+        t.B.On("GET", "/api/org", _ => O(("org", O(("name", name)))));
+        using var page = new OrgRead(hub, new Need("org", "/api/org"));
+        var drawn = 0;
+        page.Changed += () => drawn++;
+        await page.Again();
+        await page.Again();
+        await page.Again();
+        Assert.Equal(1, drawn);
+        name = "Acme Works";
+        await page.Again();
+        t.B.On("GET", "/api/org", _ => FakeBeetle.Wrong(502, "http_502", "Something went wrong at Beetle."));
+        await page.Again();
+        Assert.Equal((3, true), (drawn, page.Old is not null));
+    });
+
+    [Fact]
+    public void Who_has_a_right_now_and_why() => In(async (t, _, hub) =>
+    {
+        t.B.On("GET", "/api/org", O(("settings", O(("use", "everyone"), ("rights", O(("home", O(("teams", J.Arr()), ("people", J.Arr()))), ("configure", O(("teams", J.Texts(["t-Design"])), ("people", J.Arr()))), ("make", O(("teams", J.Arr()), ("people", J.Texts(["u-zoe"]))))))))));
+        t.B.On("GET", "/api/org/members", O(("members", J.Arr(Person("bea", "Bea", "member", "Design"), Person("ana", "Ana", "owner"), Person("zoe", "Zoë"), Person("cy", "Cy", "admin"),
+            Person("lu", "Lu").With("teams", J.Arr(O(("id", "t-Ops"), ("name", "Ops"), ("admin", true))))))));
+        using var x = new OrgSettings(hub);
+        await x.Read.Again();
+        List<(string, string)> Have(string id) => [.. x.Have(HomeRight.All.First(r => r.Id == id)).Select(h => (h.Who.Name, h.Why))];
+        // Who may change the Home sees it too.
+        Assert.Equal([("Bea", "Design"), ("Ana", "Owner"), ("Cy", "Admin")], Have("home"));
+        Assert.Equal(Have("home"), Have("configure"));
+        Assert.Equal([("Ana", "Owner"), ("Zoë", "Chosen"), ("Cy", "Admin"), ("Lu", "Team admin")], Have("make"));
+    });
+
+    [Fact]
+    public void One_person_more_is_let_use_it() => In(async (t, _, hub) =>
+    {
+        var use = Use.Only(new(["t-Design"], [])).Json;
+        t.B.On("GET", "/api/silicons/pebble.acme/who", _ => Who(use)).On("PUT", "/api/silicons/pebble.acme/who", a => Who(use = a.Body["use"]));
+        using var x = new WhoUses(hub, "pebble.acme");
+        await x.Read.Again();
+        List<string> said = [];
+        x.Said += (words, _) => said.Add(words);
+        var zoe = x.Members.First(m => m.Name == "Zoë");
+        await x.LetUse(zoe);
+        Assert.Equal(Use.Only(new(["t-Design"], ["u-zoe"])), new Use(use));
+        // For everyone: nothing of it is made smaller.
+        use = Use.Everyone.Json;
+        await x.Read.Again();
+        await x.LetUse(zoe);
+        Assert.Equal("everyone", new Use(use).Way);
+        Assert.Equal(["Saved.", "Zoë can use pebble.acme already."], said);
+        Assert.Single(t.Of("/api/silicons/pebble.acme/who"), a => a.Method == "PUT");
+    });
+
+    [Fact]
+    public void Where_a_place_in_settings_leads_to_for_somebody()
+    {
+        Me Of(J more) => new(O(("member", true), ("account", O(("id", "c:ana.acme")))).Merge(more));
+        var (alone, owner, member, sees) = (Of(J.Obj()), Of(Mine()), Of(Mine("member", "ask")), Of(Mine("member", "home")));
+        // Without an organization everything is as it was.
+        Assert.Equal(["home", "silicons", "silicons/scout/apps", "general"], new[] { "home", "silicons", "silicons/scout/apps", "org" }.Select(a => SettingsAt.Lands(a, alone)));
+        Assert.Equal("general", SettingsAt.Lands("home", new Me(O(("member", false)))));
+        // In one: its silicons in the place of one's own, and a silicon's settings inside of them.
+        Assert.Equal(["org-silicons", "silicons/pebble.acme/who"], new[] { "silicons", "silicons/pebble.acme/who" }.Select(a => SettingsAt.Lands(a, member)));
+        Assert.Equal(("org-silicons", "silicons"), (SettingsAt.Marked("silicons/pebble.acme/who", member), SettingsAt.Marked("silicons/scout", alone)));
+        // The Home stands under its rights, for who has them.
+        Assert.Equal(("org-home", "home", "home"), (SettingsAt.Marked("home", owner), SettingsAt.Marked("home", sees), SettingsAt.Marked("home", alone)));
+        // What isn't theirs says so, and leads nowhere else.
+        Assert.Equal(("home", false, false, true), (SettingsAt.Lands("home", member), SettingsAt.Opens("home", member), SettingsAt.Opens("org-home", member), SettingsAt.Opens("org-home", owner)));
+    }
+
+    [Fact]
+    public void What_the_list_of_silicons_says_of_each()
+    {
+        J Of(string name, J use, params (string, J?)[] more) => more.Aggregate(O(("handle", name.ToLowerInvariant() + ".acme"), ("id", $"si:{name.ToLowerInvariant()}.acme"), ("displayName", name), ("use", use), ("stage", "deployed")), (j, x) => j.With(x.Item1, x.Item2));
+        var all = OrgSilicon.All(O(("silicons", J.Arr(
+            Of("Pebble", Use.Rest.Json, ("description", "Answers."), ("maker", O(("name", "Dev"))), ("guests_count", 2)),
+            Of("Atlas", Use.Only(new(["t"], [])).Json, ("for", "Design"), ("guests_count", 1)),
+            Of("Ledger", Use.Only(Chosen.Nobody).Json, ("stage", "account"))))));
+        Assert.Equal(["Everyone", "Design", "Only owners and admins"], all.Select(s => s.Who("everyone")));
+        Assert.Equal("Only owners and admins", all[0].Who("chosen"));
+        Assert.Equal(["2 guests · by Dev", "1 guest", ""], all.Select(s => s.From));
+        Assert.Equal(["Answers.", "Paused", "Not finished"], [all[0].About("running"), all[1].About("paused"), all[2].About(null)]);
+        Assert.Equal("si:atlas.acme", all[1].About("running"));
+        var n = new OrgNumbers(O(("people", J.Arr(J.Obj())), ("by_day", J.Arr(O(("sent", 3), ("calls", 1)), O(("sent", 4))))));
+        Assert.Equal([(1, "person was here"), (7, "messages to silicons"), (1, "call")], n.Each);
+        var org = new MyOrg(Mine()["org"]);
+        Assert.Equal(("acme · 7 people · 1 silicon", "You’re an owner, as dev.acme."), (OrgWords.Facts(org, O(("members", 7), ("silicons", 1))), OrgWords.YouAre(org, "c:dev.acme")));
+        Assert.Equal(["Ask an owner or admin to let someone in.", "Ask an owner or admin to let someone in: Ana or Cy.", "Ask an owner or admin to let someone in: A, B or 2 more."], new[] { new string[0], ["Ana", "Cy"], ["A", "B", "C", "D"] }.Select(OrgWords.AskToLetIn));
+    }
+
+    [Fact]
+    public void The_Home_in_two_lines()
+    {
+        static J Account(string name, double used) => O(("id", name), ("name", name), ("connected", true), ("meters", J.Arr(O(("label", "Weekly"), ("used", used)))));
+        J View(params J[] accounts) => O(("ready", true), ("providers", J.Arr(O(("id", "claude"), ("name", "Claude"), ("accounts", J.Arr(accounts))))));
+        Assert.Equal(("2 model accounts connected", "Team Max: 12% left of its weekly"), FootSay.InShort(new HomeView(View(Account("Team Max", 0.88), Account("Spare", 0.2)))));
+        Assert.Equal("The model accounts its silicons think with.", FootSay.InShort(new HomeView(View(Account("Team Max", 0.88)).With("usage", false))).About);
+        Assert.Equal(("Home is offline", "Looking at the Home…"), (FootSay.InShort(new HomeView(View().With("live", false))).Title, FootSay.InShort(null).Title));
+    }
+
+    [Fact]
+    public void Its_own_people_and_silicons_come_first()
+    {
+        var org = new MyOrg(Mine()["org"]);
+        Assert.Equal([true, true, false, false, false], new[] { "c:bea.acme", "si:pebble.acme", "c:bea", "c:bea.acmeworks", null }.Select(org.Has));
+    }
 }

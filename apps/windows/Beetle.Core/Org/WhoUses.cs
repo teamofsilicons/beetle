@@ -105,6 +105,9 @@ public sealed class WhoUses : IDisposable
 
     public Task Save(Use use) { var was = Use; return Put(J.Obj(("use", use.Json)), () => Save(was, false)); }
     private Task Save(Use use, bool back) => Put(J.Obj(("use", use.Json)), null);
+    /// <summary>One person more, whatever it was. Everybody who could use it still can.</summary>
+    public Task LetUse(Member m) => Use.Way == "everyone" || Use.Way is null && Rest != "chosen" ? Already(m) : Save(Use.Only(new([.. Use.Who.Teams], [.. Use.Who.People.Where(p => p != m.Uuid), m.Uuid])));
+    private Task Already(Member m) { Said?.Invoke($"{m.Name} can use {Name} already.", null); return Task.CompletedTask; }
     public Task Anyone(bool on) { var was = Open; return Put(J.Obj(("open", on)), () => Put(J.Obj(("open", was)), null)); }
 
     private Task Put(J body, Func<Task>? back)

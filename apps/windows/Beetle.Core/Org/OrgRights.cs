@@ -53,6 +53,16 @@ public sealed class OrgSettings : IDisposable
     public string? Use => Now.Said("use");
     public Chosen Of(HomeRight r) => new(Now["rights"][r.Id]);
 
+    /// <summary>Who has a right now, and why: owners and admins, and who it was given to, alone or in a team. Who may change the Home sees it and its usage too.</summary>
+    public List<(Member Who, string Why)> Have(HomeRight r)
+    {
+        var teams = Teams;
+        List<Chosen> given = r.Id is "home" or "usage" ? [Of(r), Of(HomeRight.All.First(x => x.Id == "configure"))] : [Of(r)];
+        string? Why(Member m) => m.Runs ? MyOrg.Word(m.Role) : r.Id == "make" && m.Teams.Any(t => t.Admin) ? "Team admin" : given.Any(g => g.People.Contains(m.Uuid)) ? "Chosen"
+            : teams.FirstOrDefault(t => given.Any(g => g.Teams.Contains(t.Id)) && t.Members.Contains(m.Uuid))?.Name;
+        return [.. Members.Select(m => (m, Why(m))).Where(x => x.Item2 is not null).Select(x => (x.m, x.Item2!))];
+    }
+
     public Task NewAreFor(string use) => Put(J.Obj(("use", use)), null);
     public Task Give(HomeRight r, Chosen to) { var was = Of(r); return Put(Body(r, to), () => Put(Body(r, was), null)); }
     private static J Body(HomeRight r, Chosen to) => J.Obj(("rights", J.Obj((r.Id, to.Json))));

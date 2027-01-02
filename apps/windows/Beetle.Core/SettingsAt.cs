@@ -45,6 +45,13 @@ public static class SettingsAt
     /// <summary>Where somebody's silicons are, whose settings open inside of it.</summary>
     public static string Silicons(Me? me) => me?.Org is null ? "silicons" : "org-silicons";
 
+    /// <summary>Whether a place in Settings is theirs to open. A silicon's own settings are, also where they have no list of "Your silicons": Beetle says for each what they may do with it.</summary>
+    public static bool Opens(string at, Me? me) => Has(Section(at).Id, me) || Section(at).Id == "silicons" && at.Contains('/', StringComparison.Ordinal);
+    /// <summary>The part whose name is marked in the list while one is at a place.</summary>
+    public static string Marked(string at, Me? me) => Section(at).Id is var id && id == "silicons" ? Silicons(me) : Under(id, me) ?? id;
+    /// <summary>Where somebody lands who asked for a place. What isn't theirs says so in an organization; a guest has no such parts at all.</summary>
+    public static string Lands(string at, Me? me) => Opens(at, me) ? at : Section(at).Id == "silicons" ? Silicons(me) : me?.Org is not null ? at : "general";
+
     public static SettingsSection Section(string at) { var id = at.Split('/')[0]; return Sections.Concat(OfOrg).FirstOrDefault(s => s.Id == id) ?? Sections[0]; }
 
     /// <summary>Where a name leads that the window goes by, also one from before all of it was in Settings. Empty: where they were last. Null: that is no part of Settings. A word nobody knows (a newer Beetle's) opens Settings all the same.</summary>
@@ -128,6 +135,15 @@ public static class FootSay
     /// <summary>What stands in the way of their silicons thinking, in a few words.</summary>
     public static string? Trouble(HomeView? home, bool member) =>
         !member || home is null || home is { Ready: true, Live: true } ? null : !home.Live ? "Home is offline" : home.Providers.Any(p => p.Accounts.Count > 0) ? "Home is signed out" : "Set up your Home";
+
+    /// <summary>The Home of an organization in two lines: what stands in its way or what it thinks with, and the limit that is nearest its end.</summary>
+    public static (string Title, string About) InShort(HomeView? home)
+    {
+        var made = home?.Providers.SelectMany(p => p.Accounts).Where(a => a.Connected).ToList() ?? [];
+        var low = home?.Usage != false ? made.Select(a => (A: a, M: a.Meters.Where(m => m.LeftPercent is not null).MinBy(m => m.LeftPercent))).Where(x => x.M is not null).OrderBy(x => x.M!.LeftPercent).FirstOrDefault() : default;
+        return (Trouble(home, true) ?? (home is null ? "Looking at the Home…" : made.Count == 0 ? "No model account yet" : $"{Words.Count(made.Count, "model account")} connected"),
+            low.M is { } m ? $"{low.A.Name}: {m.LeftPercent}% left of its {(m.Label.OrNull() ?? "limit").ToLowerInvariant()}" : "The model accounts its silicons think with.");
+    }
 
     /// <summary>Up to three: with more, the three nearest a limit, in the order they stand.</summary>
     public static List<T> Nearest<T>(IReadOnlyList<T> all, Func<T, int?> left, int most = 3)

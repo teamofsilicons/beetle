@@ -105,10 +105,13 @@ public sealed class OrgRead : IDisposable
     /// <summary>What a change answered, or what it will be.</summary>
     public void Set(string name, J said) { if (_needs.FirstOrDefault(n => n.Name == name) is not { } n) return; _hub.Org.Keep(n.Path, said); Changed?.Invoke(); }
 
+    private string Is => string.Join('\n', _needs.Select(n => _hub.Org.Known(n.Path)?.ToString()).Append(Problem?.Saying));
+
     public async Task Again()
     {
         var mine = ++_asked;
         _wait.Cancel();
+        var was = Is;
         ApiError? wrong = null;
         await Task.WhenAll(_needs.Select(async n =>
         {
@@ -119,7 +122,8 @@ public sealed class OrgRead : IDisposable
         // Something else was asked for meanwhile: its answer is the one that counts.
         if (mine != _asked || _over) return;
         Problem = wrong;
-        Changed?.Invoke();
+        // Most of what is read again is as it was: the page isn't drawn anew for that, under somebody's hand.
+        if (was != Is) Changed?.Invoke();
         if (wrong is not { Soft: true }) { _misses = 0; return; }
         After(Waits[Math.Min(_misses++, Waits.Length - 1)]);
     }

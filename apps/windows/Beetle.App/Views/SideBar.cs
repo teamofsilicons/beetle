@@ -77,7 +77,7 @@ public sealed class SideBar : Grid
         _named = space.ToString();
         _head.Children.Clear();
         Press add = null!;
-        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
+        add = IconBtn("plus", "New (Ctrl+N)", () => Menu(Item("New chat", "chat-circle", NewChat.Open), Item("New group", "users-three", () => NewChat.Open(true)), Here.Repo.Me?.Can is { Make: false, Ask: true } ? Item("Ask for a silicon", "sparkle", () => _shell.Go("new")) : Item("New silicon", "sparkle", () => _shell.Go("new"))).Open(add), 36).Id("new");
         _head.Children.Add(space.IsOrg ? Row(9, AccountsHere.Mark(space, 26), Text(space.Name, 18, null, FontWeights.SemiBold, false).Grow()).Called($"Chats in {space.Name}").Id("where").Pad(3, 0, 0, 0).Grow() : Text("Chats", 19, null, FontWeights.SemiBold).Pad(4, 0, 0, 0).Grow());
         _head.Children.Add(IconBtn("gear-six", "Settings (Ctrl+,)", () => _shell.Go("settings"), 36).Id("settings"));
         _head.Children.Add(add);
@@ -290,10 +290,13 @@ public static class NewChat
     public static async Task<List<(string Id, Who Who, string Detail)>> Find(string q)
     {
         var known = Here.Repo.Items.Where(i => !i.IsGroup && i.AccountId is not null && (q.Length == 0 || $"{i.Title} {i.AccountId}".Contains(q, StringComparison.CurrentCultureIgnoreCase))).Select(i => (Id: i.AccountId!, Who: i.Who with { Name = i.Name }, Detail: i.AccountId!)).ToList();
-        if (q.Length < 2) return known;
+        // In an organization everybody there is can be found before a word is typed.
+        var org = Here.Repo.Me?.Org;
+        if (org is null && q.Length < 2) return known;
         List<Who> more = [];
         try { more = await Here.Repo.Search(q); } catch (ApiError) when (known.Count > 0) { }
-        return [.. known, .. more.Where(w => w.Id != Here.Repo.MyId && known.All(k => k.Id != w.Id)).Select(w => (w.Id, w, w.Id))];
+        List<(string Id, Who Who, string Detail)> all = [.. known, .. more.Where(w => w.Id != Here.Repo.MyId && known.All(k => k.Id != w.Id)).Select(w => (w.Id, w, w.Id))];
+        return org is null ? all : [.. all.OrderByDescending(x => org.Has(x.Id))];
     }
 
     public static void Open() => Open(false);

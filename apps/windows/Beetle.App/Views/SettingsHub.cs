@@ -51,8 +51,21 @@ public sealed class SettingsHub : Grid, IDisposable
 
     private void Listen(bool on)
     {
-        if (on) { _pc.Changed += Marks; Here.Updates.Changed += Marks; } else { _pc.Changed -= Marks; Here.Updates.Changed -= Marks; }
+        if (on) { _pc.Changed += Marks; Here.Updates.Changed += Marks; _hub.Repo.MeChanged += Rights; } else { _pc.Changed -= Marks; Here.Updates.Changed -= Marks; _hub.Repo.MeChanged -= Rights; }
     }
+    private readonly Hub _hub = Here.Hub;
+    private (string?, string?, Can?) _may = May;
+    private static (string?, string?, Can?) May => (Here.Repo.Me?.Org?.Name, Here.Repo.Me?.Org?.Role, Here.Repo.Me?.Can);
+    /// <summary>They may do something else in their organization now: other parts are theirs, and the one that is open shows other things.</summary>
+    private void Rights()
+    {
+        if (_may == May) return;
+        _may = May;
+        List();
+        Crumbs();
+        if (SettingsAt.Section(At).Id.StartsWith("org", StringComparison.Ordinal)) Anew();
+    }
+    private void Anew() { (_in.Child as IDisposable)?.Dispose(); _in.Child = Make_(At); }
     // What waits in a part shows beside its name; while they search there is nothing to mark.
     private void Marks() { if (_find.Text.Trim().Length == 0 && !_list.IsKeyboardFocusWithin) List(); }
 
@@ -74,8 +87,8 @@ public sealed class SettingsHub : Grid, IDisposable
     public void Show(string at, string? row = null, bool back = false)
     {
         if (at.Length == 0) return;
+        if (SettingsAt.Lands(at, Me) is var lands && lands != at) (at, row) = (lands, null);
         var section = SettingsAt.Section(at);
-        if (!Here_(section.Id)) { (at, row) = ("general", null); section = SettingsAt.Section(at); }
         if (at != At || _in.Child is null)
         {
             if (At.Length > 0 && !back) _before.Add(At);
@@ -106,15 +119,15 @@ public sealed class SettingsHub : Grid, IDisposable
     /// <summary>Whether someone types now, so that "/" is a letter.</summary>
     public static bool Typing => Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox || Above<Terminals>(Keyboard.FocusedElement as DependencyObject) is not null;
 
-    /// <summary>A guest has no Home.</summary>
-    private static bool Here_(string id) => id != "home" || Here.Repo.Me?.Member != false;
+    private static Me? Me => Here.Repo.Me;
 
     private static FrameworkElement Make_(string at)
     {
         var p = at.Split('/', 3);
         var inside = p.ElementAtOrDefault(1);
-        object made = p[0] switch
+        object made = !SettingsAt.Opens(at, Me) ? OrgView.Shut(OrgWords.Closed, "lock-simple") : p[0] switch
         {
+            "org" => new OverviewPart(), "org-silicons" => new OrgSiliconsPart(), "org-home" => new RightsPart(),
             "notifications" => new NotificationsPart(), "calls" => new CallsPart(), "storage" => new StoragePart(), "home" => new HomePage(inside), "silicons" => inside is { Length: > 0 } h ? new SiliconPage(h, p.ElementAtOrDefault(2)) : new SiliconsPart(),
             "widgets" => new WidgetsPart(), "computer" => new PcPage(inside), "account" => new AccountPart(), "devices" => new DevicesPart(inside), "updates" => new UpdatesPart(), "help" => new HelpPart(), _ => new GeneralPart(),
         };
@@ -129,10 +142,13 @@ public sealed class SettingsHub : Grid, IDisposable
             "silicons" => Here.Repo.Silicon(x)?.Name ?? x, "devices" => Here.Pc.State["devices"].Items.FirstOrDefault(d => d.S("id") == x)?.Said("name"), _ => null,
         };
         var row = Row(6, _before.Count > 0 ? IconBtn("caret-left", "Back", Back, 30, Skin.Second).Id("settings-back") : null, Small("Settings", Skin.Soft, false), Icon("caret-right", 11, Skin.Faint));
+        // What opens inside another part has that one before it: a silicon the organization's silicons, its Home who may see it.
+        var over = SettingsAt.Section(SettingsAt.Marked(At, Me));
+        if (inside is null && over.Id != section.Id) inside = section.Id == "home" && Me?.Org is { } org ? $"{org.Name}’s Home" : section.Label;
         if (inside is null) row.Children.Add(Text(section.Label, 14, null, FontWeights.Medium, false).Grow());
         else
         {
-            row.Children.Add(Tap(Small(section.Label, Skin.Soft, false).Pad(3, 2), () => Show(section.Id), 6).Called(section.Label));
+            row.Children.Add(Tap(Small(over.Label, Skin.Soft, false).Pad(3, 2), () => Show(over.Id), 6).Called(over.Label).Id("settings-over"));
             row.Children.Add(Icon("caret-right", 11, Skin.Faint));
             row.Children.Add(Text(inside, 14, null, FontWeights.Medium, false).Grow());
         }
@@ -140,9 +156,7 @@ public sealed class SettingsHub : Grid, IDisposable
         {
             if (!await Here.Shell.Confirm("Restore the defaults?", usual.Words, "Restore", false)) return;
             usual.Go();
-            var at = At;
-            (_in.Child as IDisposable)?.Dispose();
-            _in.Child = Make_(at);
+            Anew();
         })).With(b => b.MinHeight = 30).Id("settings-defaults"));
         row.Children.Add(IconBtn("x", "Close (Esc)", _close, 32, Skin.Second).Id("settings-close"));
         _crumbs.Child = row.Pad(18, 10, 12, 6);
@@ -162,7 +176,7 @@ public sealed class SettingsHub : Grid, IDisposable
 
     // ---------- the parts, or what was found ----------
 
-    private List<SettingThing> Found() => _find.Text.Trim().Length == 0 ? [] : SettingsFind.Find(_find.Text, SettingsThings.All().Where(t => Here_(t.Section.Id)));
+    private List<SettingThing> Found() => _find.Text.Trim().Length == 0 ? [] : SettingsFind.Find(_find.Text, SettingsThings.All().Where(t => SettingsAt.Opens(t.At, Me)));
     private void Open(SettingThing t) => Show(t.At, t.Row);
 
     private void List()
@@ -176,12 +190,12 @@ public sealed class SettingsHub : Grid, IDisposable
             _list.Child = c;
             return;
         }
-        var (now, group) = (SettingsAt.Section(At).Id, "");
+        var (now, group) = (SettingsAt.Marked(At, Me), "");
         var asks = Here.Pc.Requests.Count + Here.Pc.Permits.Count + Here.Pc.Runner.Waiting.Count;
-        foreach (var s in SettingsAt.Sections.Where(s => Here_(s.Id)))
+        foreach (var s in SettingsAt.For(Me).Where(s => SettingsAt.Under(s.Id, Me) is null))
         {
             if (s.Group != group) { group = s.Group; c.Children.Add(Text(group, 12, Skin.Soft, FontWeights.Medium, false).Pad(8, 14, 0, 4)); }
-            UIElement? mark = s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id == "home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
+            UIElement? mark = s.Id == "computer" && asks > 0 ? Badge($"{asks}", Skin.White, Skin.Accent) : s.Id is "home" or "org-home" && FootPanel.Trouble is not null ? Icon("warning-circle", 15, Skin.Warn) : s.Id == "updates" && Here.Updates.Ready is not null ? Round(null, Skin.Accent, 4).Wide(7).Tall(7).At(v: VerticalAlignment.Center) : null;
             var on = s.Id == now;
             var b = Tap(Row(9, Icon(s.Icon, 17, on ? Skin.Ink : Skin.Second), Text(s.Label, 14, on ? Skin.Ink : Skin.Second, FontWeights.Medium, false).Grow(), mark).Pad(8, 7), () => Show(s.Id), 9).Called(s.Label).Id("section-" + s.Id);
             if (on) b.Background = b.Hover = Skin.Pressed;
@@ -215,7 +229,15 @@ public static class SettingsThings
 {
     public static IEnumerable<SettingThing> All()
     {
-        foreach (var s in SettingsAt.Sections) yield return new(s.Label, s.Id, "", s.Words);
+        var me = Here.Repo.Me;
+        foreach (var s in SettingsAt.For(me)) yield return new(s.Label, s.Id, "", s.Words);
+        if (me?.Org is { } org)
+        {
+            yield return new("New silicons are for", "org-silicons", "", "everyone chosen default who");
+            yield return new("Start all, pause all", "org-silicons", "", "stop every silicon resume");
+            if (SettingsAt.Has("org-home", me))
+                foreach (var r in HomeRight.All) yield return new(r.Title, "org-home", r.Id == "make" ? $"In {org.Name}" : $"{org.Name}’s Home", "right who can may allow permission " + r.Id, "right-" + r.Id);
+        }
         yield return new("Text size", "general", "Of the words in your chats", "font bigger smaller zoom letters", "text");
         yield return new("Open Beetle when Windows starts", "general", "", "login launch startup boot", "startup");
         yield return new("Keep the PC awake while a silicon works on it", "general", "", "sleep power", "awake");
@@ -234,7 +256,7 @@ public static class SettingsThings
         yield return new("AI accounts", "home", "What your silicons think with", "claude chatgpt openai anthropic connect sign in subscription api key");
         yield return new("Usage", "home", "What is left of each account, and when it starts over", "limits quota tokens left reset");
         yield return new("Which model does what", "home/models", "For each kind of work, the models your Home tries", "routing advanced opus gpt");
-        yield return new("New silicon", "silicons", "", "create make add", "new");
+        if (me?.Org is null) yield return new("New silicon", "silicons", "", "create make add", "new");
         yield return new("Silicons may use this PC", "computer", "Every silicon, every part of this PC", "stop disable turn everything off kill switch", "off");
         yield return new("Who may do what", "computer", "Each silicon and each part of this PC", "permissions allow deny terminal files screen control clipboard apps automation", "table");
         yield return new("Rules, secrets and answering from my phone", "computer/advanced", "", "variables environment tokens keys alarms timers");
@@ -246,7 +268,7 @@ public static class SettingsThings
         yield return new("Everything Beetle can do", "help", "", "features guide how to", "features");
         yield return new("How Beetle works", "help", "", "docs documentation manual", "docs");
         foreach (var i in Here.Repo.Items.Where(i => i is { IsSilicon: true, Role: "custodian", Unfinished: false }))
-            foreach (var (tab, title, words) in new[] { ("general", "General", "name photo about pause restart remove"), ("apps", "Apps", "email calendar tools connect"), ("share", "Share", "people invite who may talk"), ("models", "Models", "minds opus gpt thinks"), ("prompts", "Prompts", "dna genes memory"), ("logs", "Logs", "errors output") })
+            foreach (var (tab, title, words) in new[] { ("general", "General", "name photo about pause restart remove"), ("apps", "Apps", "email calendar tools connect"), Here.Repo.Silicon(i.Handle ?? "")?.OrgId is null ? ("share", "Share", "people invite who may talk") : ("who", "Who can use it", "people teams guests invite share everyone"), ("models", "Models", "minds opus gpt thinks"), ("prompts", "Prompts", "dna genes memory"), ("logs", "Logs", "errors output") })
                 yield return new($"{i.Name}: {title}", $"silicons/{i.Handle}/{tab}", "", $"{words} {i.Handle}");
         foreach (var d in Here.Pc.State["devices"].Items.Where(d => !d.B("this"))) yield return new(d.Said("name") ?? d.S("kind"), "devices/" + d.S("id"), "", "device " + d.S("kind"));
         foreach (var i in Here.Repo.Items.Where(i => !i.Unfinished)) yield return new(i.Name, "notifications", "Whether it notifies you", "mute", "chat-" + i.Key);

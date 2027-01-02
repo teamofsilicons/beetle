@@ -21,20 +21,27 @@ public sealed class HomePage : Page_
         if (_m.Problem is { } bad) c.Children.Add(Note(bad, true));
         if (_m.View is not { } v) { Body.Child = _m.Problem is null ? new Dots { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 60, 0, 0) } : c; return; }
         var have = v.Providers.Where(p => p.Accounts.Count > 0).ToList();
-        if (have.Count == 0) c.Children.Add(Text("Connect an AI account you already pay for. Your silicons think with it.", 15, Skin.Second).Pad(0, 0, 0, 14));
+        // An organization's is shared by all of its silicons, and who may look at it may not always change it.
+        if (Here.Repo.Me?.Org is { } org)
+        {
+            c.Children.Add(Small(OrgWords.OneHome(org.Name)).Pad(4, 4, 4, 6).Id("one-home"));
+            if (!v.Configure) c.Children.Add(Small(have.Count == 0 ? "No model account yet. Ask an owner or admin to connect one." : "You can look at it. Owners and admins change it, and who they let.").Pad(4, 0, 4, 6).Id("home-looks"));
+        }
+        else if (have.Count == 0) c.Children.Add(Text("Connect an AI account you already pay for. Your silicons think with it.", 15, Skin.Second).Pad(0, 0, 0, 14));
         foreach (var p in have)
         {
             c.Children.Add(Row(8, Mark(p.Id, 20), Text(p.Name, 15, null, FontWeights.SemiBold)).Pad(4, 14, 0, 8));
             c.Children.Add(Card([.. p.Accounts.Select(a => (UIElement)Account(p, a))]));
         }
-        c.Children.Add(Section(have.Count == 0 ? "Connect one" : "Add an account"));
-        c.Children.Add(Card([.. v.Providers.Where(p => p.Plugin is not null || p.Ready).Select(p => (UIElement)ListRow(p.Name, p.About.OrNull() ?? p.Message, null, Mark(p.Id, 24), null, () => ConnectSheet.Open(p, null, () => _ = _m.Load(true))))]));
+        if (v.Configure) c.Children.Add(Section(have.Count == 0 ? "Connect one" : "Add an account"));
+        if (v.Configure) c.Children.Add(Card([.. v.Providers.Where(p => p.Plugin is not null || p.Ready).Select(p => (UIElement)ListRow(p.Name, p.About.OrNull() ?? p.Message, null, Mark(p.Id, 24), null, () => ConnectSheet.Open(p, null, () => _ = _m.Load(true))))]));
         c.Children.Add(More("Advanced: which model does what", Routing, _routing, on => _routing = on));
         Body.Child = c;
     }
 
     private bool _routing;
     private string? _kind;
+    private bool May => _m.View?.Configure != false;
 
     /// <summary>A provider's logo on a quiet tile.</summary>
     public static FrameworkElement Mark(string id, double size) => Round(Logos.Of(id, size * 0.75).Middle(), Skin.Muted, size * 0.28).Wide(size + 6).Tall(size + 6);
@@ -47,7 +54,8 @@ public sealed class HomePage : Page_
             Item("Check that it works", "pulse", () => Here.Do(async () => { Say.Line($"Asking {a.Name}…"); var (_, words) = await _m.Try(a); Say.Line(words); })),
             Item("Sign in again", "arrow-clockwise", () => ConnectSheet.Open(p, a.Id, () => _ = _m.Load(true))), new Separator(),
             Item("Remove", "trash", () => Here.Do(async () => { if (await Here.Shell.Confirm($"Remove {a.Name}?", "Your silicons stop using it. The account itself stays as it is.", "Remove", true)) await _m.Remove(a); }), true)).Open(more), 32, Skin.Second);
-        var body = Col(9, Row(8, Col(1, Text(a.Name, 15, null, FontWeights.Medium), a.Plan is { } plan ? Small(plan) : null).Grow(), a.Connected ? null : Badge("Signed out", Skin.Bad, Skin.BadSoft), more));
+        var body = Col(9, Row(8, Col(1, Text(a.Name, 15, null, FontWeights.Medium), a.Plan is { } plan ? Small(plan) : null).Grow(), a.Connected ? null : Badge("Signed out", Skin.Bad, Skin.BadSoft), May ? more : null));
+        if (!a.Connected && !May) return body.Pad(14, 11, 10, 14);
         if (!a.Connected) body.Children.Add(Btn("Sign in again", Kind.Primary, null, () => ConnectSheet.Open(p, a.Id, () => _ = _m.Load(true))).Left());
         else if (a.Problem is { } bad) body.Children.Add(Small(bad, Skin.Warn));
         foreach (var m in a.Meters)
@@ -71,8 +79,8 @@ public sealed class HomePage : Page_
             if (_m.Routing.IsNull) { box.Child = Small("Your Home can’t say now.").Pad(8); return; }
             var names = _m.Routing["models"].Items.ToDictionary(x => x.S("address"), x => $"{x.Said("label") ?? x.S("name")} · {x.Said("account_label") ?? x.Said("accountLabel") ?? x.Said("name") ?? x.S("provider")}");
             string NameOf(string address) => names.GetValueOrDefault(address) ?? Family(address);
-            var c = Col(0, Row(8, Small("For each kind of work, the models your Home tries, in this order. Your silicons follow with their next message.").Grow(), Btn("Reset", Kind.Quiet, "arrow-counter-clockwise", () => Reset("defaults")).Id("routing-reset")).Pad(4, 0, 0, 10));
-            if (_m.Routing["newer"].IsObject) c.Children.Add(Round(Row(10, Text("There are newer lists than yours.", 14).Grow(), Btn("Look at them", Kind.Accent, null, () => Reset("latest"))), Skin.AccentSoft, 13, new(13, 8, 8, 8)).Pad(0, 0, 0, 10));
+            var c = Col(0, Row(8, Small("For each kind of work, the models your Home tries, in this order. Your silicons follow with their next message.").Grow(), May ? Btn("Reset", Kind.Quiet, "arrow-counter-clockwise", () => Reset("defaults")).Id("routing-reset") : null).Pad(4, 0, 0, 10));
+            if (_m.Routing["newer"].IsObject && May) c.Children.Add(Round(Row(10, Text("There are newer lists than yours.", 14).Grow(), Btn("Look at them", Kind.Accent, null, () => Reset("latest"))), Skin.AccentSoft, 13, new(13, 8, 8, 8)).Pad(0, 0, 0, 10));
             c.Children.Add(Card([.. _m.Routing["categories"].Items.Select(cat =>
             {
                 var id = cat.S("id");
@@ -81,11 +89,11 @@ public sealed class HomePage : Page_
                 if (_kind != id) return head;
                 async void Save(List<string> next) { try { await _m.SaveRouting(cat, next); } catch (ApiError e) { Say.Line(e.Saying); } await _m.LoadRouting(); Show(); }
                 var rows = list.Select((m, i) => (UIElement)Row(4, Small($"{i + 1}").Wide(18), Text(NameOf(m), 14).Grow(),
-                    i > 0 ? IconBtn("arrow-up", "Earlier", () => { var n = list.ToList(); (n[i - 1], n[i]) = (n[i], n[i - 1]); Save(n); }, 28, Skin.Second) : null,
-                    IconBtn("x", "Take out", () => Save([.. list.Where((_, x) => x != i)]), 28, Skin.Second)));
+                    i > 0 && May ? IconBtn("arrow-up", "Earlier", () => { var n = list.ToList(); (n[i - 1], n[i]) = (n[i], n[i - 1]); Save(n); }, 28, Skin.Second) : null,
+                    May ? IconBtn("x", "Take out", () => Save([.. list.Where((_, x) => x != i)]), 28, Skin.Second) : null));
                 Press add = null!;
                 add = Btn("Add a model", Kind.Second, "plus", () => Menu([.. names.Where(n => !list.Contains(n.Key)).Select(n => (object)Item(n.Value, null, () => Save([.. list, n.Key])))]).Open(add));
-                return Col(0, head, Col(4, [.. rows, Row(8, add, cat.B("custom") ? Btn("Let the Home pick", Kind.Quiet, null, () => Here.Do(async () => { await _m.ResetRouting(cat); await _m.LoadRouting(); Show(); })) : null).Pad(0, 6, 0, 0)]).Pad(16, 2, 12, 14));
+                return Col(0, head, Col(4, [.. rows, !May ? null : Row(8, add, cat.B("custom") ? Btn("Let the Home pick", Kind.Quiet, null, () => Here.Do(async () => { await _m.ResetRouting(cat); await _m.LoadRouting(); Show(); })) : null).Pad(0, 6, 0, 0)]).Pad(16, 2, 12, 14));
             })]));
             box.Child = c;
         }

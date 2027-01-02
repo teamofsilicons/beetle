@@ -11,12 +11,12 @@ public sealed class SiliconPage : Page_
     private string _tab;
     private string _drawn = "";
 
-    private static readonly (string Id, string Words, bool Deep)[] Tabs = [("general", "General", false), ("apps", "Apps", false), ("share", "Share", false), ("info", "Info", false), ("models", "Models", true), ("prompts", "Prompts", true), ("logs", "Logs", true)];
+    private static readonly (string Id, string Words, bool Deep)[] Tabs = [("general", "General", false), ("apps", "Apps", false), ("who", "Who can use it", false), ("share", "Share", false), ("info", "Info", false), ("models", "Models", true), ("prompts", "Prompts", true), ("logs", "Logs", true)];
 
     public SiliconPage(string handle, string? tab) : base(Here.Repo.Silicon(handle)?.Name ?? "Settings", 720, () => Here.Shell.OpenChat("s:" + handle))
     {
         _handle = handle;
-        _tab = tab ?? "general";
+        _tab = Tabs.Any(t => t.Id == tab) ? tab! : "general";
         _m = new SiliconSettings(Here.Hub, handle);
         Body.Child = Col(0, _bar, _tabs, _in);
         void Status(string h) { if (h == handle) _ = _m.Load(); }
@@ -31,16 +31,18 @@ public sealed class SiliconPage : Page_
     {
         if (_m.Spec is not { } s || s.Raw["apps"].IsNull && _m.Problem is null && s.Raw["isis"].IsNull)
         {
+            if (_m.NotTheirs) { _in.Child = Empty("lock-simple", OrgWords.NotYours, null, Btn("Back", Kind.Second, null, () => Here.Shell.Settings?.Back())).Id("not-yours"); return; }
             if (_m.Problem is { } bad) _in.Child = Empty("cloud-slash", "Can’t read its settings", bad, Btn("Try again", Kind.Second, null, () => _ = _m.Load()));
             if (_m.Spec is null) return;
             s = _m.Spec;
         }
         Named = s.Name;
+        if (!Has(s, _tab)) _tab = _tab is "share" or "who" && Has(s, "who") ? "who" : Tabs.First(t => Has(s, t.Id) || t.Id == "general").Id;
         _bar.Child = _m.Issues.Count > 0 ? Col(8, Note("It wasn’t restarted: its files didn’t pass the check, so it keeps running as it was.", true), Rich.Code(string.Join('\n', _m.Issues))).Pad(0, 0, 0, 14)
             : s.Pending ? Round(Row(10, Icon("info", 18, Skin.AccentStrong), Text("Saved. Your changes apply when it restarts.", 14).Grow(), Btn("Apply now", Kind.Accent).Does(_m.Apply).With(b => b.Busy = _m.Busy).Id("apply")), Skin.AccentSoft, 13, new(13, 8, 8, 8)).Pad(0, 0, 0, 14) : null;
         Bar();
         // A page someone types in is not drawn again under their hands.
-        var sign = $"{_tab}|{(_tab is "general" ? s.State + s.Raw["pfp"] + s.Raw["seed"] + s.Name : _tab is "apps" ? "" : _tab is "share" ? _m.Share.ToString() : _tab is "models" ? s.Raw["isis"].ToString() : _tab is "prompts" ? _m.Prompts?.ToString() : _tab is "info" ? s.State : "")}";
+        var sign = $"{_tab}|{(_tab is "general" ? s.State + s.Raw["pfp"] + s.Raw["seed"] + s.Name : _tab is "apps" ? "" : _tab is "models" ? s.Raw["isis"].ToString() : _tab is "prompts" ? _m.Prompts?.ToString() : _tab is "info" ? s.State : "")}";
         if (sign == _drawn && _in.Child is not Dots) return;
         if (_in.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox && sign.Split('|')[0] == _drawn.Split('|')[0] && _tab != "prompts") return;
         _drawn = sign;
@@ -49,22 +51,34 @@ public sealed class SiliconPage : Page_
 
     private void Go(string tab) { _tab = tab; _drawn = ""; Draw(); }
 
+    public override void Dispose() { base.Dispose(); (_in.Child as IDisposable)?.Dispose(); }
+
+    /// <summary>Which of its parts there are for this person. In an organization it says who can use it, where somebody's own is shared.</summary>
+    private static bool Has(SiliconSpec s, string tab) => tab switch { "who" => s.Can.Who, "share" => s.OrgId is null, "logs" => s.Can.Log || s.Can.Manage, "info" => true, _ => s.Can.Manage };
+
     private bool _deep;
     private void Bar()
     {
         _deep |= Tabs.First(t => t.Id == _tab).Deep;
-        var row = Row(2);
-        foreach (var (id, words, deep) in Tabs.Where(t => !t.Deep || _deep))
+        // In a narrow window they go on in a second line.
+        var row = new Wrap { Gap = 2 };
+        foreach (var (id, words, deep) in Tabs.Where(t => Has(_m.Spec!, t.Id) && (!t.Deep || _deep)))
             row.Children.Add(Btn(words, Kind.Quiet, null, () => Go(id)).With(b => { b.MinHeight = 30; b.Padding = new(11, 0, 11, 0); if (id == _tab) b.Background = b.Hover = Skin.White; }).Id("tab-" + id));
-        if (!_deep) row.Children.Add(Btn("Advanced", Kind.Quiet, null, () => { _deep = true; Go("models"); }).With(b => { b.MinHeight = 30; b.Padding = new(11, 0, 11, 0); }).Id("tab-advanced"));
+        if (!_deep && Tabs.FirstOrDefault(t => t.Deep && Has(_m.Spec!, t.Id)).Id is { } first) row.Children.Add(Btn("Advanced", Kind.Quiet, null, () => { _deep = true; Go(first); }).With(b => { b.MinHeight = 30; b.Padding = new(11, 0, 11, 0); }).Id("tab-advanced"));
         _tabs.Child = Round(row, Skin.Muted, 12, new(3)).Left().Pad(0, 0, 0, 18);
     }
 
     private void Show()
     {
         var s = _m.Spec!;
-        _in.Child = _tab switch { "apps" => Apps(s), "share" => Share(s), "info" => Info(s), "models" => Models(s), "prompts" => Prompts(), "logs" => new LogsView(_m) { Height = 560 }, _ => General(s) };
+        (_in.Child as IDisposable)?.Dispose();
+        _in.Child = _tab switch { "apps" => Apps(s), "who" => new SiliconWho(_handle), "share" => new ShareBox(_m, s.Name, _handle), "logs" when s.OrgId is not null && !_looks => Opens(s), "info" => Info(s), "models" => Models(s), "prompts" => Prompts(), "logs" => new LogsView(_m) { Height = 560 }, _ => General(s) };
     }
+
+    /// <summary>In an organization other people's words can be in what a silicon logged. That is said first, each time its settings are opened.</summary>
+    private bool _looks;
+    private FrameworkElement Opens(SiliconSpec s) => Col(16, Text(OrgWords.LogOpens(s.Name, s.OrgName ?? Here.Repo.Space.Name), 15, Skin.Second).AtMost(460).Left(),
+        Row(8, Btn("Go back", Kind.Second, null, () => Go("general")).Id("log-back"), Btn("Open the log", Kind.Primary, null, () => { _looks = true; _drawn = ""; Draw(); }).Id("log-open"))).Pad(4, 8).Id("log-first");
 
     // ---------- general ----------
 
@@ -90,8 +104,8 @@ public sealed class SiliconPage : Page_
             Section("How it is"),
             Card(Row(10, dot, Col(0, words, s.Raw["status"].Said("lastError") is { } bad && s.State != "running" ? Small(bad, Skin.Warn) : null).Grow(),
                 on ? Act("Restart", "arrow-clockwise", "restart") : null, on ? Act("Pause", "pause", "pause") : paused ? Act("Go on", "play", "resume") : Act("Start", "play", "start"), on || paused ? Act("Stop", "stop", "stop") : null).Pad(14, 10, 10, 10)),
-            Section("Removing it"),
-            Card(ListRow($"Remove {s.Name}", "It’s stopped and taken out of your Home.", "trash", click: Remove, danger: true)));
+            s.Can.Remove ? Section("Removing it") : null,
+            s.Can.Remove ? Card(ListRow($"Remove {s.Name}", s.OrgId is null ? "It’s stopped and taken out of your Home." : $"It stops, and it’s gone for everyone in {s.OrgName}.", "trash", click: Remove, danger: true).Id("silicon-remove")) : null);
     }
 
     private void Remove()
@@ -100,13 +114,14 @@ public sealed class SiliconPage : Page_
         var typed = new Box { Hint = s.Id };
         var account = false;
         ISheet sheet = null!;
-        var go = Btn("Remove", Kind.Danger);
+        var org = s.OrgId is not null;
+        var go = Btn(org ? $"Remove {s.Name}" : "Remove", Kind.Danger);
         go.IsEnabled = false;
         typed.Changes(v => go.IsEnabled = v.Trim() == s.Id);
         go.Does(async () => { await _m.Delete(account); sheet.Close(); await Here.Repo.LoadRail(); Here.Shell.Go(""); Say.Line($"{s.Name} is gone."); });
-        sheet = Here.Shell.Sheet($"Remove {s.Name}?", Col(14, Text("It’s stopped and taken out of your Home. Its conversations in Beetle go with it.", 14.5, Skin.Second),
+        sheet = Here.Shell.Sheet($"Remove {s.Name}?", Col(14, Text(org ? "It stops, and its memory, its files and every chat with it go too, for everyone who uses it. You can’t get them back." : "It’s stopped and taken out of your Home. Its conversations in Beetle go with it.", 14.5, Skin.Second),
             Here.Repo.Me?.Dev == true ? null : ListRow($"Also delete the account {s.Id}", "Gone for good. Nobody can use this id again for a while.", null, null, Toggle(false, on => account = on, "Also delete its account")),
-            Col(5, Small($"Type {s.Id} to be sure"), typed), Row(8, Btn("Cancel", Kind.Second, null, () => sheet.Close()), go).Right()), 440);
+            Col(5, Small($"Type {s.Id} to be sure"), typed), Row(8, Btn(org ? "Keep it" : "Cancel", Kind.Second, null, () => sheet.Close()), go).Right()), 440);
     }
 
     // ---------- apps ----------
@@ -153,30 +168,6 @@ public sealed class SiliconPage : Page_
         return tile;
     }
 
-    // ---------- share ----------
-
-    private bool _askedShare;
-    private FrameworkElement Share(SiliconSpec s)
-    {
-        if (!_askedShare) { _askedShare = true; _ = _m.LoadShare(); }
-        if (_m.Share.IsNull) return new Dots { Margin = new(14) };
-        var to = new Box { Hint = "c:name or an email" };
-        var send = Btn("Share", Kind.Primary);
-        send.Does(async () => { if (to.Text.IsBlank()) return; if (await _m.ShareWith(to.Text)) { to.Text = ""; Say.Line("Shared."); } });
-        to.Done(_ => send.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)));
-        var link = _m.Share["link"].Text ?? _m.Share["link"].Said("url");
-        var guests = _m.Share["guests"].Items;
-        var asked = _m.Share["invites"].Items;
-        return Col(0, Text($"Whoever you share {s.Name} with gets a chat of their own with it. They can’t change its settings.", 14.5, Skin.Second).Pad(0, 0, 0, 14),
-            Row(8, to.Grow(), send), Section("A link anyone can use"),
-            Card(link is null ? ListRow("Make a link", "Whoever has it can chat with this silicon.", "link", click: () => _ = _m.ShareLink())
-                : Row(8, new Selectable { Text = link, FontFamily = Skin.Font, FontSize = 13.5, Foreground = Skin.Second, TextWrapping = TextWrapping.Wrap }.Grow(), Btn("Copy", Kind.Second, "copy", () => { if (Pasteboard.Put(link)) Say.Line("Copied."); }), Btn("New link", Kind.Quiet, null, () => Here.Do(async () => { if (await Here.Shell.Confirm("Make a new link?", "The old one stops working.", "Make a new link")) await _m.ShareLink(true); }))).Pad(14, 9, 9, 9)),
-            guests.Count + asked.Count == 0 ? null : Section("Shared with"),
-            guests.Count + asked.Count == 0 ? null : Card([
-                .. guests.Select(g => (UIElement)ListRow(g.Said("name") ?? g.S("id"), g.S("id"), null, new Avatar(new Who(g), 32), IconBtn("x", "Stop sharing", () => Here.Do(async () => { if (await Here.Shell.Confirm($"Stop sharing with {g.Said("name") ?? g.S("id")}?", "Their chat with it closes.", "Stop sharing", true)) await _m.Unshare(g.S("id"), false); }), 28, Skin.Soft))),
-                .. asked.Select(i => (UIElement)ListRow(i.S("to"), "Asked, not in yet", "envelope-simple", null, IconBtn("x", "Take it back", () => _ = _m.Unshare(i.S("id"), true), 28, Skin.Soft)))]));
-    }
-
     // ---------- info ----------
 
     private FrameworkElement Info(SiliconSpec s)
@@ -185,16 +176,16 @@ public sealed class SiliconPage : Page_
         FrameworkElement Fact(string k, string? v) => v.IsBlank() ? new Border() : Row(12, Small(k).Wide(130).Top(), new Selectable { Text = v!, FontFamily = Skin.Font, FontSize = 14, Foreground = Skin.Ink, TextWrapping = TextWrapping.Wrap }.Grow()).Pad(14, 8);
         var file = new Border();
         var files = new Border { Child = new Dots() };
-        Here.Do(async () =>
+        if (s.Can.Files) Here.Do(async () =>
         {
             var all = await _m.Files();
             async void Read(string? path) { file.Child = new Dots(); try { file.Child = Rich.Code(await _m.FileText(path)); } catch (ApiError e) { file.Child = Small(e.Saying); } }
             files.Child = all.Count == 0 ? Small("No files.") : Choice([.. all.Select(f => (f, f))], null, Read, "Choose a file").Left();
         });
-        return Col(0, Card(Fact("Id", s.Id), Fact("Looked after by", s.Owner), Fact("Its minds", string.Join(", ", r["isis"].Items.Select(i => i.S("name")))), Fact("Apps", string.Join(", ", r.Strings("apps").Select(Creating.AppName))), Fact("Created", When.Exact(r.Said("createdAt"))),
+        return Col(0, Card(Fact("Id", s.Id), Fact(s.OrgId is null ? "Looked after by" : "Made by", s.OrgId is null ? s.Owner : s.Maker), Fact("Belongs to", s.OrgName), Fact("Its minds", string.Join(", ", r["isis"].Items.Select(i => i.S("name")))), Fact("Apps", string.Join(", ", r.Strings("apps").Select(Creating.AppName))), Fact("Created", When.Exact(r.Said("createdAt"))),
                 Fact("Last restarted", When.Exact(r.Said("deployedAt"))), Fact("How it is", ChatView.StateOf(s.State)?.Words), r["status"].Said("streamUrl") is { } url ? ListRow("Watch it work", "Everything it does, only for you", "broadcast", click: () => Web.Open(url)) : null,
                 r["status"].Said("activityUrl") is { } open ? ListRow("See when it’s at work", "For everyone: only that it reads a file or uses git, never which or for whom", "users", click: () => Web.Open(open)).Id("activity") : null),
-            Section("Its files"), Col(10, files, file));
+            s.Can.Files ? Section("Its files") : null, s.Can.Files ? Col(10, files, file) : null);
     }
 
     // ---------- models ----------

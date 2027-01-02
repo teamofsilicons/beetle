@@ -52,6 +52,8 @@ public sealed record MyTeam(string Id, string Name, bool Admin) { public MyTeam(
 public sealed record MyOrg(string Id, string Name, string? Logo, string Role, bool ManageAdmins, List<MyTeam> Teams, string State)
 {
     public MyOrg(J j) : this(j.S("org_id"), j.Said("name") ?? j.S("org_id"), j.Said("logo_url"), j.Said("role") ?? "member", j.B("manage_admins"), j.List("teams", x => new MyTeam(x)), j.Said("state") ?? "ok") { }
+    /// <summary>Whether somebody, or a silicon, is one of its own: their id ends with its.</summary>
+    public bool Has(string? id) => id?.EndsWith("." + Id, StringComparison.OrdinalIgnoreCase) == true;
     public string RoleWord => Word(Role) ?? "Member";
     public static string? Word(string? role) => role switch { "owner" => "Owner", "admin" => "Admin", "member" => "Member", _ => null };
 }

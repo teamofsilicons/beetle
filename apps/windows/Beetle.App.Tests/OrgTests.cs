@@ -21,17 +21,6 @@ public class OrgTests : InTown
     private static readonly J Waits = O(("id", "inv-1"), ("org_id", "acme"), ("org_name", "Acme"), ("handle", "ana"), ("teams", J.Texts(["Design"])), ("by", O(("name", "Dev Marlow"))), ("url", Town.At + "/#/org/invite/inv-1"));
     private static J Device(params (string, J?)[] f) => f.Aggregate(O(("accounts", J.Arr()), ("orgs", J.Arr()), ("invites", J.Arr()), ("individual", O(("id", "c:ana")))), (d, x) => d.With(x.Item1, x.Item2));
     private static string? Title(Around a) => Find<TextBlock>(a.Shell, "begin-title")?.Text;
-    private static async Task<T> Comes<T>(Around a, string id) where T : FrameworkElement { await Until(() => Find<T>(a.Shell, id) is not null, id); return Find<T>(a.Shell, id)!; }
-    /// <summary>A picture at the smallest size the window can have.</summary>
-    private static async Task Small(Around a, string name)
-    {
-        var (w, h) = (a.Shell.Width, a.Shell.Height);
-        (a.Shell.Width, a.Shell.Height) = (640, 480);
-        await Task.Delay(150);
-        Proof.Keep(a.Shell, name);
-        (a.Shell.Width, a.Shell.Height) = (w, h);
-        await Task.Delay(50);
-    }
 
     [Fact]
     public void Who_is_new_says_first_how_they_will_use_it() => With([Ana], async a =>

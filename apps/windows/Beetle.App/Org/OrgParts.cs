@@ -37,6 +37,9 @@ public static class OrgParts
     public static FrameworkElement Told(ApiError e, Hub? by, string then, Action? again = null) => e.Code == "organizations_sign_in" && by is not null ? AskedAgain(by, then) : Failed(e, again);
     public static FrameworkElement AskedAgain(Hub by, string then) => Round(Row(12, Text(OrgWords.AskOnce, 14.5, Skin.Second).Grow(), Btn("Continue", Kind.Primary, null, () => SigningIn.Again(by, then)).Id("ask-again")), Skin.White, 14, new(16, 12, 12, 12), Skin.Line).Read();
 
+    /// <summary>A quiet line that something isn't as usual, with what can be done about it.</summary>
+    public static Border Noted(string words, UIElement? act = null) => Round(Row(12, Text(words, 14, Skin.Warn).Grow(), act), Skin.WarnSoft, 12, new(13, act is null ? 10 : 7, act is null ? 13 : 8, act is null ? 10 : 7)).Called(words).Read();
+
     /// <summary>An organization that waits for an answer, with the one thing to do about it.</summary>
     public static Border Invites(IEnumerable<OrgInvite> all, Action<OrgInvite> join) =>
         Card([.. all.Select(i => (UIElement)ListRow($"{i.OrgName} invited you", i.About, null, AccountsHere.Mark(i.Space, 38), Btn("Join", Kind.Second, null, () => join(i)).Called($"Join {i.OrgName}").Id("invite:" + i.Id)))]);

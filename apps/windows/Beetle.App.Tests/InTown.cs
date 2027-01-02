@@ -66,6 +66,17 @@ public abstract class InTown
         for (var i = 0; i < 200; i++) { if (so()) return; await Task.Delay(50); }
         Assert.Fail("It never came: " + what);
     }
+    private protected static async Task<T> Comes<T>(Around a, string id) where T : FrameworkElement { await Until(() => Find<T>(a.Shell, id) is not null, id); return Find<T>(a.Shell, id)!; }
+    /// <summary>A picture at the smallest size the window can have.</summary>
+    private protected static async Task Small(Around a, string name)
+    {
+        var (w, h) = (a.Shell.Width, a.Shell.Height);
+        (a.Shell.Width, a.Shell.Height) = (640, 480);
+        await Task.Delay(150);
+        Proof.Keep(a.Shell, name);
+        (a.Shell.Width, a.Shell.Height) = (w, h);
+        await Task.Delay(50);
+    }
     private protected static List<MenuItem> Menu(Around a) => Find<FootPanel>(a.Shell, "foot")!.Opened!.Items.OfType<MenuItem>().ToList();
     private protected static string Name(MenuItem i) => AutomationProperties.GetName(i).OrNull() ?? i.Header as string ?? "";
 

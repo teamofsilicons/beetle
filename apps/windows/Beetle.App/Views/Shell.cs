@@ -266,6 +266,8 @@ public sealed class Shell : Window
         var parts = where.Split('/', 3);
         _page.Child = parts[0] switch
         {
+            // Who can't make one asks for it, unless it is already theirs to finish.
+            "new" when parts.Length == 1 && Here.Repo.Me is { Org: not null, Can: { Make: false, Ask: true } } => new AskPage(),
             "new" when parts.Length == 1 && !second && Here.Repo.HomeFirst => new FirstHome(),
             "new" => new CreatePage(parts.ElementAtOrDefault(1), second),
             _ => new Welcome(),
@@ -320,6 +322,20 @@ public sealed class Shell : Window
         var v = new ChatView(Here.Hub.Chats.Of(key));
         _page.Child = v;
         v.Start();
+    }
+
+    /// <summary>A silicon of their organization isn't theirs to use any more. Who talks with it now is told why it went; from the list it goes by itself.</summary>
+    internal async void Taken(RailItem i)
+    {
+        if (Chat?.Chat.Key != i.Key && !ChatWindow.Shows(i.Key)) return;
+        var hub = Here.Hub;
+        ChatWindow.Close(i.Key);
+        LeaveChat(i.Key);
+        // One that was removed for everybody is gone for another reason.
+        try { await hub.Api.Get($"/api/silicons/{i.Handle?.Enc()}"); return; } catch (ApiError e) { if (e.Code != "no_right" || Here.Hub != hub) return; }
+        var (title, words) = OrgWords.Taken(i.Name, Here.Repo.Space.Name);
+        ISheet s = null!;
+        s = Sheet(title, Col(18, Text(words, 14.5, Skin.Second), Btn("OK", Kind.Primary, null, () => s.Close()).Right().Id("taken-ok")), 420);
     }
 
     /// <summary>A chat that is gone, or is shown in a window of its own.</summary>
@@ -440,12 +456,14 @@ public sealed class Shell : Window
 
     private void Line(string words, string? act, Action? go)
     {
-        var line = Note(words, act, go);
+        Border line = null!;
+        // Pressed once, it is done: it doesn't stay to be pressed again.
+        line = Note(words, act, () => { _lines.Children.Remove(line); go?.Invoke(); });
         System.Windows.Automation.AutomationProperties.SetLiveSetting(line, System.Windows.Automation.AutomationLiveSetting.Polite);
         line.Called(words);
         _lines.Children.Add(line);
         while (_lines.Children.Count > 3) _lines.Children.RemoveAt(0);
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(act is null ? 4 : 7) };
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(act is null ? 4 : act == "Undo" ? 10 : 7) };
         t.Tick += (_, _) => { if (line.IsMouseOver) return; t.Stop(); _lines.Children.Remove(line); };
         t.Start();
     }
@@ -516,6 +534,8 @@ public sealed class ChatWindow : Window
     public Grid Over { get; } = new();
 
     public static bool Raise(string key) { if (!All.TryGetValue(key, out var w)) return false; if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal; w.Activate(); return true; }
+    public static bool Shows(string key) => All.ContainsKey(key);
+    public static void Close(string key) { if (All.TryGetValue(key, out var w)) w.Close(); }
     public static void CloseAll() { foreach (var w in All.Values.ToList()) w.Close(); }
 
     public static void Open(string key)

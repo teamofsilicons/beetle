@@ -10,13 +10,14 @@ public sealed class FootPanel : Border
 {
     // Each account's own. It is kept: switching back shows at once what was known.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Hub, HomeModel> Homes = [];
-    private static HomeModel Of(Hub h) => Homes.GetValue(h, x => new HomeModel(x));
+    /// <summary>The Home as an account knows it, the same wherever it is shown.</summary>
+    internal static HomeModel Of(Hub h) => Homes.GetValue(h, x => new HomeModel(x));
     private static HomeModel Model => Of(Here.Hub);
     private readonly Hub _hub = Here.Hub;
     private readonly Core.Computer.PcLink _pc = Here.Pc;
     private string _drawn = "";
 
-    public static string? Trouble => FootSay.Trouble(Model.View, Here.Repo.Me?.Member == true);
+    public static string? Trouble => FootSay.Trouble(Model.View, Here.Repo.Me?.SeesHome == true);
 
     public FootPanel()
     {
@@ -33,7 +34,7 @@ public sealed class FootPanel : Border
         else { Of(_hub).Changed -= Draw; _hub.Repo.MeChanged -= Changed; _pc.Changed -= Draw; Here.Accounts.Changed -= Draw; }
     }
     private void Changed() { Draw(); if (Model.View is null) Read(); }
-    private static void Read() { if (Here.Repo.Me?.Member == true) _ = Model.Load(); }
+    private static void Read() { if (Here.Repo.Me?.SeesHome == true) _ = Model.Load(); }
 
     private ContextMenu? _menu;
     internal ContextMenu? Opened => _menu;
@@ -43,7 +44,7 @@ public sealed class FootPanel : Border
         // Not under its own menu, which stands at one of these buttons: once that is closed.
         if (_menu is { IsOpen: true } || Here.Hub != _hub) return;
         if (Here.Repo.Me?.Account is not { } me) { Child = null; _drawn = ""; return; }
-        var (member, bad, asks) = (Here.Repo.Me.Member, Trouble, Asks);
+        var (member, bad, asks) = (Here.Repo.Me.SeesHome, Trouble, Asks);
         List<(Provider P, HomeAccount A)> all = member && bad is null && Model.View is { } v ? [.. v.Providers.SelectMany(p => p.Accounts.Where(a => a.Connected).Select(a => (p, a)))] : [];
         var shown = FootSay.Nearest(all, x => FootSay.Rings(x.A) is { Count: > 0 } r ? r.Min(y => y.Left) : null);
         var waits = member && Model is { View: null, Loading: true };
@@ -84,7 +85,7 @@ public sealed class FootPanel : Border
         foreach (var (p, a) in shown) rings.Children.Add(new UsageRings(p.Id, a).With(r => { r.ToolTip = Tip(p, a); ToolTipService.SetInitialShowDelay(r, 250); ToolTipService.SetShowDuration(r, 60_000); }));
         FrameworkElement look = bad is not null ? Row(6, Icon("warning-circle", 17, Skin.Warn), Text(bad, 12.5, Skin.Warn).AtMost(84)) : shown.Count > 0 ? rings : waits ? new Dots(Skin.Soft, 4) : Icon("house-simple", 19, Skin.Second);
         var b = Tap(look.At(HorizontalAlignment.Center, VerticalAlignment.Center).Pad(9, 7), () => Here.Shell.Go("home"), 11)
-            .Called(string.Join(". ", new[] { "Home", bad }.OfType<string>().Concat(shown.Select(x => string.Join(", ", FootSay.Rings(x.A).Select(r => $"{r.Label} {r.Left}% left").Prepend(x.A.Name)))))).Id("home");
+            .Called(string.Join(". ", new[] { Here.Repo.Space.IsOrg ? $"{Here.Repo.Space.Name}’s Home" : "Home", bad }.OfType<string>().Concat(shown.Select(x => string.Join(", ", FootSay.Rings(x.A).Select(r => $"{r.Label} {r.Left}% left").Prepend(x.A.Name)))))).Id("home");
         b.MinWidth = 44;
         if (shown.Count == 0) b.ToolTip = "Home";
         return b;
