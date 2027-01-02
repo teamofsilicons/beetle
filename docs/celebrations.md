@@ -36,9 +36,10 @@ no chat, no list of an organization, and not in the admin panel. Somebody born o
 switch of its own in Settings. Turning it off deletes the day.
 
 Their own silicons hear it that day, once, when their person opens Beetle: they wish them well in their own words when the two next talk,
-and don't write only because of it. They are asked not to write the day down, since Beetle tells them again when it comes: so once somebody turns
-it off, no silicon congratulates them a year later from its memories. What somebody tells a silicon themself stays as it is. It ends with "It’s for them alone. Don’t mention it to anybody else." An organization's silicons are never told,
-because others work with them. Nor is a silicon that still keeps a session for each chat: it would hear it where nobody talks with it.
+and don't write only because of it. They are asked not to write the day down, since Beetle tells them again when it comes: so once somebody
+turns it off, no silicon congratulates them a year later from its memories. What somebody tells a silicon themself stays as it is. It ends with
+"It’s for them alone. Don’t mention it to anybody else." An organization's silicons are never told, because others work with them. Nor is a
+silicon that still keeps a session for each chat: it would hear it where nobody talks with it.
 
 ## The parts
 

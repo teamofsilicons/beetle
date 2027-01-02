@@ -19,16 +19,18 @@ after(() => w?.close());
 // The files of this Beetle that have these words in them.
 const where = (words) => fs.readdirSync(w.data, { recursive: true }).filter((f) => { try { return words.test(fs.readFileSync(path.join(w.data, f), 'utf8')); } catch { return false; } });
 const TOLD = /whose birthday it is|’s birthday/;
-const settled = () => new Promise((done) => { setTimeout(done, 400); });
+// Long enough for somebody who shouldn't be told to be told after all, also on a computer that is busy.
+const settled = () => new Promise((done) => { setTimeout(done, 1500); });
+const until = async (what, yes) => { for (const end = Date.now() + 20000; Date.now() < end;) { if (yes()) return; await new Promise((done) => { setTimeout(done, 50); }); } assert.fail(what); };
 
 test('somebody’s own silicon hears of their birthday, and the others don’t', async () => {
   assert.equal((await w.ok('c:dev', 'PUT', '/api/celebrations', { day: '03-04' })).birthday.day, '03-04');
   const day = await w.ok('c:dev', 'GET', '/api/today?zone=Europe/Berlin');
   assert.equal(day.look.title, 'Happy birthday');
   assert.equal(day.place[0].kind, 'birthday');
+  await until('Scout was told', () => where(TOLD).length);
   await settled();
   const told = where(TOLD);
-  assert.ok(told.length, 'Scout was told');
   assert.ok(told.every((f) => f.includes('scout')), `only Scout: ${told}`);
   const times = () => told.map((f) => fs.readFileSync(path.join(w.data, f), 'utf8').split('Today is Dev’s birthday').length - 1);
   const first = times();
@@ -56,7 +58,7 @@ test('a work account has the day too, with a switch of its own, and nobody there
   }
   assert.ok(!JSON.stringify(ana.events).match(/birthday|"03-04"/i), 'nor over the feed');
   ana.close();
-const kept = where(/"03-04"/);
+  const kept = where(/"03-04"/);
   assert.ok(kept.length && kept.every((f) => f.startsWith('trust')), `the day is kept in one place: ${kept}`);
 
   await w.ok('c:dev.acme', 'PUT', '/api/celebrations', { birthday: false });
