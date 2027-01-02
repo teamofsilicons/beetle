@@ -40,10 +40,11 @@ const WHY = one('no_microphone', 'no_connection', 'other');
 // here is also a line, a dot or nothing in between. `SHORT` are whole words: "pride", and not "prided".
 const LONG = ['birthda', 'birth date', 'birth month', 'festiv', 'new year', 'diwali', 'deepavali', 'navratri', 'navaratri', 'dussehra', 'dasara', 'durga', 'ganesh', 'janmashtami', 'raksha', 'pongal', 'sankranti', 'baisakhi', 'vaisakhi', 'chhath',
   'gurpurab', 'guru nanak', 'ramadan', 'ramzan', 'muharram', 'ashura', 'mawlid', 'vesak', 'songkran', 'mid autumn', 'dragon boat', 'nowruz', 'christmas', 'good friday', 'epiphany', 'pentecost', 'hanukkah', 'chanukah', 'passover', 'sukkot', 'rosh hashan',
-  'yom kippur', 'thanksgiving', 'halloween', 'valentine', 'carnival', 'mardi gras', 'midsummer', 'patricks day', 'kwanzaa', 'juneteenth', 'bastille', 'mothers day', 'fathers day', 'womens day', 'independence', 'republic day', 'national day', 'unity day', 'constitution day'];
-const SHORT = ['bday', 'dob', 'holi', 'rakhi', 'onam', 'bihu', 'lohri', 'ugadi', 'eid', 'losar', 'obon', 'xmas', 'easter', 'advent', 'purim', 'pesach', 'pride', 'anzac'];
+  'yom kippur', 'thanksgiving', 'halloween', 'valentine', 'carnival', 'mardi gras', 'midsummer', 'patricks day', 'kwanzaa', 'juneteenth', 'bastille', 'mothers day', 'fathers day', 'womens day', 'independence', 'republic day', 'national day', 'unity day', 'constitution day',
+  'seollal', 'chuseok', 'childrens day', 'boishakh', 'enkutatash', 'naadam', 'olavs', 'merdeka', 'jamhuri', 'german unity', 'statehood', 'liberation day', 'separation day', 'freedom day', 'kings day', 'fourth of july', 'stephens day', 'canada day', 'portugal day', 'botswana day', 'fiji day'];
+const SHORT = ['bday', 'dob', 'holi', 'rakhi', 'onam', 'bihu', 'lohri', 'ugadi', 'eid', 'losar', 'obon', 'xmas', 'easter', 'advent', 'purim', 'pesach', 'pride', 'anzac', 'tet', 'nation'];
 const DAY = new RegExp(`${LONG.join('|').replaceAll(' ', ' ?')}|\\b(?:${SHORT.join('|')})\\b`);
-export const isDay = (text) => DAY.test(String(text).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z]+/g, ' '));
+export const isDay = (text) => DAY.test(String(text).normalize('NFD').replace(/['’\p{M}]/gu, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z]+/g, ' '));
 
 // What a device is like, with every session: said by the page or app, and held against this.
 export const DEVICE = {

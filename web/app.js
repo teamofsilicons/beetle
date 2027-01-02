@@ -302,7 +302,21 @@ function onFeed(ev) {
 
 // Something for another account that is signed in here: what is unread there, what comes in, and how loud it is.
 const louder = (ev, of) => { loudness.heard(of, ev); accounts.heard(of, { notify: loudness.briefOf(ev) }); };
+// The feed can be faster than the list of accounts: the first time in this browser, and as one is added in another tab. What comes
+// for one the list doesn't have waits for the list, in its order, so that a call that rings now isn't missed.
+let owed = null;
+const lookedFor = new Map();                // an account the list didn't have -> when it was asked for: no more than twice a minute
 function besides(ev) {
+  const missing = !accounts.last().accounts.some((a) => a.account.id === ev.for) && Date.now() - (lookedFor.get(ev.for) || 0) > 30000;
+  if (!owed && missing && ev.type !== 'account.gone') {
+    owed = [];
+    lookedFor.set(ev.for, Date.now());
+    const run = boots;
+    accounts.load().catch(() => {}).then(() => { const list = owed; owed = null; if (run === boots) for (const x of list) heardBesides(x); });
+  }
+  if (owed) owed.push(ev); else heardBesides(ev);
+}
+function heardBesides(ev) {
   const of = ev.for;
   if (ev.type === 'account.gone') { notify.clearAll(of); tabhost.ringsNow([], of); tabhost.offersNow([], of); oncall.tell([], of); accounts.load().catch(() => {}); return; }
   if (!accounts.all().some((a) => a.account.id === of)) return;                // it is no account of the menu: only its organizations are used

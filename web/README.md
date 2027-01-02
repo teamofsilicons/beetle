@@ -24,6 +24,7 @@ JavaScript, CSS and HTML. There is no build step: the server sends these files a
 | `app.js`, `ui.js`, `styles.css` | The shell, the small parts everything is built from, the look |
 | `hub*.js`, `hub.css` | Settings: its frame and search, the sections, the rows they are made of |
 | `tab/float.js` | Where everything that floats goes |
+| `celebrate.js`, `celebrate-settings.js`, `celebrate/` | What Beetle wears on a day that is celebrated, the choice in Settings, and the pictures. They are drawn by `tools/celebrations`: don't change them here. See [docs/celebrations.md](../docs/celebrations.md) |
 | `foot.js`, `foot-say.js` | The foot of the list, two buttons: you (a menu), and your Home (what is left of your AI accounts) |
 | `accounts-here.js` | The accounts in that menu. One today; switching between several goes here and nowhere else |
 | `prefs.js`, `chat-save.js`, `updates.js` | What this browser likes (text size, quiet hours), a chat saved as a file, versions and the other apps |
